@@ -408,13 +408,13 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
                                 ADD COLUMN IF NOT EXISTS terminos_aceptados BOOLEAN DEFAULT TRUE,
                                 ADD COLUMN IF NOT EXISTS terminos_aceptados_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();
                             """)
-
                             cur.execute("""
                                 INSERT INTO users_padron (
                                     usuario, clave_hash, rol, permisos, nivel, grado_academico,
                                     estatus, fecha_inscripcion, fecha_inicio_curso, socio_afiliado,
-                                    telefono, modalidad_programa, curp, terminos_aceptados, terminos_aceptados_at
-                                ) VALUES (%s, %s, 'Estudiante', 'Basico', %s, %s, 'Activo', %s, %s, %s, %s, %s, %s, TRUE, NOW())
+                                    telefono, modalidad_programa, curp, dias_clase, horario_clase,
+                                    terminos_aceptados, terminos_aceptados_at
+                                ) VALUES (%s, %s, 'Estudiante', 'Basico', %s, %s, 'Activo', %s, %s, %s, %s, %s, %s, %s, %s, TRUE, NOW())
                                 ON CONFLICT (usuario) DO UPDATE SET
                                     nivel = EXCLUDED.nivel,
                                     grado_academico = EXCLUDED.grado_academico,
@@ -422,18 +422,21 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
                                     telefono = COALESCE(NULLIF(EXCLUDED.telefono, ''), users_padron.telefono),
                                     modalidad_programa = EXCLUDED.modalidad_programa,
                                     curp = COALESCE(NULLIF(EXCLUDED.curp, ''), users_padron.curp),
+                                    dias_clase = COALESCE(NULLIF(EXCLUDED.dias_clase, ''), users_padron.dias_clase),
+                                    horario_clase = COALESCE(NULLIF(EXCLUDED.horario_clase, ''), users_padron.horario_clase),
                                     terminos_aceptados = TRUE,
                                     terminos_aceptados_at = COALESCE(users_padron.terminos_aceptados_at, NOW())
                                 RETURNING id, matricula;
                             """, (
                                 u_final, pwd_al.strip(), nivel_code, grado_guardar, hoy_str, hoy_str,
-                                aff_user_guardar, tel_al.strip(), modalidad_prog_code, curp_clean_ins
+                                aff_user_guardar, tel_al.strip(), modalidad_prog_code, curp_clean_ins,
+                                dias_str_guardar, horario_str_guardar
                             ))
                             r_pad = cur.fetchone()
-                            mat_oficial = str(r_pad or "") if r_pad else ""
+                            mat_oficial = str(r_pad[1] or "") if r_pad else ""
                             if r_pad and not mat_oficial:
-                                mat_oficial = f"CEI-{anio_act}-{int(r_pad):04d}"
-                                cur.execute("UPDATE users_padron SET matricula = %s WHERE id = %s;", (mat_oficial, r_pad))
+                                mat_oficial = f"CEI-{anio_act}-{int(r_pad[0]):04d}"
+                                cur.execute("UPDATE users_padron SET matricula = %s WHERE id = %s;", (mat_oficial, r_pad[0]))
 
                             if es_rvoe_prepa_ins:
                                 cur.execute("""
@@ -476,15 +479,17 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
                                         curp = EXCLUDED.curp,
                                         updated_at = CURRENT_TIMESTAMP;
                                 """, (u_final, mat_oficial, n_completo, curp_clean_ins, fec_nac, dom_al.strip()))
+
                             cur.execute("""
                                 INSERT INTO inscripciones_web_cei (
                                     matricula, usuario, nombre_completo, fecha_nacimiento,
                                     telefono, email, tutor, domicilio, grado_academico,
                                     nivel_cefr, modalidad, modalidad_programa, curp,
+                                    dias_clase, horario_clase,
                                     socio_afiliado, socio_afiliado_id,
                                     terminos_aceptados, terminos_aceptados_at
                                 )
-                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, NOW())
+                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, NOW())
                                 ON CONFLICT (usuario) DO UPDATE SET
                                     matricula = EXCLUDED.matricula,
                                     nombre_completo = EXCLUDED.nombre_completo,
@@ -498,13 +503,16 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
                                     modalidad = EXCLUDED.modalidad,
                                     modalidad_programa = EXCLUDED.modalidad_programa,
                                     curp = EXCLUDED.curp,
+                                    dias_clase = EXCLUDED.dias_clase,
+                                    horario_clase = EXCLUDED.horario_clase,
                                     socio_afiliado = EXCLUDED.socio_afiliado,
                                     socio_afiliado_id = EXCLUDED.socio_afiliado_id;
                             """, (
                                 mat_oficial, u_final, n_completo, fec_nac,
                                 tel_al.strip(), mail_al.strip(), tutor_al.strip(), dom_al.strip(),
                                 grado_guardar, nivel_code, modalidad_al, modalidad_prog_code,
-                                curp_clean_ins, aff_user_guardar, aff_id_guardar
+                                curp_clean_ins, dias_str_guardar, horario_str_guardar,
+                                aff_user_guardar, aff_id_guardar
                             ))
 
                     st.session_state["ins_alumno_ok"] = True
@@ -513,6 +521,7 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
                     st.session_state["ins_alumno_usr"] = u_final
                     st.session_state["ins_alumno_aff_id"] = aff_id_guardar or "Directo"
                     st.session_state["ins_alumno_mod_lbl"] = modalidad_pub
+                    st.session_state["ins_alumno_horario"] = f"{dias_str_guardar} ({horario_str_guardar})"
                     st.rerun()
                 except Exception as e_ins:
                     st.error(f"⚠️ Error al procesar la inscripción: {e_ins}")
