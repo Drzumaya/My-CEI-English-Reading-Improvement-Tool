@@ -7896,6 +7896,13 @@ if st.session_state.get("active_student_workspace"):
             gb_data["categoria_estudiantil"] = cat_lbl_bol
             gb_data["categoria_corto"] = cat_corto_bol
 
+            # Inyectar datos de Asistencia Automática y Prácticas en Periodos Inhábiles en gb_data
+            try:
+                from asistencia_automatica_cei import calcular_asistencia_automatica_estudiante
+                gb_data["asistencia_automatica"] = calcular_asistencia_automatica_estudiante(alumno_actual_ws)
+            except Exception:
+                pass
+
             st.success(
                 f"🏅 **Categoría Estudiantil Oficial:** **{cat_lbl_bol}**  |  "
                 f"📚 **Lecciones Completadas:** `{int(info_cat_bol.get('total_lecciones') or 0)}` "
@@ -7953,6 +7960,13 @@ if st.session_state.get("active_student_workspace"):
                 st.bar_chart(pd.DataFrame(temas_f).set_index("Grammar Topic")[["Dominio (%)"]], height=240)
             if recs_f:
                 st.dataframe(pd.DataFrame(recs_f), width="stretch", hide_index=True)
+
+            st.divider()
+            try:
+                from asistencia_automatica_cei import render_boletin_asistencia_automatica_cei
+                render_boletin_asistencia_automatica_cei(usuario_estudiante=alumno_actual_ws)
+            except Exception:
+                pass
 
 
 # ==============================================================================
