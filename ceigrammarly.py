@@ -8736,77 +8736,286 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
 
 
 # ==============================================================================
-# PARTE 14B2: TABLA DE REGISTROS ACTIVOS, EDICIÓN Y ASIGNACIÓN DE AFILIADOS
+# PARTE 14B2: TABLA DE REGISTROS ACTIVOS, EDICIÓN INTEGRAL Y ASIGNACIÓN DE AFILIADOS
 # ==============================================================================
                 with col_tabla_reg:
                     st.markdown("#### 📋 Tabla de Registros Activos")
                     try:
                         records_p = load_padron_records() or []
                         if records_p:
-                            df_p = pd.DataFrame(records_p)
+                            df_p_all = pd.DataFrame(records_p)
+
+                            # Selector por Tipo de Usuario + Búsqueda Rápida
+                            roles_unicos_disp = ["Todos"] + sorted(
+                                {str(r).strip() for r in df_p_all.get("Rol", pd.Series(dtype=str)).dropna() if str(r).strip()}
+                            )
+                            c_fil_r1, c_fil_r2 = st.columns([1.3, 1.5])
+                            with c_fil_r1:
+                                filtro_tipo_usr = st.selectbox(
+                                    "🎯 Filtrar por Tipo de Usuario:",
+                                    roles_unicos_disp,
+                                    index=0,
+                                    key="sb_padron_filtro_tipo_usuario"
+                                )
+                            with c_fil_r2:
+                                busq_padron_txt = st.text_input(
+                                    "🔍 Buscar por Nombre o Matrícula:",
+                                    placeholder="Ej: Carlos o CEI-2026...",
+                                    key="in_padron_busqueda_rapida"
+                                ).strip().lower()
+
+                            df_p = df_p_all.copy()
+                            if filtro_tipo_usr != "Todos" and "Rol" in df_p.columns:
+                                df_p = df_p[df_p["Rol"].astype(str).str.strip() == filtro_tipo_usr]
+                            if busq_padron_txt:
+                                mask_b = (
+                                    df_p.get("Usuario", pd.Series("", index=df_p.index)).astype(str).str.lower().str.contains(busq_padron_txt, na=False)
+                                    | df_p.get("Matricula", pd.Series("", index=df_p.index)).astype(str).str.lower().str.contains(busq_padron_txt, na=False)
+                                )
+                                df_p = df_p[mask_b]
+
+                            st.caption(f"Mostrando **{len(df_p)}** de **{len(df_p_all)}** registros ({filtro_tipo_usr}).")
                             cols_mostrar = [
                                 c for c in ["ID", "Matricula", "Usuario", "Rol", "Nivel", "Socio_Afiliador", "Permisos", "Estatus"]
                                 if c in df_p.columns
                             ]
                             st.dataframe(df_p[cols_mostrar], height=205, width="stretch", hide_index=True)
 
-                            c_ed1, c_ed2, c_ed3 = st.columns([1.4, 1.2, 1.4])
-                            with c_ed1:
-                                user_to_edit = st.selectbox("Usuario:", df_p["Usuario"].tolist(), key="edit_u_sel")
+                            if not df_p.empty:
+                                st.markdown("##### ✏️ Editar Todos los Datos y Horario del Registro Seleccionado")
+                                user_to_edit = st.selectbox(
+                                    "👤 Seleccionar Registro a Editar:",
+                                    df_p["Usuario"].tolist(),
+                                    key="edit_u_sel"
+                                )
 
-                            filas_filtradas = df_p[df_p["Usuario"] == user_to_edit].to_dict(orient="records")
-                            fila_sel = next(iter(filas_filtradas), {})
+                                filas_filtradas = df_p[df_p["Usuario"] == user_to_edit].to_dict(orient="records")
+                                fila_sel = next(iter(filas_filtradas), {})
 
-                            curr_rol = str(fila_sel.get("Rol", next(iter(ROLES_LISTA), "Estudiante"))).strip()
-                            curr_grado = str(fila_sel.get("Grado_Academico", next(iter(GRADOS_ACADEMICOS), "Licenciatura / Universidad"))).strip()
-                            curr_lvl = str(fila_sel.get("Nivel", "B1")).strip().upper()[:2]
-                            curr_perm = str(fila_sel.get("Permisos", next(iter(permisos_disponibles), "Basico"))).strip()
-                            curr_stat = str(fila_sel.get("Estatus", "Activo")).strip()
+                                # Consultar datos extendidos en PostgreSQL (Teléfono, CURP, Modalidad, Días y Horario)
+                                db_ext_usr = {}
+                                conn_rd_u = _open_legal_pg_conn()
+                                if conn_rd_u:
+                                    try:
+                                        with conn_rd_u.cursor() as cur_ru:
+                                            cur_ru.execute("""
+                                                ALTER TABLE users_padron
+                                                ADD COLUMN IF NOT EXISTS telefono TEXT DEFAULT '',
+                                                ADD COLUMN IF NOT EXISTS curp TEXT DEFAULT '',
+                                                ADD COLUMN IF NOT EXISTS modalidad_programa TEXT DEFAULT 'CURSO_INGLES',
+                                                ADD COLUMN IF NOT EXISTS dias_clase TEXT DEFAULT '',
+                                                ADD COLUMN IF NOT EXISTS horario_clase TEXT DEFAULT '';
+                                            """)
+                                            conn_rd_u.commit()
+                                            cur_ru.execute(
+                                                "SELECT * FROM users_padron WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s)) LIMIT 1;",
+                                                (str(user_to_edit).strip(),)
+                                            )
+                                            c_names_u = [d.name.lower() for d in (cur_ru.description or [])]
+                                            r_db_u = cur_ru.fetchone()
+                                            if r_db_u:
+                                                db_ext_usr = dict(zip(c_names_u, r_db_u))
+                                    except Exception:
+                                        pass
+                                    finally:
+                                        try:
+                                            conn_rd_u.close()
+                                        except Exception:
+                                            pass
 
-                            idx_rol = ROLES_LISTA.index(curr_rol) if curr_rol in ROLES_LISTA else 0
-                            idx_grado = GRADOS_ACADEMICOS.index(curr_grado) if curr_grado in GRADOS_ACADEMICOS else 1
-                            niveles_cefr = ["A1", "A2", "B1", "B2", "C1", "C2"]
-                            idx_lvl = niveles_cefr.index(curr_lvl) if curr_lvl in niveles_cefr else 2
-                            idx_perm = permisos_disponibles.index(curr_perm) if curr_perm in permisos_disponibles else 0
-                            estatus_opts = ["Activo", "Inactivo"]
-                            idx_stat = estatus_opts.index(curr_stat) if curr_stat in estatus_opts else 0
+                                curr_rol = str(fila_sel.get("Rol", next(iter(ROLES_LISTA), "Estudiante"))).strip()
+                                curr_grado = str(fila_sel.get("Grado_Academico", next(iter(GRADOS_ACADEMICOS), "Licenciatura / Universidad"))).strip()
+                                curr_lvl = str(fila_sel.get("Nivel", "B1")).strip().upper()[:2]
+                                curr_perm = str(fila_sel.get("Permisos", next(iter(permisos_disponibles), "Basico"))).strip()
+                                curr_stat = str(fila_sel.get("Estatus", "Activo")).strip()
+                                curr_clave = str(db_ext_usr.get("clave_hash") or fila_sel.get("Clave") or "").strip()
+                                curr_tel = str(db_ext_usr.get("telefono") or "").strip()
+                                curr_curp = str(db_ext_usr.get("curp") or "").strip().upper()
+                                curr_mod_code = str(db_ext_usr.get("modalidad_programa") or "CURSO_INGLES").strip()
+                                curr_dias_raw = str(db_ext_usr.get("dias_clase") or "").strip()
+                                curr_hor_raw = str(db_ext_usr.get("horario_clase") or "").strip()
 
-                            with c_ed2:
-                                new_rol_edit = st.selectbox("Rol:", ROLES_LISTA, index=idx_rol, key="edit_rl_sel")
-                            with c_ed3:
-                                new_grado_edit = st.selectbox("Nivel Académico:", GRADOS_ACADEMICOS, index=idx_grado, key="edit_gr_sel")
+                                dias_validos_opts = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes"]
+                                default_dias_ed = [
+                                    d for d in dias_validos_opts
+                                    if d.lower() in [x.strip().lower() for x in curr_dias_raw.split(",") if x.strip()]
+                                ] or ["Lunes", "Miércoles", "Viernes"]
 
-                            c_ed4, c_ed5, c_ed6 = st.columns([1, 1.2, 1])
-                            with c_ed4:
-                                new_lvl_edit = st.selectbox("CEFR:", niveles_cefr, index=idx_lvl, key="edit_lv_sel")
-                            with c_ed5:
-                                new_perm_edit = st.selectbox("Permiso:", permisos_disponibles, index=idx_perm, key="edit_pm_sel")
-                            with c_ed6:
-                                new_status = st.selectbox("Estatus:", estatus_opts, index=idx_stat, key="edit_st_sel")
+                                h_ini_def = "06:00 PM"
+                                h_fin_def = "07:00 PM"
+                                if " a " in curr_hor_raw:
+                                    partes_h = [p.strip() for p in curr_hor_raw.split(" a ", 1)]
+                                    if len(partes_h) == 2:
+                                        if partes_h[0] in HORAS_CLASE_PADRON:
+                                            h_ini_def = partes_h[0]
+                                        if partes_h[1] in HORAS_CLASE_PADRON:
+                                            h_fin_def = partes_h[1]
 
-                            if st.button("🔄 Actualizar Registro", width="stretch", key="btn_update_padron_user"):
-                                try:
-                                    aff_id_prev = fila_sel.get("Afiliador_ID") or fila_sel.get("afiliador_id")
-                                    aff_id_val = int(aff_id_prev) if str(aff_id_prev or "").strip().isdigit() else None
-                                    upsert_user_padron_pg(
-                                        usuario=str(user_to_edit),
-                                        clave=str(fila_sel.get("Clave", "")),
-                                        rol=new_rol_edit,
-                                        grado=new_grado_edit,
-                                        nivel=new_lvl_edit,
-                                        permisos=new_perm_edit,
-                                        estatus=new_status,
-                                        afiliador_id=aff_id_val
+                                idx_rol = ROLES_LISTA.index(curr_rol) if curr_rol in ROLES_LISTA else 0
+                                idx_grado = GRADOS_ACADEMICOS.index(curr_grado) if curr_grado in GRADOS_ACADEMICOS else 1
+                                niveles_cefr = ["A1", "A2", "B1", "B2", "C1", "C2"]
+                                idx_lvl = niveles_cefr.index(curr_lvl) if curr_lvl in niveles_cefr else 2
+                                idx_perm = permisos_disponibles.index(curr_perm) if curr_perm in permisos_disponibles else 0
+                                estatus_opts = ["Activo", "Inactivo"]
+                                idx_stat = estatus_opts.index(curr_stat) if curr_stat in estatus_opts else 0
+                                mod_opts_ed = [
+                                    "Curso de Inglés CEI (CEFR A1–C2)",
+                                    "Bachillerato / Preparatoria con RVOE (SEC Sonora / SEP)",
+                                ]
+                                idx_mod_ed = 1 if curr_mod_code == "RVOE_PREPA" else 0
+
+                                c_ed_top1, c_ed_top2 = st.columns([1.4, 1.2])
+                                with c_ed_top1:
+                                    new_mod_edit = st.selectbox(
+                                        "🏛️ Modalidad del Programa:",
+                                        mod_opts_ed,
+                                        index=idx_mod_ed,
+                                        key=f"edit_mod_sel_{user_to_edit}"
                                     )
-                                    st.cache_data.clear()
-                                    st.success(f"✅ Registro de {user_to_edit} actualizado en Supabase.")
-                                    st.rerun()
-                                except Exception as e:
-                                    st.error(f"Error al actualizar en Supabase: {e}")
+                                with c_ed_top2:
+                                    new_clave_edit = st.text_input(
+                                        "🔑 Clave de Acceso:",
+                                        value=curr_clave,
+                                        key=f"edit_clave_in_{user_to_edit}"
+                                    )
 
+                                c_ed_ct1, c_ed_ct2 = st.columns([1.2, 1.4])
+                                with c_ed_ct1:
+                                    new_tel_edit = st.text_input(
+                                        "📱 Teléfono WhatsApp:",
+                                        value=curr_tel,
+                                        key=f"edit_tel_in_{user_to_edit}"
+                                    )
+                                with c_ed_ct2:
+                                    new_curp_edit = st.text_input(
+                                        "🆔 CURP (18 caracteres):",
+                                        value=curr_curp,
+                                        max_chars=18,
+                                        key=f"edit_curp_in_{user_to_edit}"
+                                    )
+
+                                c_ed2, c_ed3 = st.columns([1.2, 1.4])
+                                with c_ed2:
+                                    new_rol_edit = st.selectbox("Rol:", ROLES_LISTA, index=idx_rol, key=f"edit_rl_sel_{user_to_edit}")
+                                with c_ed3:
+                                    new_grado_edit = st.selectbox("Nivel Académico:", GRADOS_ACADEMICOS, index=idx_grado, key=f"edit_gr_sel_{user_to_edit}")
+
+                                c_ed4, c_ed5, c_ed6 = st.columns([1, 1.2, 1])
+                                with c_ed4:
+                                    new_lvl_edit = st.selectbox("CEFR:", niveles_cefr, index=idx_lvl, key=f"edit_lv_sel_{user_to_edit}")
+                                with c_ed5:
+                                    new_perm_edit = st.selectbox("Permiso:", permisos_disponibles, index=idx_perm, key=f"edit_pm_sel_{user_to_edit}")
+                                with c_ed6:
+                                    new_status = st.selectbox("Estatus:", estatus_opts, index=idx_stat, key=f"edit_st_sel_{user_to_edit}")
+
+                                new_dias_edit = st.multiselect(
+                                    "📅 Días de Clase Asignados (Domingo a Viernes):",
+                                    dias_validos_opts,
+                                    default=default_dias_ed,
+                                    key=f"edit_dias_ms_{user_to_edit}"
+                                )
+                                c_edh1, c_edh2 = st.columns(2)
+                                with c_edh1:
+                                    new_h_ini_edit = st.selectbox(
+                                        "⏰ Hora de (Inicio):",
+                                        HORAS_CLASE_PADRON,
+                                        index=HORAS_CLASE_PADRON.index(h_ini_def),
+                                        key=f"edit_hini_sb_{user_to_edit}"
+                                    )
+                                with c_edh2:
+                                    new_h_fin_edit = st.selectbox(
+                                        "⏱️ a (Término):",
+                                        HORAS_CLASE_PADRON,
+                                        index=HORAS_CLASE_PADRON.index(h_fin_def),
+                                        key=f"edit_hfin_sb_{user_to_edit}"
+                                    )
+
+                                if st.button("🔄 Actualizar Todos los Datos y Horario", type="primary", width="stretch", key="btn_update_padron_user"):
+                                    if not new_dias_edit:
+                                        st.error("⚠️ Selecciona al menos un día de clase (de Domingo a Viernes).")
+                                    elif HORAS_CLASE_PADRON.index(new_h_fin_edit) <= HORAS_CLASE_PADRON.index(new_h_ini_edit):
+                                        st.error("⚠️ La hora de término ('a') debe ser posterior a la hora de inicio ('Hora de').")
+                                    else:
+                                        try:
+                                            aff_id_prev = fila_sel.get("Afiliador_ID") or fila_sel.get("afiliador_id")
+                                            aff_id_val = int(aff_id_prev) if str(aff_id_prev or "").strip().isdigit() else None
+                                            es_prepa_upd = new_mod_edit.startswith("Bachillerato")
+                                            mod_code_upd = "RVOE_PREPA" if es_prepa_upd else "CURSO_INGLES"
+                                            grado_upd_final = "Preparatoria / Bachillerato" if es_prepa_upd else new_grado_edit
+                                            dias_upd_str = ", ".join(new_dias_edit)
+                                            horario_upd_str = f"{new_h_ini_edit} a {new_h_fin_edit}"
+
+                                            upsert_user_padron_pg(
+                                                usuario=str(user_to_edit),
+                                                clave=str(new_clave_edit.strip() or curr_clave),
+                                                rol=new_rol_edit,
+                                                grado=grado_upd_final,
+                                                nivel=new_lvl_edit,
+                                                permisos=new_perm_edit,
+                                                estatus=new_status,
+                                                afiliador_id=aff_id_val
+                                            )
+
+                                            conn_upd_u = _open_legal_pg_conn()
+                                            if conn_upd_u:
+                                                try:
+                                                    with conn_upd_u:
+                                                        with conn_upd_u.cursor() as cur_uu:
+                                                            cur_uu.execute("""
+                                                                UPDATE users_padron
+                                                                SET telefono = %s,
+                                                                    curp = %s,
+                                                                    modalidad_programa = %s,
+                                                                    grado_academico = %s,
+                                                                    dias_clase = %s,
+                                                                    horario_clase = %s
+                                                                WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s));
+                                                            """, (
+                                                                new_tel_edit.strip(),
+                                                                new_curp_edit.strip().upper(),
+                                                                mod_code_upd,
+                                                                grado_upd_final,
+                                                                dias_upd_str,
+                                                                horario_upd_str,
+                                                                str(user_to_edit).strip(),
+                                                            ))
+                                                            cur_uu.execute("""
+                                                                UPDATE inscripciones_web_cei
+                                                                SET telefono = %s,
+                                                                    curp = %s,
+                                                                    modalidad_programa = %s,
+                                                                    grado_academico = %s,
+                                                                    nivel_cefr = %s,
+                                                                    dias_clase = %s,
+                                                                    horario_clase = %s
+                                                                WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s));
+                                                            """, (
+                                                                new_tel_edit.strip(),
+                                                                new_curp_edit.strip().upper(),
+                                                                mod_code_upd,
+                                                                grado_upd_final,
+                                                                new_lvl_edit,
+                                                                dias_upd_str,
+                                                                horario_upd_str,
+                                                                str(user_to_edit).strip(),
+                                                            ))
+                                                finally:
+                                                    try:
+                                                        conn_upd_u.close()
+                                                    except Exception:
+                                                        pass
+
+                                            st.cache_data.clear()
+                                            st.success(
+                                                f"✅ Datos y horario de **{user_to_edit}** actualizados ({dias_upd_str} • {horario_upd_str})."
+                                            )
+                                            st.rerun()
+                                        except Exception as e:
+                                            st.error(f"Error al actualizar en Supabase: {e}")
 
                             st.divider()
                             st.markdown("##### 🤝 Asignar, Cambiar o Registrar Socio Afiliado")
+
                             c_af1, c_af2, c_af3 = st.columns([1.4, 1.6, 1.1])
                             with c_af1:
                                 est_opts_list = [
