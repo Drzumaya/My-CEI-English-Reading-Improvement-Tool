@@ -8776,7 +8776,11 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                     est_opts_list,
                                     key="sel_est_afiliar"
                                 )
-                                est_af_id = int(est_af_label.split(" — ").replace("ID #", "")) if est_af_label else 0
+                                try:
+                                    id_part = str(est_af_label).split(" — ")[0].replace("ID #", "").strip()
+                                    est_af_id = int(id_part) if id_part.isdigit() else 0
+                                except Exception:
+                                    est_af_id = 0
                             with c_af2:
                                 soc_opts = {"Sin afiliador (Ninguno)": None}
                                 for r_s in records_p:
@@ -8843,6 +8847,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                             st.warning("⚠️ Completa el nombre y la clave del socio.")
                     except Exception as e:
                         st.error(f"Error al cargar padrón: {e}")
+
 
 # ==============================================================================
 # PARTE 14C — PARTE 1 DE 2: GESTIÓN DE PERMISOS POR TIPO DE USUARIO
