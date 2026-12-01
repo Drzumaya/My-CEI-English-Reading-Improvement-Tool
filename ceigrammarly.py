@@ -10313,7 +10313,6 @@ if generar_btn or pending_payload:
                     gm_active, contexto, personas_clean_in, asunto
                 )
 
-
                 ahora_local = datetime.now(ZoneInfo("America/Hermosillo"))
                 nuevo_folio = f"CEI-{ahora_local.strftime('%Y%m%d')}-{random.randint(1000, 9999)}"
                 fecha_creacion = ahora_local.strftime("%Y-%m-%d %H:%M:%S")
@@ -10353,6 +10352,46 @@ if generar_btn or pending_payload:
                 }
                 guia_grado = grade_pedagogy.get(academic_grade, grade_pedagogy["Licenciatura / Universidad"])
 
+                es_modo_entrevista = str(tipo_texto or "").strip().lower().startswith("entrevista")
+                regla_ingenieria_entrevista = ""
+                if es_modo_entrevista:
+                    guia_entrevista_cefr = {
+                        "A1": (
+                            "Design a foundational job/service interview (6 to 8 short Q&A turns) focusing on personal introduction, "
+                            "availability, basic skills, and polite greetings using simple, high-frequency workplace phrases."
+                        ),
+                        "A2": (
+                            "Design a practical entry-level job interview (8 to 10 Q&A turns) covering past work/school experience, "
+                            "daily responsibilities, teamwork, and strengths using clear past and present structures."
+                        ),
+                        "B1": (
+                            "Design a structured competency-based job/academic interview (10 to 12 Q&A turns) introducing the STAR method "
+                            "(Situation, Task, Action, Result), problem-solving scenarios, and career motivation."
+                        ),
+                        "B2": (
+                            "Design a rigorous professional/technical interview (12 to 14 Q&A turns) requiring detailed STAR behavioral answers, "
+                            "conflict resolution, cross-functional communication, and persuasive rationale."
+                        ),
+                        "C1": (
+                            "Design an executive/specialist leadership interview (12 to 15 Q&A turns) testing strategic decision-making, "
+                            "nuanced diplomacy, industry terminology, and high-impact negotiation responses."
+                        ),
+                        "C2": (
+                            "Design a C-suite / doctoral board-level interview (14 to 16 Q&A turns) demanding masterful rhetorical precision, "
+                            "policy/vision defense, crisis leadership, and idiomatic executive fluency."
+                        ),
+                    }
+                    nivel_ent_detalle = guia_entrevista_cefr.get(nivel_corto, guia_entrevista_cefr["B1"])
+                    regla_ingenieria_entrevista = f"""
+                4. SPECIALIZED INTERVIEW TRAINING PROTOCOL (ACTIVE):
+                   - Structure the core lesson as a realistic, high-stakes **Interview Simulation** between an Interviewer (Recruiter / Hiring Manager / Academic Panel) and a Candidate, explicitly formatted with bold speaker labels (**Interviewer:** / **Candidate:**).
+                   - Calibrate the interview depth strictly to CEFR {nivel_corto}: {nivel_ent_detalle}
+                   - Include a dedicated section titled **Interview Mastery Toolkit (CEFR {nivel_corto} Specialization)** containing:
+                     a) **High-Impact Power Phrases & Collocations** tailored to "{asunto_apa}" and "{gramatica_b1}".
+                     b) **3 Strategic Self-Practice Questions (For Speaking Skill Training)** with structural hints so the student can record their own oral answers in the Speaking module.
+                     c) **Recruiter Evaluation Insights (What to Say vs. What to Avoid)** to train professional communication pragmatics.
+                    """
+
                 sys_prompt = (
                     f"You are a Senior Applied Linguist at CAREER ENGLISH INSTITUTE. "
                     f"Translate any Spanish inputs and write 100% in natural English calibrated STRICTLY to CEFR Level {cefr_level} AND Academic Level: {academic_grade}. "
@@ -10368,6 +10407,19 @@ if generar_btn or pending_payload:
                 - Academic Level: {academic_grade} | CEFR Level: {cefr_level}
                 - Context: {contexto_en} | Characters: {personas_en} | Subject: {asunto_apa}
                 - Target Grammar: {gramatica_b1} | Discourse Mode: {tipo_texto}
+
+                STRICT RULES:
+                1. 100% English only. Calibrate vocabulary and grammar strictly to CEFR {nivel_corto} and pedagogical tone to {academic_grade}. Highlight all {gramatica_b1} structures in **bold**.
+                2. APA Header & Byline: Include the academic title in bold, followed immediately by:
+                   **Folio:** {nuevo_folio} | **Creation Date:** {fecha_creacion}
+                   **Author:** Jacob Zumaya Prianti | **Institution:** Career English Institute (2026)
+                   **CEFR Level:** {cefr_level} | **Academic Level:** {academic_grade}
+                   **Campus & Contact:** {institute_address}
+                3. Bibliography / APA References Section: At the end of the lesson, include a formal section titled **Bibliography (Consulted Academic & Linguistic Sources)** formatted in strict APA 7th edition. List:
+                   - Primary instructional module: Zumaya Prianti, J. (2026). *{asunto_apa}: CEFR {nivel_corto} ({academic_grade}) Applied Grammar & Discourse Module* (Folio {nuevo_folio}). Career English Institute.
+                   - 3 to 4 real, authoritative linguistic, pedagogical, or subject-matter reference works directly relevant to "{asunto_apa}", "{gramatica_b1}", and {academic_grade} education, sorted alphabetically by author surname.
+                {regla_ingenieria_entrevista}
+                """
 
                 STRICT RULES:
                 1. 100% English only. Calibrate vocabulary and grammar strictly to CEFR {cefr_level} and pedagogical tone to {academic_grade}. Highlight all {gramatica_b1} structures in **bold**.
@@ -10413,13 +10465,16 @@ if generar_btn or pending_payload:
                 st.session_state["video_apa7_draft"] = ""
                 st.session_state["summary_score_100"] = 0.0
                 st.session_state["summary_eval_result"] = None
+                st.session_state["video_rubric_result"] = None
 
                 ctx_st = get_script_run_ctx() if callable(get_script_run_ctx) else None
 
-                def _run_with_ctx(fn, *args):
+                def _run_with_ctx(fn, *args, **kwargs):
                     if ctx_st and callable(add_script_run_ctx):
                         add_script_run_ctx(ctx=ctx_st)
-                    return fn(*args)
+                    return fn(*args, **kwargs)
+
+                topico_video_query = f"Job Interview {asunto_apa}" if es_modo_entrevista else asunto_apa
 
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     fut_quiz = pool.submit(
@@ -10438,14 +10493,16 @@ if generar_btn or pending_payload:
                         gramatica_b1,
                         cefr_level,
                         texto_gen,
-                        gm_active
+                        gm_active,
+                        topic_context=topico_video_query,
+                        max_videos=12
                     )
                     try:
-                        st.session_state.quiz_data = fut_quiz.result(timeout=20)
+                        st.session_state.quiz_data = fut_quiz.result(timeout=22)
                     except Exception:
                         st.session_state.quiz_data = None
                     try:
-                        st.session_state["current_lesson_video"] = fut_vid.result(timeout=20)
+                        st.session_state["current_lesson_video"] = fut_vid.result(timeout=22)
                     except Exception:
                         st.session_state["current_lesson_video"] = None
 
@@ -10455,15 +10512,17 @@ if generar_btn or pending_payload:
                         texto_gen.replace("*", "").replace("#", ""),
                         maxsplit=1
                     ).strip()
-                    tts = gTTS(text=clean_tts, lang="en", slow=False)
-                    audio_fp = io.BytesIO()
-                    tts.write_to_fp(audio_fp)
-                    st.session_state.audio_bytes = audio_fp.getvalue()
+                    if clean_tts:
+                        tts = gTTS(text=clean_tts[:4500], lang="en", slow=False)
+                        audio_fp = io.BytesIO()
+                        tts.write_to_fp(audio_fp)
+                        st.session_state.audio_bytes = audio_fp.getvalue()
                 except Exception:
                     st.warning("⚠️ Lección generada, pero el audio no pudo sintetizarse en este momento.")
 
                 try:
-                    tema_reg = f"[{nivel_corto} | {academic_grade}] {asunto_apa} ({gramatica_b1})"
+                    etq_modo = "Interview Simulation | " if es_modo_entrevista else ""
+                    tema_reg = f"[{nivel_corto} | {academic_grade}] {etq_modo}{asunto_apa} ({gramatica_b1})"
                     save_lesson_to_postgres(
                         folio=nuevo_folio,
                         usuario_name=st.session_state.get("current_user", usuario),
@@ -10488,7 +10547,6 @@ if generar_btn or pending_payload:
                 st.rerun()
             except Exception as e:
                 st.error(f"⚠️ Error al generar lección: {e}")
-
 
 # ==============================================================================
 # PARTE 16 — BLOQUE 1-A: VENTANA MAESTRA 1 (READING 30% + TAMAÑO DE LETRA + QUIZ)
