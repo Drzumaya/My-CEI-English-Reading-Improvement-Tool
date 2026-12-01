@@ -3271,31 +3271,68 @@ def _build_full_study_bundle(
             faltantes_es.append(w_orig)
 
     if faltantes_es:
-        # 2A. Lote rápido con Gemini
-        try:
-            gm_b = init_gemini_client(api_key_override) if "api_key_override" in init_gemini_client.__code__.co_varnames else init_gemini_client()
-            if gm_b:
-                from google.genai import types as _gt
-                prompt_es_lote = (
-                    "Translate each English word in the JSON list to its most accurate, natural Spanish translation "
-                    "(1 to 3 words in Spanish, lowercase unless proper noun). "
-                    "Return ONLY a JSON object mapping each exact lowercase English word to its Spanish translation.\n\n"
-                    + json.dumps([w.lower() for w in faltantes_es], ensure_ascii=False)
-                )
-                resp_es = gm_b.models.generate_content(
-                    model="gemini-2.5-flash",
-                    contents=prompt_es_lote,
-                    config=_gt.GenerateContentConfig(response_mime_type="application/json", temperature=0.1)
-                )
-                raw_json_es = re.sub(r"^```(?:json)?|```$", "", str(getattr(resp_es, "text", "") or "").strip(), flags=re.MULTILINE).strip()
-                mapa_es_gm = json.loads(raw_json_es)
-                if isinstance(mapa_es_gm, dict):
-                    for k_en, v_es in mapa_es_gm.items():
-                        v_clean = str(v_es or "").strip()
-                        if v_clean and v_clean.lower() != str(k_en).lower():
-                            cur_entry = merged_dict.setdefault(str(k_en).lower(), {})
-                            cur_entry["es"] = v_clean
-                            cur_entry["definition_es"] = v_clean
+        # 2A. Lote rápido usando el cliente IA activo con cadena de modelos disponibles
+        gm_b = client or init_gemini_client()
+        if gm_b is not None:
+            from google.genai import types as _gt
+            prompt_es_lote = (
+                "Translate each English word in the JSON array to its most accurate Mexican Spanish translation "
+                "(1 to 3 words in Spanish). Return strictly a valid JSON object mapping each exact lowercase "
+                "English word to its Spanish translation string.\n\n"
+                + json.dumps([w.lower() for w in faltantes_es], ensure_ascii=False)
+            )
+            for mod_cand in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"):
+                try:
+                    resp_es = gm_b.models.generate_content(
+                        model=mod_cand,
+                        contents=prompt_es_lote,
+                        config=_gt.GenerateContentConfig(response_mime_type="application/json", temperature=0.1)
+                    )
+                    raw_json_es = re.sub(
+                        r"^```(?:json)?|```$",
+                        "",
+                        str(getattr(resp_es, "text", "") or "").strip(),
+                        flags=re.MULTILINE
+                    ).strip()
+                    mapa_es_gm = json.loads(raw_json_es)
+                    if isinstance(mapa_es_gm, dict) and mapa_es_gm:
+                        for k_en, v_es in mapa_es_gm.items():
+                            v_clean = str(v_es or "").strip()
+                            if v_clean and v_clean.lower() != str(k_en).lower():
+                                cur_entry = merged_dict.setdefault(str(k_en).lower(), {})
+                                cur_entry["es"] = v_clean
+                                cur_entry["definition_es"] = v_clean
+                        break
+                except Exception:
+                    continue
+
+        # 2B. Respaldo en paralelo con urllib nativo desde Python (sin dependencias externas)
+        aun_pendientes = [
+            w for w in faltantes_es
+            if not str(merged_dict.get(w.lower(), {}).get("es") or "").strip()
+            or str(merged_dict.get(w.lower(), {}).get("es") or "").strip().lower() == w.lower()
+        ]
+        if aun_pendientes:
+            def _tr_urllib_one(w_p: str):
+                try:
+                    q_enc = urllib.parse.quote(w_p)
+                    url_api = f"https://translated.net{q_enc}&langpair=en|es"
+                    req_u = urllib.request.Request(url_api, headers={"User-Agent": "Mozilla/5.0"})
+                    with urllib.request.urlopen(req_u, timeout=4) as r_u:
+                        data_u = json.loads(r_u.read().decode("utf-8"))
+                        tr_txt = str((data_u.get("responseData") or {}).get("translatedText") or "").strip()
+                        if tr_txt and tr_txt.lower() != w_p.lower():
+                            return w_p.lower(), tr_txt
+                except Exception:
+                    pass
+                return w_p.lower(), ""
+
+            with ThreadPoolExecutor(max_workers=6) as pool_tr:
+                for kl_p, tr_res in pool_tr.map(_tr_urllib_one, aun_pendientes[:100]):
+                    if tr_res:
+                        cur_entry = merged_dict.setdefault(kl_p, {})
+                        cur_entry["es"] = tr_res
+                        cur_entry["definition_es"] = tr_res
         except Exception:
             pass
 
