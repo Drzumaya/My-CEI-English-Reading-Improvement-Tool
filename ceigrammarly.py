@@ -7558,10 +7558,10 @@ if (buscar_folio_btn or auto_fetch_url_folio) and folio_target_load:
                     except Exception:
                         st.warning("⚠️ Lección recuperada, pero el audio no pudo sintetizarse en este momento.")
 
-                st.success(f"✅ Folio **{folio_buscado}** recuperado desde Supabase.")
+                st.success(f"✅ Folio **{folio_buscado}** recuperado.")
                 st.rerun()
     except Exception as e:
-        st.error(f"Error al buscar folio en Supabase: {e}")
+        st.error(f"Error al buscar folio: {e}")
 
 
 
