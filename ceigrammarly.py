@@ -5839,6 +5839,16 @@ else:
 tiene_leccion_activa = bool(str(st.session_state.get("generated_text") or "").strip())
 en_vista_portal = (st.session_state.get("active_stage_5", "READING") == "PORTAL")
 
+es_alumno_rvoe_prepa = False
+if not (es_admin_o_staff or solo_docente or es_socio_afiliado):
+    try:
+        from control_escolar_rvoe import obtener_modalidad_estudiante_pg
+        es_alumno_rvoe_prepa = (
+            obtener_modalidad_estudiante_pg(str(st.session_state.get("current_user") or "").strip()) == "RVOE_PREPA"
+        )
+    except Exception:
+        es_alumno_rvoe_prepa = False
+
 if not tiene_leccion_activa:
     if en_vista_portal:
         if puede_ver_panel_educativo:
@@ -5853,7 +5863,12 @@ if not tiene_leccion_activa:
                 st.rerun()
     else:
         if puede_ver_panel_educativo:
-            c_init1, c_init2 = st.columns(2)
+            if es_alumno_rvoe_prepa:
+                c_init1, c_init2, c_init3 = st.columns([1.2, 1.35, 1.2])
+            else:
+                c_init1, c_init2 = st.columns(2)
+                c_init3 = None
+
             with c_init1:
                 if st.button(
                     "🎓 PANEL EDUCATIVO",
@@ -5866,7 +5881,22 @@ if not tiene_leccion_activa:
                     st.session_state["active_student_workspace"] = None
                     st.rerun()
 
-            with c_init2:
+            if c_init3 is not None:
+                with c_init2:
+                    if st.button(
+                        "🏛️ MI PREPARATORIA RVOE",
+                        type="secondary",
+                        width="stretch",
+                        key="btn_init_prepa_rvoe_portal"
+                    ):
+                        st.session_state["active_stage_5"] = "PORTAL"
+                        st.session_state["show_lesson_creator"] = False
+                        st.session_state["creator_missing_fields"] = []
+                        st.session_state["active_student_workspace"] = "🏛️ Mi Preparatoria RVOE"
+                        st.rerun()
+
+            col_dest_portal = c_init3 if c_init3 is not None else c_init2
+            with col_dest_portal:
                 if st.button(
                     lbl_btn_portal,
                     type="secondary",
@@ -5878,6 +5908,8 @@ if not tiene_leccion_activa:
                     st.session_state["creator_missing_fields"] = []
                     if es_admin_o_staff:
                         st.session_state["active_admin_workspace"] = st.session_state.get("active_admin_workspace") or "💳 Cobranza Mensual e IVA"
+                    elif es_socio_afiliado:
+                        st.session_state["active_admin_workspace"] = "🤝 Portal Socio Afiliado"
                     elif not solo_docente:
                         st.session_state["active_student_workspace"] = st.session_state.get("active_student_workspace") or "💳 Mis Pagos (9 Bloques)"
                     st.rerun()
@@ -5893,6 +5925,8 @@ if not tiene_leccion_activa:
                 st.session_state["creator_missing_fields"] = []
                 if es_admin_o_staff:
                     st.session_state["active_admin_workspace"] = st.session_state.get("active_admin_workspace") or "💳 Cobranza Mensual e IVA"
+                elif es_socio_afiliado:
+                    st.session_state["active_admin_workspace"] = "🤝 Portal Socio Afiliado"
                 elif not solo_docente:
                     st.session_state["active_student_workspace"] = st.session_state.get("active_student_workspace") or "💳 Mis Pagos (9 Bloques)"
                 st.rerun()
@@ -5914,7 +5948,6 @@ if not tiene_leccion_activa:
                         st.rerun()
                 with c_edu_sep:
                     st.caption("Crea una lección nueva con IA o selecciona abajo una lección guardada por Folio para abrirla.")
-
 
 # Si un Docente abrió MI PORTAL DOCENTE CEI (o entró desde la App Móvil Docentes), renderizarlo directamente
 portal_q_param = str(st.query_params.get("portal") or "").strip().lower()
