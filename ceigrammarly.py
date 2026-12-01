@@ -7546,14 +7546,15 @@ if (buscar_folio_btn or auto_fetch_url_folio) and folio_target_load:
                 if st.session_state.generated_text:
                     try:
                         clean_tts = re.split(
-                            r"\bBibliography\b",
+                            r"\b(?:Bibliography|Interview Mastery Toolkit)\b",
                             st.session_state.generated_text.replace("*", "").replace("#", ""),
                             maxsplit=1
-                        )[0]
-                        tts = gTTS(text=clean_tts, lang="en", slow=False)
-                        afp = io.BytesIO()
-                        tts.write_to_fp(afp)
-                        st.session_state.audio_bytes = afp.getvalue()
+                        )[0].strip()
+                        if clean_tts:
+                            tts = gTTS(text=clean_tts[:4500], lang="en", slow=False)
+                            afp = io.BytesIO()
+                            tts.write_to_fp(afp)
+                            st.session_state.audio_bytes = afp.getvalue()
                     except Exception:
                         st.warning("⚠️ Lección recuperada, pero el audio no pudo sintetizarse en este momento.")
 
@@ -7561,6 +7562,7 @@ if (buscar_folio_btn or auto_fetch_url_folio) and folio_target_load:
                 st.rerun()
     except Exception as e:
         st.error(f"Error al buscar folio en Supabase: {e}")
+
 
 
 # ==============================================================================
