@@ -44,6 +44,24 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
+st.markdown(
+    """
+    <style>
+    /* Ocultar barra superior de Streamlit (Share, enlace, tres puntos, GitHub) en móvil y web */
+    #MainMenu {visibility: hidden !important; display: none !important;}
+    header[data-testid="stHeader"] {visibility: hidden !important; height: 0px !important; display: none !important;}
+    div[data-testid="stToolbar"] {visibility: hidden !important; display: none !important;}
+    div[data-testid="stDecoration"] {visibility: hidden !important; display: none !important;}
+    div[data-testid="stStatusWidget"] {visibility: hidden !important; display: none !important;}
+    .stAppDeployButton, button[kind="header"] {display: none !important;}
+    footer {visibility: hidden !important; display: none !important;}
+    .block-container {padding-top: 0.85rem !important;}
+    </style>
+    """,
+    unsafe_allow_html=True
+)
+
+
 if hasattr(st, "iframe"):
     components.html = lambda html_str, height=None, scrolling=False, width=None: st.iframe(
         html_str, height=height or 150, width=width or "stretch"
