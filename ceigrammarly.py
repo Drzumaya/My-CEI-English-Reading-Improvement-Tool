@@ -10928,7 +10928,7 @@ if has_lesson_now and stage_5_now != "PORTAL":
         from video_rubric_evaluator import render_criterios_video_plegable, render_rubrica_video_plegable
 
         vid_stage = st.session_state.get("current_lesson_video") or {}
-        if not vid_stage.get("url"):
+        if not vid_stage.get("url") and not vid_stage.get("video_id"):
             with st.spinner("Cargando video educativo relacionado con la lección..."):
                 vid_stage = buscar_video_relacionado_leccion(
                     gramatica_b1,
@@ -10940,9 +10940,16 @@ if has_lesson_now and stage_5_now != "PORTAL":
                 st.session_state["current_lesson_video"] = vid_stage
                 if st.session_state.current_folio and vid_stage.get("url"):
                     save_video_and_summary_pg(folio_code=st.session_state.current_folio, video_info=vid_stage)
+
         v_url_st = str(vid_stage.get("url") or "").strip()
-        m_id_st = re.search(r"(?:v=|youtu\.be/|embed/|shorts/)([a-zA-Z0-9_-]{11})", v_url_st)
-        vid_id_st = m_id_st.group(1) if m_id_st else "L9AWrJnhsRI"
+        raw_id_st = str(vid_stage.get("video_id") or "").strip()
+        m_id_st = re.search(r"(?:v=|youtu\.be/|embed/|shorts/|youtube\.com/)([a-zA-Z0-9_-]{11})", v_url_st)
+        if len(raw_id_st) == 11:
+            vid_id_st = raw_id_st
+        elif m_id_st:
+            vid_id_st = m_id_st.group(1)
+        else:
+            vid_id_st = "L9AWrJnhsRI"
 
         if vid_id_st.lower() == "o1_0gz4urko":
             vid_id_st = "L9AWrJnhsRI"
@@ -10983,14 +10990,11 @@ if has_lesson_now and stage_5_now != "PORTAL":
                     f"Acreditado en Boletín (25%): **`{pts_v_st} / 25.0 pts`** (`{round(v_sc_st, 1)}%`)"
                 )
 
-                v_watch_url = f"https://youtube.com{vid_id_st}"
-
-
                 # REPRODUCTOR OFICIAL YOUTUBE API + REGLA VISUAL AUTOMÁTICA SINCRONIZADA
                 yt_ruler_html = f"""
                 <!-- vid:{vid_id_st} -->
                 <div style="font-family:sans-serif;background:#0f172a;padding:12px;border-radius:12px;color:#f8fafc;">
-                  <div id="ceiYtPlayer" style="width:100%;height:360px;border-radius:8px;overflow:hidden;background:#000;"></div>
+                  <div id="ceiYtPlayer_{vid_id_st}" style="width:100%;height:360px;border-radius:8px;overflow:hidden;background:#000;"></div>
 
                   <!-- REGLA VISUAL GRADUADA EN TIEMPO REAL -->
                   <div style="margin-top:12px;background:#1e293b;padding:10px 12px;border-radius:10px;border:1px solid #334155;">
@@ -11059,57 +11063,6 @@ if has_lesson_now and stage_5_now != "PORTAL":
                           }}
                           renderRuler();
                         }}
-                      }}, 1000);
-                    }}
-
-                    function stopTick() {{
-                      if (tickInterval) {{
-                        clearInterval(tickInterval);
-                        tickInterval = null;
-                      }}
-                    }}
-
-                    window.onYouTubeIframeAPIReady = function() {{
-                      player = new YT.Player('ceiYtPlayer', {{
-                        videoId: '{vid_id_st}',
-                        playerVars: {{ rel: 0, modestbranding: 1, playsinline: 1 }},
-                        events: {{
-                          onReady: function(e) {{
-                            const d = e.target.getDuration();
-                            if (d && d > 10) totalDuration = Math.floor(d);
-                            renderRuler();
-                          }},
-                          onStateChange: function(e) {{
-                            const badge = document.getElementById("rulerStateBadge");
-                            if (e.data === 1) {{
-                              badge.textContent = "▶️ Reproduciendo — Regla sincronizada activa";
-                              badge.style.color = "#4ade80";
-                              startTick();
-                            }} else if (e.data === 2) {{
-                              badge.textContent = "⏸️ Video pausado — Conteo detenido";
-                              badge.style.color = "#facc15";
-                              stopTick();
-                              renderRuler();
-                            }} else if (e.data === 0) {{
-                              watchedSeconds = totalDuration;
-                              badge.textContent = "✅ Video completado al 100% (25.0 / 25.0 pts)";
-                              badge.style.color = "#4ade80";
-                              stopTick();
-                              renderRuler();
-                            }}
-                          }}
-                        }}
-                      }});
-                    }};
-                    if (window.YT && window.YT.Player) {{
-                      window.onYouTubeIframeAPIReady();
-                    }}
-                    renderRuler();
-                  }})();
-                </script>
-                """
-                components.html(yt_ruler_html, height=495)
-
                 # CRITERIOS PLEGABLES DEL RESUMEN SEGÚN NIVEL MCER (A1-A2 / B1-B2 / C1-C2)
                 render_criterios_video_plegable(st.session_state.selected_cefr)
 
