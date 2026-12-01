@@ -8306,9 +8306,22 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                             opciones_afiliadores[etiqueta_aff] = (int(r_aff["ID"]), str(r_aff.get("Usuario", "")).strip())
 
                     with st.form("form_registro_estudiante", clear_on_submit=True):
+                        reg_modalidad_prog = st.selectbox(
+                            "🏛️ Modalidad del Programa Académico:",
+                            [
+                                "Curso de Inglés CEI (CEFR A1–C2)",
+                                "Bachillerato / Preparatoria con RVOE (SEC Sonora / SEP)",
+                            ],
+                            index=0,
+                        )
                         reg_usuario = st.text_input("👤 Nombre Completo / Usuario:", placeholder="Ej: Carlos Mendoza")
                         reg_clave = st.text_input("🔑 Clave de Acceso asignada:", placeholder="Ej: CEI-2026-05")
                         reg_whatsapp = st.text_input("📱 Teléfono WhatsApp (10 dígitos o +52):", placeholder="Ej: 6331234567")
+                        reg_curp_in = st.text_input(
+                            "🆔 CURP (18 caracteres RENAPO — Obligatorio para Prepa RVOE, opcional en Inglés):",
+                            placeholder="Ej: MECC040512HSR...",
+                            max_chars=18,
+                        )
 
                         c_r1, c_r2 = st.columns(2)
                         with c_r1:
@@ -8348,16 +8361,102 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                     elif reg_clave.strip().lower() in existentes_c:
                                         st.error("⚠️ Esa clave de acceso ya está asignada a otro usuario.")
                                     else:
+                                        es_rvoe_prepa = reg_modalidad_prog.startswith("Bachillerato")
+                                        modalidad_code = "RVOE_PREPA" if es_rvoe_prepa else "CURSO_INGLES"
+                                        grado_final_reg = "Preparatoria / Bachillerato" if es_rvoe_prepa else reg_grado
+                                        curp_clean_reg = reg_curp_in.strip().upper()
+
                                         matricula_nueva = upsert_user_padron_pg(
                                             usuario=reg_usuario.strip(),
                                             clave=reg_clave.strip(),
                                             rol=reg_rol,
-                                            grado=reg_grado,
+                                            grado=grado_final_reg,
                                             nivel=reg_nivel,
                                             permisos=reg_permiso,
                                             estatus="Activo",
                                             afiliador_id=reg_afiliador_id
                                         )
+
+                                        conn_mod = _open_legal_pg_conn()
+                                        if conn_mod:
+                                            try:
+                                                with conn_mod:
+                                                    with conn_mod.cursor() as cur:
+                                                        cur.execute("""
+                                                            ALTER TABLE users_padron
+                                                            ADD COLUMN IF NOT EXISTS modalidad_programa TEXT DEFAULT 'CURSO_INGLES',
+                                                            ADD COLUMN IF NOT EXISTS curp TEXT DEFAULT '';
+                                                        """)
+                                                        cur.execute("""
+                                                            UPDATE users_padron
+                                                            SET modalidad_programa = %s,
+                                                                grado_academico = %s,
+                                                                curp = %s
+                                                            WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s));
+                                                        """, (
+                                                            modalidad_code,
+                                                            grado_final_reg,
+                                                            curp_clean_reg,
+                                                            reg_usuario.strip(),
+                                                        ))
+                                                        if es_rvoe_prepa and reg_rol.lower() in ["estudiante", "student", "alumno"]:
+                                                            cur.execute("""
+                                                                CREATE TABLE IF NOT EXISTS cei_rvoe_expedientes (
+                                                                    id SERIAL PRIMARY KEY,
+                                                                    usuario_estudiante TEXT UNIQUE NOT NULL,
+                                                                    matricula_oficial TEXT DEFAULT '',
+                                                                    nombre_completo TEXT NOT NULL,
+                                                                    curp TEXT DEFAULT '',
+                                                                    fecha_nacimiento DATE,
+                                                                    lugar_nacimiento TEXT DEFAULT '',
+                                                                    sexo TEXT DEFAULT '',
+                                                                    nacionalidad TEXT DEFAULT 'Mexicana',
+                                                                    escolaridad_previa TEXT DEFAULT '',
+                                                                    acuerdo_rvoe TEXT DEFAULT '',
+                                                                    grupo_ciclo TEXT DEFAULT '2026-A',
+                                                                    doc_acta_nacimiento BOOLEAN DEFAULT FALSE,
+                                                                    doc_curp_oficial BOOLEAN DEFAULT FALSE,
+                                                                    doc_certificado_previo BOOLEAN DEFAULT FALSE,
+                                                                    doc_identificacion BOOLEAN DEFAULT FALSE,
+                                                                    doc_comprobante_domicilio BOOLEAN DEFAULT FALSE,
+                                                                    estatus_expediente TEXT DEFAULT 'Incompleto / En Revisión',
+                                                                    folio_libro TEXT DEFAULT '',
+                                                                    foja_numero TEXT DEFAULT '',
+                                                                    observaciones_control TEXT DEFAULT '',
+                                                                    updated_by TEXT DEFAULT '',
+                                                                    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                                                                );
+                                                            """)
+                                                            cur.execute("""
+                                                                INSERT INTO cei_rvoe_expedientes (
+                                                                    usuario_estudiante, matricula_oficial, nombre_completo, curp,
+                                                                    escolaridad_previa, acuerdo_rvoe, grupo_ciclo,
+                                                                    doc_curp_oficial, estatus_expediente, updated_by
+                                                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                                                ON CONFLICT (usuario_estudiante) DO UPDATE SET
+                                                                    matricula_oficial = EXCLUDED.matricula_oficial,
+                                                                    curp = COALESCE(NULLIF(EXCLUDED.curp, ''), cei_rvoe_expedientes.curp),
+                                                                    updated_at = CURRENT_TIMESTAMP;
+                                                            """, (
+                                                                reg_usuario.strip(),
+                                                                matricula_nueva,
+                                                                reg_usuario.strip(),
+                                                                curp_clean_reg,
+                                                                "Secundaria Terminada",
+                                                                "RVOE-PREPA-SEC-SON",
+                                                                "2026-A",
+                                                                bool(len(curp_clean_reg) == 18),
+                                                                "Incompleto / En Revisión",
+                                                                str(st.session_state.get("current_user", "Admin")),
+                                                            ))
+                                            except Exception:
+                                                pass
+                                            finally:
+                                                try:
+                                                    conn_mod.close()
+                                                except Exception:
+                                                    pass
+
                                         actualizar_config_financiera_alumno_pg(
                                             student_user=reg_usuario.strip(),
                                             fecha_inicio_val=reg_fecha_inicio,
@@ -8375,8 +8474,9 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                                 registrado_por=str(st.session_state.get("current_user", "Admin"))
                                             )
                                         st.cache_data.clear()
+                                        etq_mod_ok = "Preparatoria RVOE (SEC Sonora / SEP)" if es_rvoe_prepa else "Curso de Inglés CEI"
                                         st.success(
-                                            f"✅ {reg_usuario.strip()} inscrito con Matrícula **{matricula_nueva}** "
+                                            f"✅ {reg_usuario.strip()} inscrito en **{etq_mod_ok}** con Matrícula **{matricula_nueva}** "
                                             f"(Inscripción: {reg_fecha_inscripcion} | Inicio Clases: {reg_fecha_inicio})."
                                         )
                                         st.rerun()
@@ -8384,6 +8484,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                     st.error(f"Error al registrar en Supabase: {e}")
                             else:
                                 st.warning("⚠️ Completa tanto el usuario como la clave.")
+
 
 
 # ==============================================================================
