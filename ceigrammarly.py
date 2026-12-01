@@ -11063,8 +11063,64 @@ if has_lesson_now and stage_5_now != "PORTAL":
                           }}
                           renderRuler();
                         }}
+                      }}, 1000);
+                    }}
+
+                    function stopTick() {{
+                      if (tickInterval) {{
+                        clearInterval(tickInterval);
+                        tickInterval = null;
+                      }}
+                    }}
+
+                    function initCeiPlayer() {{
+                      if (!window.YT || !window.YT.Player) {{
+                        setTimeout(initCeiPlayer, 250);
+                        return;
+                      }}
+                      player = new YT.Player("ceiYtPlayer_{vid_id_st}", {{
+                        height: "360",
+                        width: "100%",
+                        videoId: "{vid_id_st}",
+                        playerVars: {{ rel: 0, modestbranding: 1, playsinline: 1 }},
+                        events: {{
+                          onReady: function(ev) {{
+                            const d = ev.target.getDuration();
+                            if (d && d > 10) totalDuration = Math.floor(d);
+                            renderRuler();
+                          }},
+                          onStateChange: function(ev) {{
+                            const badge = document.getElementById("rulerStateBadge");
+                            if (ev.data === 1) {{
+                              badge.textContent = "▶️ Reproduciendo (Regla sincronizada activa)";
+                              badge.style.color = "#4ade80";
+                              startTick();
+                            }} else if (ev.data === 2) {{
+                              badge.textContent = "⏸️ Pausado";
+                              badge.style.color = "#facc15";
+                              stopTick();
+                            }} else if (ev.data === 0) {{
+                              watchedSeconds = totalDuration;
+                              renderRuler();
+                              badge.textContent = "✅ Video completado (100% — 25.00 pts)";
+                              badge.style.color = "#4ade80";
+                              stopTick();
+                            }}
+                          }}
+                        }}
+                      }});
+                    }}
+
+                    renderRuler();
+                    initCeiPlayer();
+                  }})();
+                </script>
+                """
+                components.html(yt_ruler_html, height=495, scrolling=False)
+
                 # CRITERIOS PLEGABLES DEL RESUMEN SEGÚN NIVEL MCER (A1-A2 / B1-B2 / C1-C2)
                 render_criterios_video_plegable(st.session_state.selected_cefr)
+
 
                 # CANDADO DE ACREDITACIÓN: SI YA ESTÁ CALIFICADO AL 100%, MODO EXPLORACIÓN LIBRE
                 video_ya_acreditado = float(st.session_state.get("video_score_100") or 0.0) >= 100.0
