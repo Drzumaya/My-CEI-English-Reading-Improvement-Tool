@@ -11436,21 +11436,27 @@ if has_lesson_p17 and stage_5_p17 == "VIEWING":
                 alt_chan = str(alt_v.get("channel") or "YouTube ESL")
                 alt_min = alt_v.get("duration_min", 5.0)
                 alt_url = str(alt_v.get("url") or "")
+                m_alt_id = re.search(r"(?:v=|youtu\.be/|embed/|shorts/)([a-zA-Z0-9_-]{11})", alt_url)
+                alt_vid_id = m_alt_id.group(1) if m_alt_id else f"alt_{idx_alt}"
 
                 cv_txt, cv_btn = st.columns([3.4, 1.0])
                 with cv_txt:
                     st.write(f"**{idx_alt}. {alt_title_safe}**")
                     st.caption(f"📺 {alt_chan} • ⏱️ `{alt_min} min`")
                 with cv_btn:
-                    if st.button("▶️ Reproducir Arriba", key=f"btn_pick_vid_{idx_alt}_{alt_url[-11:]}", width="stretch"):
+                    if st.button("▶️ Reproducir Arriba", key=f"btn_pick_vid_{idx_alt}_{alt_vid_id}", width="stretch"):
                         nuevo_principal = dict(alt_v)
-                        otras_alts = [v for v in alts_list if v.get("url") != alt_url]
-                        if vid_data and vid_data.get("url"):
+                        nuevo_principal["video_id"] = alt_vid_id
+                        if len(alt_vid_id) == 11:
+                            nuevo_principal["url"] = f"https://youtube.com{alt_vid_id}"
+                        otras_alts = [v for v in alts_list if str(v.get("url") or "") != alt_url]
+                        if isinstance(vid_data, dict) and vid_data.get("url"):
                             vieja_opcion = {k: v for k, v in vid_data.items() if k != "alternatives"}
                             otras_alts.insert(0, vieja_opcion)
                         nuevo_principal["alternatives"] = otras_alts
 
                         st.session_state["current_lesson_video"] = nuevo_principal
+                        st.session_state["_manual_video_switched"] = True
                         if not video_ya_acreditado_p17:
                             st.session_state["video_watched_sec"] = 0
                             st.session_state["video_score_100"] = 0.0
@@ -11458,8 +11464,10 @@ if has_lesson_p17 and stage_5_p17 == "VIEWING":
                         st.session_state["viewing_center_stage"] = True
                         if st.session_state.current_folio:
                             save_video_and_summary_pg(folio_code=st.session_state.current_folio, video_info=nuevo_principal)
+                            st.cache_data.clear()
                         st.rerun()
                 st.divider()
+
 
 
 # ==============================================================================
