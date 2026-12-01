@@ -25,22 +25,53 @@ except Exception:
 
 
 def _open_rvoe_pg():
-    """Abre conexión PostgreSQL usando Secrets o variable de entorno."""
+    """Reutiliza la conexión PostgreSQL activa de CEI o busca cualquier URL postgres en st.secrets."""
+    try:
+        from legal_terms_manager import _open_pg_conn as _ltm_conn
+        c_ltm = _ltm_conn()
+        if c_ltm is not None:
+            return c_ltm
+    except Exception:
+        pass
+
     if psycopg is None:
         return None
-    db_url = ""
+
+    candidatos = []
+
+    def _scan_secrets_obj(obj):
+        if isinstance(obj, str):
+            s = obj.strip()
+            if s.startswith("postgres://") or s.startswith("postgresql://"):
+                candidatos.append(s)
+        elif hasattr(obj, "items"):
+            for _, v in obj.items():
+                _scan_secrets_obj(v)
+
     try:
-        db_url = str(st.secrets.get("DATABASE_URL") or st.secrets.get("SUPABASE_DB_URL") or "").strip()
+        _scan_secrets_obj(st.secrets)
     except Exception:
-        db_url = ""
-    if not db_url:
-        db_url = str(os.environ.get("DATABASE_URL") or os.environ.get("SUPABASE_DB_URL") or "").strip()
-    if not db_url:
-        return None
-    try:
-        return psycopg.connect(db_url, connect_timeout=8)
-    except Exception:
-        return None
+        pass
+
+    for env_k in ("DATABASE_URL", "SUPABASE_DB_URL", "POSTGRES_URL"):
+        env_v = str(os.environ.get(env_k) or "").strip()
+        if env_v.startswith("postgres"):
+            candidatos.append(env_v)
+
+    for db_url in dict.fromkeys(candidatos):
+        try:
+            conn_str = (
+                db_url
+                if "sslmode=" in db_url
+                else (f"{db_url}&sslmode=require" if "?" in db_url else f"{db_url}?sslmode=require")
+            )
+            return psycopg.connect(conn_str, connect_timeout=8)
+        except Exception:
+            try:
+                return psycopg.connect(db_url, connect_timeout=8)
+            except Exception:
+                continue
+    return None
 
 
 def _ensure_rvoe_tables():
@@ -127,7 +158,6 @@ def _ensure_rvoe_tables():
             conn.close()
         except Exception:
             pass
-
 
 def validar_curp_mexicana(curp_str: str) -> tuple[bool, str]:
     """Valida estructura oficial RENAPO de 18 caracteres para CURP."""
