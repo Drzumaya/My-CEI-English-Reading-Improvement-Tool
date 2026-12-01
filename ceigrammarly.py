@@ -8979,26 +8979,35 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                                                 horario_upd_str,
                                                                 str(user_to_edit).strip(),
                                                             ))
-                                                            cur_uu.execute("""
-                                                                UPDATE inscripciones_web_cei
-                                                                SET telefono = %s,
-                                                                    curp = %s,
-                                                                    modalidad_programa = %s,
-                                                                    grado_academico = %s,
-                                                                    nivel_cefr = %s,
-                                                                    dias_clase = %s,
-                                                                    horario_clase = %s
-                                                                WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s));
-                                                            """, (
-                                                                new_tel_edit.strip(),
-                                                                new_curp_edit.strip().upper(),
-                                                                mod_code_upd,
-                                                                grado_upd_final,
-                                                                new_lvl_edit,
-                                                                dias_upd_str,
-                                                                horario_upd_str,
-                                                                str(user_to_edit).strip(),
-                                                            ))
+                                                            cur_uu.execute(
+                                                                "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'inscripciones_web_cei');"
+                                                            )
+                                                            if bool(cur_uu.fetchone()[0]):
+                                                                cur_uu.execute("""
+                                                                    ALTER TABLE inscripciones_web_cei
+                                                                    ADD COLUMN IF NOT EXISTS dias_clase TEXT DEFAULT '',
+                                                                    ADD COLUMN IF NOT EXISTS horario_clase TEXT DEFAULT '';
+                                                                """)
+                                                                cur_uu.execute("""
+                                                                    UPDATE inscripciones_web_cei
+                                                                    SET telefono = %s,
+                                                                        curp = %s,
+                                                                        modalidad_programa = %s,
+                                                                        grado_academico = %s,
+                                                                        nivel_cefr = %s,
+                                                                        dias_clase = %s,
+                                                                        horario_clase = %s
+                                                                    WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s));
+                                                                """, (
+                                                                    new_tel_edit.strip(),
+                                                                    new_curp_edit.strip().upper(),
+                                                                    mod_code_upd,
+                                                                    grado_upd_final,
+                                                                    new_lvl_edit,
+                                                                    dias_upd_str,
+                                                                    horario_upd_str,
+                                                                    str(user_to_edit).strip(),
+                                                                ))
                                                 finally:
                                                     try:
                                                         conn_upd_u.close()
