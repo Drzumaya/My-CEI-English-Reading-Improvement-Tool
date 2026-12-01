@@ -11445,29 +11445,56 @@ if has_lesson_p17 and stage_5_p17 == "VIEWING":
                     st.write(f"**{idx_alt}. {alt_title_safe}**")
                     st.caption(f"📺 {alt_chan} • ⏱️ `{alt_min} min`")
                 with cv_btn:
-                    if st.button("▶️ Reproducir Arriba", key=f"btn_pick_vid_{idx_alt}_{alt_vid_id}", width="stretch"):
-                        nuevo_principal = dict(alt_v)
-                        nuevo_principal["video_id"] = alt_vid_id
-                        if len(alt_vid_id) == 11:
-                            nuevo_principal["url"] = f"https://youtube.com{alt_vid_id}"
-                        otras_alts = [v for v in alts_list if str(v.get("url") or "") != alt_url]
-                        if isinstance(vid_data, dict) and vid_data.get("url"):
-                            vieja_opcion = {k: v for k, v in vid_data.items() if k != "alternatives"}
-                            otras_alts.insert(0, vieja_opcion)
-                        nuevo_principal["alternatives"] = otras_alts
+                    if st.button("▶️ Reproducir Arriba", key=f"btn_pick_vid_{idx_alt}_{alt_vid_id}_{abs(hash(alt_title_safe)) % 10000}", width="stretch"):
+                        with st.spinner(f"Cargando video: {alt_title_safe[:42]}..."):
+                            nuevo_principal = dict(alt_v)
+                            real_id = alt_vid_id if len(alt_vid_id) == 11 else str(alt_v.get("video_id") or "").strip()
 
-                        st.session_state["current_lesson_video"] = nuevo_principal
-                        st.session_state["_manual_video_switched"] = True
-                        if not video_ya_acreditado_p17:
-                            st.session_state["video_watched_sec"] = 0
-                            st.session_state["video_score_100"] = 0.0
-                        st.session_state["video_watch_started_ts"] = time.time()
-                        st.session_state["viewing_center_stage"] = True
-                        if st.session_state.current_folio:
-                            save_video_and_summary_pg(folio_code=st.session_state.current_folio, video_info=nuevo_principal)
-                            st.cache_data.clear()
+                            # Si el item no tiene un videoId directo de 11 caracteres o coincide con el actual, resolverlo en YouTube
+                            if len(real_id) != 11 or real_id == vid_id_st:
+                                try:
+                                    q_yt = urllib.parse.quote_plus(f"{alt_title_safe} {alt_chan} English lesson")
+                                    req_yt = urllib.request.Request(
+                                        f"https://youtube.com{q_yt}",
+                                        headers={"User-Agent": "Mozilla/5.0"}
+                                    )
+                                    html_yt = urllib.request.urlopen(req_yt, timeout=6).read().decode("utf-8", errors="ignore")
+                                    ids_found = list(dict.fromkeys(re.findall(r'"videoId":"([a-zA-Z0-9_-]{11})"', html_yt)))
+                                    for cand_id in ids_found[:6]:
+                                        if cand_id not in {vid_id_st, "L9AWrJnhsRI", "o1_0gz4urko"}:
+                                            real_id = cand_id
+                                            break
+                                except Exception:
+                                    pass
+
+                            if len(real_id) == 11:
+                                nuevo_principal["video_id"] = real_id
+                                nuevo_principal["url"] = f"https://youtube.com{real_id}"
+                                meta_real = _validar_video_oembed(real_id) or {}
+                                if meta_real.get("title"):
+                                    nuevo_principal["title"] = meta_real["title"]
+                                if meta_real.get("channel"):
+                                    nuevo_principal["channel"] = meta_real["channel"]
+
+                            otras_alts = [v for v in alts_list if str(v.get("title") or "") != str(alt_v.get("title") or "")]
+                            if isinstance(vid_data, dict) and vid_data.get("url"):
+                                vieja_opcion = {k: v for k, v in vid_data.items() if k != "alternatives"}
+                                otras_alts.insert(0, vieja_opcion)
+                            nuevo_principal["alternatives"] = otras_alts
+
+                            st.session_state["current_lesson_video"] = nuevo_principal
+                            st.session_state["_manual_video_switched"] = True
+                            if not video_ya_acreditado_p17:
+                                st.session_state["video_watched_sec"] = 0
+                                st.session_state["video_score_100"] = 0.0
+                            st.session_state["video_watch_started_ts"] = time.time()
+                            st.session_state["viewing_center_stage"] = True
+                            if st.session_state.current_folio:
+                                save_video_and_summary_pg(folio_code=st.session_state.current_folio, video_info=nuevo_principal)
+                                st.cache_data.clear()
                         st.rerun()
                 st.divider()
+
 
 
 
