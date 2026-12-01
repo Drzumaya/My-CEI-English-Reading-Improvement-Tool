@@ -3336,27 +3336,6 @@ def _build_full_study_bundle(
         except Exception:
             pass
 
-        # 2B. Respaldo directo con deep_translator para cualquier palabra aún pendiente
-        aun_pendientes = [
-            w for w in faltantes_es
-            if not str(merged_dict.get(w.lower(), {}).get("es") or "").strip()
-            or str(merged_dict.get(w.lower(), {}).get("es") or "").strip().lower() == w.lower()
-        ]
-        if aun_pendientes:
-            try:
-                from deep_translator import GoogleTranslator
-                translator_es = GoogleTranslator(source="en", target="es")
-                for w_p in aun_pendientes[:80]:
-                    try:
-                        tr_one = str(translator_es.translate(w_p) or "").strip()
-                        if tr_one and tr_one.lower() != w_p.lower():
-                            cur_entry = merged_dict.setdefault(w_p.lower(), {})
-                            cur_entry["es"] = tr_one
-                            cur_entry["definition_es"] = tr_one
-                    except Exception:
-                        continue
-            except Exception:
-                pass
 
     # 3. Sintetizar audio MP3 Base64 (Normal y Lento) con concurrencia controlada
     def _gen_audio_pair(w_item: str):
