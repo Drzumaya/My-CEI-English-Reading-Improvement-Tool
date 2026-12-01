@@ -7030,9 +7030,26 @@ def _render_qr_descarga_app_box(key_prefix: str = "qr_app_dl", app_tipo_default:
 
 
 def render_header_identidad_y_qr_app(usuario_login: str, nombre_completo: str, rol_usuario: str, is_owner: bool = False):
-    """Renderiza el visor del usuario activo y el selector de QR de descarga para las 3 Apps Oficiales CEI."""
+    """Renderiza el visor del usuario activo, audita el ingreso y muestra el selector de QR de las Apps Oficiales CEI."""
+    usr_clean_h = str(usuario_login or "").strip()
+    try:
+        from acceso_auditoria_cei import registrar_ingreso_sesion_cei
+        canal_det_h = (
+            "Portal Docente Móvil"
+            if str(st.query_params.get("portal") or "").lower() == "docente"
+            else "Plataforma Web / App CEI"
+        )
+        registrar_ingreso_sesion_cei(
+            usuario=usr_clean_h,
+            rol_raw=str(rol_usuario or "Estudiante"),
+            is_owner=is_owner,
+            canal_acceso=canal_det_h,
+        )
+    except Exception:
+        pass
+
     puede_ver_qr_hdr = is_owner or can("Mostrar_QR_App_Header")
-    nom_mostrar = str(nombre_completo or usuario_login or "Usuario").strip()
+    nom_mostrar = str(nombre_completo or usr_clean_h or "Usuario").strip()
     rol_mostrar = "Propietario / Owner" if is_owner else str(rol_usuario or "Usuario").strip()
 
     with st.container(border=True):
@@ -7045,7 +7062,7 @@ def render_header_identidad_y_qr_app(usuario_login: str, nombre_completo: str, r
         with c_id:
             st.markdown(
                 f"### 🎓 CAREER ENGLISH INSTITUTE — Plataforma Oficial\n"
-                f"👤 **Sesión Activa:** **{nom_mostrar}** (`{usuario_login}`)  •  "
+                f"👤 **Sesión Activa:** **{nom_mostrar}** (`{usr_clean_h}`)  •  "
                 f"🏷️ **Tipo de Usuario:** **{rol_mostrar}**"
             )
 
@@ -7056,7 +7073,7 @@ def render_header_identidad_y_qr_app(usuario_login: str, nombre_completo: str, r
                 mostrar_qr_ahora = st.toggle(
                     "📲 QR Apps",
                     value=False,
-                    key="tgl_header_qr_app_visible",
+                    key="tgl_header_qr_app_ident_hdr",
                     help="Muestra u oculta los códigos QR oficiales para instalar las Apps CEI"
                 )
 
@@ -7086,7 +7103,7 @@ def render_header_identidad_y_qr_app(usuario_login: str, nombre_completo: str, r
             c_q1, c_q2 = st.columns([2.4, 1.2])
             with c_q1:
                 st.markdown(f"##### 📲 QR Oficial de Descarga: {app_hdr_sel}")
-                st.caption("Escanea para instalar en Android (.apk de 3.45 MB), iPhone o Mac. Haz doble clic en el QR o pulsa Expandir para proyectar.")
+                st.caption("Escanea para instalar en Android (.apk), iPhone o Mac. Haz doble clic en el QR o pulsa Expandir para proyectar.")
                 st.code(url_install_app, language="text")
                 c_b1, c_b2, c_b3 = st.columns(3)
                 with c_b1:
@@ -7157,7 +7174,10 @@ tiene_acceso_admin_portal = bool(
     or can("Gestionar_Comisiones_Afiliados")
     or can("Gestionar_Compliance_Legal")
     or can("Gestionar_Control_Escolar_RVOE")
+    or can("Ver_Bitacora_Ingresos")
+    or can("Gestionar_Respaldo_Institucional")
 )
+
 
 
 # ==============================================================================
