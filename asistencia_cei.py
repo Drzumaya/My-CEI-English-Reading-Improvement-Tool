@@ -365,3 +365,299 @@ def generar_pdf_lista_asistencia(
     pdf.cell(76, 4, _safe_lat1("FIRMA DEL DOCENTE TITULAR"), align="C")
 
     return bytes(pdf.output())
+
+def render_pase_lista_docente_cei(
+    docente_usuario: str,
+    es_admin_o_owner: bool = False,
+    institute_address: str = "Agua Prieta, Sonora, México",
+):
+    """Interfaz académica de Pase de Lista para Docentes y Dirección CEI / RVOE."""
+    ensure_asistencia_schema_y_permiso()
+    ahora_son = datetime.now(ZoneInfo("America/Hermosillo"))
+    hoy_dt = ahora_son.date()
+    doc_clean = str(docente_usuario or "").strip()
+
+    st.markdown("#### 📋 Pase de Lista Académico y Control de Puntualidad (CEI / RVOE)")
+    st.caption(
+        "Criterio normativo: **Presente = 100%** • **Justificada = 100%** • "
+        "**Retardo = 80%** (3 retardos equivalen a 1 falta) • **Falta = 0%** (Mínimo RVOE SEC/SEP: **80%**)."
+    )
+
+    conn = _open_asist_pg()
+    if not conn:
+        st.error("⚠️ No hay conexión activa con PostgreSQL en Supabase.")
+        return
+
+    estudiantes_lista = []
+    docentes_lista = []
+    historial_sesiones = []
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM users_padron;")
+            cols_p = [d.name.lower() for d in (cur.description or [])]
+            for r in cur.fetchall():
+                rd = dict(zip(cols_p, r))
+                if str(rd.get("estatus") or "Activo").strip().lower() != "activo":
+                    continue
+                u_s = str(rd.get("usuario") or "").strip()
+                if not u_s:
+                    continue
+                rol_s = str(rd.get("rol") or "Estudiante").strip().lower()
+                item_p = {
+                    "usuario": u_s,
+                    "matricula": str(rd.get("matricula") or "").strip(),
+                    "nombre": str(rd.get("nombre_completo") or u_s).strip(),
+                    "nivel": str(rd.get("nivel") or "B1").strip(),
+                    "modalidad": str(rd.get("modalidad_programa") or "CURSO_INGLES").strip(),
+                    "docente_asignado": str(rd.get("docente_asignado") or rd.get("profesor") or "").strip(),
+                }
+                if rol_s in ("estudiante", "student", "alumno"):
+                    estudiantes_lista.append(item_p)
+                elif rol_s in ("docente", "teacher", "profesor", "owner", "propietario"):
+                    docentes_lista.append(item_p)
+
+            cur.execute("""
+                SELECT folio_sesion, fecha_sesion, asignatura_modulo, nivel_cefr,
+                       docente_usuario, usuario_estudiante, matricula_estudiante,
+                       nombre_estudiante, estatus_asistencia, puntaje_sesion,
+                       COALESCE(observacion_docente, '')
+                FROM cei_asistencia_pase_lista
+                ORDER BY fecha_sesion DESC, id DESC
+                LIMIT 400;
+            """)
+            for rh in cur.fetchall():
+                historial_sesiones.append({
+                    "Folio": rh,
+                    "Fecha": str(rh),
+                    "Módulo": rh,
+                    "CEFR": rh,
+                    "Docente": rh,
+                    "Usuario": rh,
+                    "Matrícula": rh,
+                    "Estudiante": rh,
+                    "Estatus": rh,
+                    "Valor %": float(rh or 0.0),
+                    "Observación": rh,
+                })
+    except Exception as e_q:
+        st.error(f"Error al cargar padrón de asistencia: {e_q}")
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+    doc_activo = doc_clean
+    if es_admin_o_owner and docentes_lista:
+        opts_doc = sorted({d["usuario"] for d in docentes_lista} | ({doc_clean} if doc_clean else set()))
+        idx_d = opts_doc.index(doc_clean) if doc_clean in opts_doc else 0
+        doc_activo = st.selectbox("🧑‍🏫 Docente que imparte la sesión:", opts_doc, index=idx_d, key="sb_asist_doc_sel")
+
+    # Reloj de tolerancia de 15 minutos
+    c_cfg1, c_cfg2, c_cfg3 = st.columns([1.1, 1.1, 1.6])
+    with c_cfg1:
+        fecha_ses = st.date_input("📅 Fecha de Clase:", value=hoy_dt, key="dt_pase_lista_fecha")
+    with c_cfg2:
+        hora_ini_str = st.text_input(
+            "⏰ Hora Inicio Clase (24h):",
+            value=st.session_state.get("hora_inicio_clase_docente") or f"{ahora_son.hour:02d}:00",
+            key="txt_hora_ini_clase_doc"
+        ).strip()
+        st.session_state["hora_inicio_clase_docente"] = hora_ini_str
+    with c_cfg3:
+        asig_ses = st.text_input(
+            "📘 Asignatura / Grupo / Módulo:",
+            value="Sesión Regular CEI / Inglés",
+            key="txt_asig_pase_lista"
+        ).strip() or "Sesión Regular CEI"
+
+    render_banner_recordatorio_15min(doc_activo, key_prefix="inside_pase_lista")
+
+    # Filtrar estudiantes del docente (si tiene asignados) o mostrar todos los inscritos
+    mis_alumnos = [
+        e for e in estudiantes_lista
+        if not e["docente_asignado"] or e["docente_asignado"].lower() == doc_activo.lower()
+    ]
+    ver_todos = st.checkbox(
+        f"Mostrar todos los estudiantes inscritos del instituto ({len(estudiantes_lista)})",
+        value=(len(mis_alumnos) == 0 or es_admin_o_owner),
+        key="chk_ver_todos_alumnos_lista"
+    )
+    lista_objetivo = estudiantes_lista if ver_todos else mis_alumnos
+
+    if not lista_objetivo:
+        st.info("ℹ️ No hay estudiantes inscritos activos para pasar lista en este momento.")
+        return
+
+    c_fil1, c_fil2 = st.columns(2)
+    with c_fil1:
+        fil_niv = st.selectbox("🎯 Filtrar por Nivel CEFR:", ["Todos", "A1", "A2", "B1", "B2", "C1", "C2"], key="sb_fil_niv_asist")
+    with c_fil2:
+        fil_mod = st.selectbox("🏛️ Filtrar por Programa:", ["Todos", "Curso de Inglés CEI", "Preparatoria RVOE"], key="sb_fil_mod_asist")
+
+    alumnos_filtrados = []
+    for al in lista_objetivo:
+        if fil_niv != "Todos" and fil_niv not in al["nivel"].upper():
+            continue
+        if fil_mod == "Preparatoria RVOE" and al["modalidad"] != "RVOE_PREPA":
+            continue
+        if fil_mod == "Curso de Inglés CEI" and al["modalidad"] == "RVOE_PREPA":
+            continue
+        alumnos_filtrados.append(al)
+
+    st.markdown(f"##### 👥 Lista de Estudiantes Inscritos (`{len(alumnos_filtrados)}` alumnos)")
+
+    filas_editor_lista = []
+    for al in alumnos_filtrados:
+        met_al = calcular_metricas_asistencia_estudiante(al["usuario"])
+        etq_prog = "RVOE Prepa" if al["modalidad"] == "RVOE_PREPA" else "Inglés CEI"
+        filas_editor_lista.append({
+            "Usuario": al["usuario"],
+            "Matrícula": al["matricula"],
+            "Estudiante": al["nombre"],
+            "Programa": etq_prog,
+            "Nivel": al["nivel"],
+            "Asist. Acumulada": f"{met_al['porcentaje_asistencia']:.1f}% ({met_al['semaforo'].split()[0]})",
+            "Estatus Hoy": "Presente",
+            "Observación": "",
+        })
+
+    df_lista_edit = st.data_editor(
+        pd.DataFrame(filas_editor_lista),
+        column_config={
+            "Usuario": st.column_config.TextColumn(disabled=True),
+            "Matrícula": st.column_config.TextColumn(disabled=True),
+            "Estudiante": st.column_config.TextColumn(disabled=True),
+            "Programa": st.column_config.TextColumn(disabled=True),
+            "Nivel": st.column_config.TextColumn(disabled=True),
+            "Asist. Acumulada": st.column_config.TextColumn(disabled=True),
+            "Estatus Hoy": st.column_config.SelectboxColumn(
+                "Estatus Hoy",
+                options=["Presente", "Retardo", "Justificada", "Falta"],
+                required=True,
+            ),
+            "Observación": st.column_config.TextColumn("Observación Pedagógica"),
+        },
+        width="stretch",
+        hide_index=True,
+        key="ed_pase_lista_docente_tabla",
+    )
+
+    if st.button("💾 Guardar Pase de Lista en Base de Datos y Generar Acta PDF", type="primary", width="stretch", key="btn_save_pase_lista_doc"):
+        folio_ses = f"ASIST-{fecha_ses.strftime('%Y%m%d')}-{random.randint(1000, 9999)}"
+        filas_pdf = []
+        c_sv = _open_asist_pg()
+        if c_sv:
+            try:
+                with c_sv:
+                    with c_sv.cursor() as cur:
+                        for _, row_l in df_lista_edit.iterrows():
+                            u_est = str(row_l.get("Usuario") or "").strip()
+                            mat_est = str(row_l.get("Matrícula") or "").strip()
+                            nom_est = str(row_l.get("Estudiante") or u_est).strip()
+                            niv_est = str(row_l.get("Nivel") or "B1").strip()
+                            prog_est = "RVOE_PREPA" if "RVOE" in str(row_l.get("Programa") or "") else "CURSO_INGLES"
+                            est_hoy = str(row_l.get("Estatus Hoy") or "Presente").strip()
+                            obs_hoy = str(row_l.get("Observación") or "").strip()
+                            peso_u = ESTADOS_ASISTENCIA.get(est_hoy, {"peso": 1.0})["peso"]
+                            pts_u = round(peso_u * 100.0, 2)
+
+                            cur.execute("""
+                                INSERT INTO cei_asistencia_pase_lista (
+                                    folio_sesion, fecha_sesion, docente_usuario, usuario_estudiante,
+                                    matricula_estudiante, nombre_estudiante, nivel_cefr,
+                                    modalidad_programa, asignatura_modulo, estatus_asistencia,
+                                    puntaje_sesion, observacion_docente, updated_at
+                                )
+                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                                ON CONFLICT (fecha_sesion, asignatura_modulo, usuario_estudiante) DO UPDATE SET
+                                    folio_sesion = EXCLUDED.folio_sesion,
+                                    docente_usuario = EXCLUDED.docente_usuario,
+                                    estatus_asistencia = EXCLUDED.estatus_asistencia,
+                                    puntaje_sesion = EXCLUDED.puntaje_sesion,
+                                    observacion_docente = EXCLUDED.observacion_docente,
+                                    updated_at = CURRENT_TIMESTAMP;
+                            """, (
+                                folio_ses, fecha_ses, doc_activo, u_est,
+                                mat_est, nom_est, niv_est,
+                                prog_est, asig_ses, est_hoy,
+                                pts_u, obs_hoy
+                            ))
+                            filas_pdf.append({
+                                "matricula": mat_est,
+                                "nombre": nom_est,
+                                "estatus": est_hoy,
+                                "puntaje": pts_u,
+                                "observacion": obs_hoy,
+                            })
+                pdf_asist_bytes = generar_pdf_lista_asistencia(
+                    folio_sesion=folio_ses,
+                    fecha_sesion=str(fecha_ses),
+                    docente_nombre=doc_activo,
+                    asignatura=asig_ses,
+                    nivel_cefr=fil_niv,
+                    filas_asistencia=filas_pdf,
+                    institute_address=institute_address,
+                )
+                st.session_state["last_asistencia_pdf"] = pdf_asist_bytes
+                st.session_state["last_asistencia_folio"] = folio_ses
+                st.success(f"✅ Pase de Lista **{folio_ses}** guardado para **{len(filas_pdf)} estudiantes**.")
+            except Exception as e_sv:
+                st.error(f"Error al guardar pase de lista: {e_sv}")
+            finally:
+                c_sv.close()
+
+    if st.session_state.get("last_asistencia_pdf"):
+        f_dl_a = st.session_state.get("last_asistencia_folio", "ASISTENCIA")
+        st.download_button(
+            label=f"📥 Descargar Acta Oficial de Pase de Lista ({f_dl_a}.pdf)",
+            data=st.session_state["last_asistencia_pdf"],
+            file_name=f"{f_dl_a}.pdf",
+            mime="application/pdf",
+            type="secondary",
+            width="stretch",
+            key="btn_dl_last_asistencia_pdf"
+        )
+
+    if historial_sesiones:
+        with st.expander("📜 Historial Reciente de Pases de Lista Registrados", expanded=False):
+            st.dataframe(pd.DataFrame(historial_sesiones), width="stretch", hide_index=True)
+
+
+def render_asistencia_estudiante_cei(usuario_estudiante: str):
+    """Vista del Estudiante para consultar su Pase de Lista, porcentaje acumulado y semáforo normativo."""
+    met = calcular_metricas_asistencia_estudiante(usuario_estudiante)
+
+    st.markdown("#### 📅 Mi Registro Oficial de Asistencia y Puntualidad")
+    st.caption(
+        "Criterio Institucional CEI / RVOE: **Presente = 100%** • **Justificada = 100%** • "
+        "**Retardo = 80%** • **Falta = 0%**. Requisito mínimo de acreditación normativa: **80.0%**."
+    )
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("📊 Asistencia Acumulada", f"{met['porcentaje_asistencia']:.1f}%", met["semaforo"])
+    k2.metric("✅ Presentes / Justif.", f"{met['presentes'] + met['justificadas']}", f"De {met['total_sesiones']} sesiones")
+    k3.metric("⏰ Retardos", f"{met['retardos']}", "80% valor c/u")
+    k4.metric("❌ Faltas", f"{met['faltas']}", "0% valor")
+
+    if met["total_sesiones"] > 0 and not met["cumple_minimo_rvoe"]:
+        st.error(
+            "⚠️ **Alerta Normativa de Asistencia:** Tu porcentaje acumulado está por debajo del **80.0%** "
+            "requerido para acreditación ordinaria. Comunícate con tu Docente o Control Escolar."
+        )
+
+    if not met["historial"]:
+        st.info("ℹ️ Aún no tienes sesiones registradas en el Pase de Lista de este ciclo.")
+    else:
+        df_h = pd.DataFrame(met["historial"])
+        st.dataframe(df_h, width="stretch", hide_index=True)
+        csv_al = df_h.to_csv(index=False).encode("utf-8-sig")
+        st.download_button(
+            label="📥 Descargar mi Constancia Individual de Asistencia (CSV)",
+            data=csv_al,
+            file_name=f"Mi_Asistencia_CEI_{usuario_estudiante}.csv",
+            mime="text/csv",
+            width="stretch",
+            key=f"btn_dl_mi_asistencia_{usuario_estudiante}"
+        )
