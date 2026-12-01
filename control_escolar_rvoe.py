@@ -888,3 +888,338 @@ def render_control_escolar_rvoe_cei(
                 width="stretch",
                 key="btn_dl_libro_rvoe_csv"
             )
+
+def obtener_modalidad_estudiante_pg(usuario_login: str) -> str:
+    """Devuelve 'RVOE_PREPA' si el estudiante está inscrito en Preparatoria RVOE, o 'CURSO_INGLES'."""
+    u_clean = str(usuario_login or "").strip()
+    if not u_clean:
+        return "CURSO_INGLES"
+    conn = _open_rvoe_pg()
+    if not conn:
+        return "CURSO_INGLES"
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT COALESCE(modalidad_programa, 'CURSO_INGLES')
+                FROM users_padron
+                WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
+                LIMIT 1;
+            """, (u_clean,))
+            row = cur.fetchone()
+            if row and str(row[0] or "").strip().upper() == "RVOE_PREPA":
+                return "RVOE_PREPA"
+            cur.execute("""
+                SELECT 1
+                FROM cei_rvoe_expedientes
+                WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s))
+                LIMIT 1;
+            """, (u_clean,))
+            if cur.fetchone():
+                return "RVOE_PREPA"
+        return "CURSO_INGLES"
+    except Exception:
+        return "CURSO_INGLES"
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def generar_pdf_kardex_alumno_rvoe(
+    exp_info: dict,
+    actas_alumno: list[dict],
+    institute_address: str = "Agua Prieta, Sonora, México",
+) -> tuple[bytes, str]:
+    """Genera el Kardex / Historial Académico Individual RVOE en PDF tamaño Carta."""
+    ahora_loc = datetime.now(ZoneInfo("America/Hermosillo"))
+    folio_kdx = f"KDX-RVOE-{ahora_loc.strftime('%Y%m%d')}-{random.randint(1000, 9999)}"
+    nombre_al = str(exp_info.get("nombre_completo") or exp_info.get("usuario_estudiante") or "Estudiante").strip()
+    mat_al = str(exp_info.get("matricula_oficial") or "S/M").strip()
+    curp_al = str(exp_info.get("curp") or "SIN-CURP").strip()
+    acuerdo_al = str(exp_info.get("acuerdo_rvoe") or "RVOE-PREPA-SEC-SON").strip()
+    ciclo_al = str(exp_info.get("grupo_ciclo") or "2026-A").strip()
+
+    sello_kdx = _generar_sello_acta_rvoe(folio_kdx, acuerdo_al, mat_al, f"{len(actas_alumno)}_MATERIAS")
+
+    pdf = FPDF(orientation="P", unit="mm", format="Letter")
+    pdf.set_auto_page_break(auto=True, margin=18)
+    pdf.add_page()
+
+    pdf.set_fill_color(15, 34, 64)
+    pdf.rect(12, 10, 192, 24, style="F")
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.set_xy(15, 13)
+    pdf.cell(186, 6, _safe_pdf_latin1("CAREER ENGLISH INSTITUTE (CEI) - BACHILLERATO RVOE"), ln=True, align="C")
+    pdf.set_font("Helvetica", "", 9.5)
+    pdf.set_x(15)
+    pdf.cell(186, 5, _safe_pdf_latin1("KARDEX ACADEMICO OFICIAL DE ESTUDIOS (SEC SONORA / SEP)"), ln=True, align="C")
+    pdf.set_font("Helvetica", "I", 8)
+    pdf.set_x(15)
+    pdf.cell(186, 4.5, _safe_pdf_latin1(institute_address), ln=True, align="C")
+
+    pdf.set_text_color(20, 25, 35)
+    pdf.set_fill_color(244, 247, 252)
+    pdf.set_draw_color(180, 195, 215)
+    pdf.rect(12, 37, 192, 26, style="FD")
+
+    pdf.set_font("Helvetica", "B", 8.5)
+    pdf.set_xy(15, 39.5)
+    pdf.cell(110, 5, _safe_pdf_latin1(f"Estudiante: {nombre_al[:45]}"))
+    pdf.cell(75, 5, _safe_pdf_latin1(f"Matricula: {mat_al}"), ln=True)
+
+    pdf.set_x(15)
+    pdf.cell(110, 5, _safe_pdf_latin1(f"CURP: {curp_al}"))
+    pdf.cell(75, 5, _safe_pdf_latin1(f"Acuerdo RVOE: {acuerdo_al}"), ln=True)
+
+    pdf.set_x(15)
+    pdf.cell(110, 5, _safe_pdf_latin1(f"Ciclo / Generacion: {ciclo_al}"))
+    pdf.cell(75, 5, _safe_pdf_latin1(f"Folio Kardex: {folio_kdx}"), ln=True)
+
+    pdf.set_x(15)
+    pdf.set_font("Helvetica", "", 8)
+    pdf.cell(185, 5, _safe_pdf_latin1(f"Fecha de Expedicion: {ahora_loc.strftime('%Y-%m-%d %H:%M:%S')}"), ln=True)
+
+    pdf.set_xy(12, 67)
+    pdf.set_fill_color(26, 48, 84)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 7.8)
+    w_cols = (14, 24, 68, 18, 18, 22, 28)
+    headers = ("No.", "Ciclo", "Asignatura / Modulo", "CEFR", "Asist.", "Calif. SEP", "Resultado")
+    for w_c, h_txt in zip(w_cols, headers):
+        pdf.cell(w_c, 7, _safe_pdf_latin1(h_txt), border=1, align="C", fill=True)
+    pdf.ln()
+
+    pdf.set_text_color(20, 20, 20)
+    pdf.set_font("Helvetica", "", 7.5)
+    suma_cal = 0.0
+    for idx_m, mat_row in enumerate(actas_alumno, start=1):
+        pdf.set_fill_color(248, 250, 253) if idx_m % 2 == 0 else pdf.set_fill_color(255, 255, 255)
+        pdf.set_x(12)
+        c_num = float(mat_row.get("calificacion_num") or 0.0)
+        suma_cal += c_num
+        vals = (
+            str(idx_m),
+            str(mat_row.get("ciclo_escolar") or "")[:12],
+            str(mat_row.get("asignatura_modulo") or "")[:40],
+            str(mat_row.get("nivel_cefr") or "B1")[:6],
+            f"{float(mat_row.get('asistencia_pct') or 100.0):.0f}%",
+            f"{c_num:.1f}",
+            str(mat_row.get("resultado") or "ACREDITADO")[:18],
+        )
+        aligns = ("C", "C", "L", "C", "C", "C", "C")
+        for w_c, v_c, a_c in zip(w_cols, vals, aligns):
+            pdf.cell(w_c, 6.2, _safe_pdf_latin1(v_c), border=1, align=a_c, fill=True)
+        pdf.ln()
+
+    prom_gral = round(suma_cal / len(actas_alumno), 2) if actas_alumno else 0.0
+    pdf.set_x(12)
+    pdf.set_font("Helvetica", "B", 8.5)
+    pdf.set_fill_color(235, 242, 252)
+    pdf.cell(142, 7, _safe_pdf_latin1("PROMEDIO GENERAL ACUMULADO (ESCALA OFICIAL SEP 5.0 - 10.0):"), border=1, align="R", fill=True)
+    pdf.cell(50, 7, _safe_pdf_latin1(f"{prom_gral:.2f}"), border=1, align="C", fill=True)
+    pdf.ln(14)
+
+    url_verif = f"https://streamlit.app{folio_kdx}"
+    qr_buf = io.BytesIO()
+    qrcode.make(url_verif).save(qr_buf, format="PNG")
+    qr_buf.seek(0)
+
+    y_s = pdf.get_y()
+    pdf.image(qr_buf, x=14, y=y_s, w=22)
+    pdf.set_xy(39, y_s + 1)
+    pdf.set_font("Helvetica", "B", 7.5)
+    pdf.cell(160, 4, _safe_pdf_latin1("VALIDACION CRIPTOGRAFICA CONTROL ESCOLAR RVOE (HMAC-SHA256)"), ln=True)
+    pdf.set_x(39)
+    pdf.set_font("Helvetica", "", 7)
+    pdf.multi_cell(
+        162, 3.8,
+        _safe_pdf_latin1(
+            f"Folio Kardex: {folio_kdx} | Acuerdo RVOE: {acuerdo_al} | Sello: {sello_kdx}\n"
+            f"Verificacion en linea: {url_verif}"
+        )
+    )
+    return bytes(pdf.output()), folio_kdx
+def render_portal_estudiante_prepa_rvoe(
+    usuario_estudiante: str,
+    institute_address: str = "Agua Prieta, Sonora, México",
+):
+    """Renderiza el Portal Académico exclusivo para estudiantes de Bachillerato / Preparatoria RVOE."""
+    _ensure_rvoe_tables()
+    u_clean = str(usuario_estudiante or "").strip()
+    if not u_clean:
+        return
+
+    exp_info = {
+        "usuario_estudiante": u_clean,
+        "matricula_oficial": "",
+        "nombre_completo": u_clean,
+        "curp": "",
+        "acuerdo_rvoe": "RVOE-PREPA-SEC-SON",
+        "grupo_ciclo": "2026-A",
+        "doc_acta_nacimiento": False,
+        "doc_curp_oficial": False,
+        "doc_certificado_previo": False,
+        "doc_identificacion": False,
+        "doc_comprobante_domicilio": False,
+        "estatus_expediente": "Incompleto / En Revisión",
+        "folio_libro": "L-01",
+        "foja_numero": "Pendiente",
+    }
+    actas_alumno = []
+
+    conn = _open_rvoe_pg()
+    if conn:
+        try:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT matricula_oficial, nombre_completo, curp, acuerdo_rvoe, grupo_ciclo,
+                           doc_acta_nacimiento, doc_curp_oficial, doc_certificado_previo,
+                           doc_identificacion, doc_comprobante_domicilio, estatus_expediente,
+                           folio_libro, foja_numero
+                    FROM cei_rvoe_expedientes
+                    WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s))
+                    LIMIT 1;
+                """, (u_clean,))
+                row_e = cur.fetchone()
+                if row_e:
+                    (
+                        m_of, n_com, c_curp, ac_rv, grp_c,
+                        d_act, d_curp, d_cert, d_id, d_dom,
+                        est_ex, f_lib, f_foj
+                    ) = row_e
+                    exp_info.update({
+                        "matricula_oficial": m_of or "",
+                        "nombre_completo": n_com or u_clean,
+                        "curp": c_curp or "",
+                        "acuerdo_rvoe": ac_rv or "RVOE-PREPA-SEC-SON",
+                        "grupo_ciclo": grp_c or "2026-A",
+                        "doc_acta_nacimiento": bool(d_act),
+                        "doc_curp_oficial": bool(d_curp),
+                        "doc_certificado_previo": bool(d_cert),
+                        "doc_identificacion": bool(d_id),
+                        "doc_comprobante_domicilio": bool(d_dom),
+                        "estatus_expediente": est_ex or "Incompleto / En Revisión",
+                        "folio_libro": f_lib or "L-01",
+                        "foja_numero": f_foj or "Pendiente",
+                    })
+
+                cur.execute("""
+                    SELECT folio_acta, acuerdo_rvoe, ciclo_escolar, asignatura_modulo,
+                           nivel_cefr, docente_titular, asistencia_pct, calificacion_num,
+                           calificacion_letra, resultado, fecha_emision
+                    FROM cei_rvoe_actas
+                    WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s))
+                    ORDER BY id ASC;
+                """, (u_clean,))
+                for r_a in cur.fetchall():
+                    (
+                        fa, ac, ci, asig, niv, doc, asis, cal, let, res, fec
+                    ) = r_a
+                    actas_alumno.append({
+                        "folio_acta": fa,
+                        "acuerdo_rvoe": ac,
+                        "ciclo_escolar": ci,
+                        "asignatura_modulo": asig,
+                        "nivel_cefr": niv,
+                        "docente_titular": doc,
+                        "asistencia_pct": float(asis or 100.0),
+                        "calificacion_num": float(cal or 0.0),
+                        "calificacion_letra": let or "",
+                        "resultado": res or "ACREDITADO",
+                        "fecha_emision": str(fec or "")[:10],
+                    })
+        except Exception:
+            pass
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    with st.container(border=True):
+        st.markdown("### 🏛️ Bachillerato / Preparatoria con RVOE (SEC Sonora / SEP)")
+        st.caption(
+            f"**Titular:** {exp_info['nombre_completo']}  •  "
+            f"**Acuerdo RVOE:** `{exp_info['acuerdo_rvoe']}`  •  "
+            f"**Ciclo:** `{exp_info['grupo_ciclo']}`  •  "
+            f"**Libro / Foja:** `{exp_info['folio_libro']} / {exp_info['foja_numero']}`"
+        )
+
+        prom_sep = (
+            round(sum(x["calificacion_num"] for x in actas_alumno) / len(actas_alumno), 2)
+            if actas_alumno else 0.0
+        )
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("🗂️ Expediente SEP", exp_info["estatus_expediente"])
+        m2.metric("🆔 CURP RENAPO", exp_info["curp"] or "Pendiente")
+        m3.metric("📘 Materias Acreditadas", f"{len(actas_alumno)}")
+        m4.metric("🏆 Promedio SEP", f"{prom_sep:.2f} / 10.0")
+
+        tab_kdx, tab_docs, tab_plan = st.tabs([
+            "📑 Mi Kardex y Calificaciones Oficiales",
+            "📎 Estado de mi Expediente Documental",
+            "📚 Mapa Curricular Preparatoria RVOE"
+        ])
+
+        with tab_kdx:
+            if not actas_alumno:
+                st.info(
+                    "ℹ️ Aún no tienes actas oficiales timbradas en el ciclo actual. "
+                    "Continúa completando tus módulos y lecciones para que Control Escolar genere tu primera Acta RVOE."
+                )
+            else:
+                df_kdx = pd.DataFrame([
+                    {
+                        "Folio Acta": x["folio_acta"],
+                        "Ciclo": x["ciclo_escolar"],
+                        "Asignatura / Módulo": x["asignatura_modulo"],
+                        "CEFR": x["nivel_cefr"],
+                        "Asistencia": f"{x['asistencia_pct']:.0f}%",
+                        "Calif. SEP": f"{x['calificacion_num']:.1f}",
+                        "Letra": x["calificacion_letra"],
+                        "Resultado": x["resultado"],
+                        "Fecha": x["fecha_emision"],
+                    }
+                    for x in actas_alumno
+                ])
+                st.dataframe(df_kdx, width="stretch", hide_index=True)
+
+                kdx_bytes, kdx_folio = generar_pdf_kardex_alumno_rvoe(
+                    exp_info=exp_info,
+                    actas_alumno=actas_alumno,
+                    institute_address=institute_address,
+                )
+                st.download_button(
+                    label=f"📥 Descargar Kardex Oficial RVOE con Sello QR ({kdx_folio}.pdf)",
+                    data=kdx_bytes,
+                    file_name=f"Kardex_RVOE_{u_clean}_{kdx_folio}.pdf",
+                    mime="application/pdf",
+                    type="primary",
+                    width="stretch",
+                    key=f"btn_dl_kardex_student_{u_clean}"
+                )
+
+        with tab_docs:
+            st.markdown("##### 📎 Cotejo de Documentos Obligatorios (Normativa SEC Sonora / SEP)")
+            docs_checklist = [
+                ("Acta de Nacimiento (Original / Certificada)", exp_info["doc_acta_nacimiento"]),
+                ("CURP Oficial RENAPO (18 caracteres)", exp_info["doc_curp_oficial"]),
+                ("Certificado Total de Secundaria", exp_info["doc_certificado_previo"]),
+                ("Identificación Oficial Vigente", exp_info["doc_identificacion"]),
+                ("Comprobante de Domicilio Reciente", exp_info["doc_comprobante_domicilio"]),
+            ]
+            for lbl_doc, ok_doc in docs_checklist:
+                st.markdown(f"{'✅' if ok_doc else '⏳'} **{lbl_doc}** — {'Validado en expediente' if ok_doc else 'Pendiente de entrega en Control Escolar'}")
+
+        with tab_plan:
+            st.markdown("##### 📚 Plan de Estudios Bachillerato Bilingüe RVOE (SEC Sonora / SEP)")
+            st.info(
+                "Tu programa integra las asignaturas oficiales de Educación Media Superior junto con "
+                "certificación progresiva de Lengua Inglesa (**CEFR A1 → B2/C1**) en nuestra plataforma 24/7:\n\n"
+                "- **Área Comunicación:** Lengua Inglesa I–VI (Gramática Aplicada, Lectura Académica, Comprensión Auditiva y Expresión Oral con IA), Taller de Lectura y Redacción.\n"
+                "- **Área Matemáticas y Ciencias Experimentales:** Pensamiento Matemático, Álgebra, Química, Biología y Física.\n"
+                "- **Área Ciencias Sociales y Humanidades:** Historia de México, Ética, Metodología de la Investigación (APA 7) y Filosofía."
+            )
+
