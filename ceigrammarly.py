@@ -7147,17 +7147,28 @@ tiene_acceso_admin_portal = bool(
 # ==============================================================================
 # PARTE 13A1-B: SELECTOR DE MÓDULOS DEL PORTAL Y DESPLEGABLE DE FOLIOS
 # ==============================================================================
+puede_pasar_lista_p13 = bool(is_owner or is_faculty_desktop or can("Pasar_Lista_Asistencia"))
+tiene_acceso_admin_portal = bool(
+    es_admin_o_staff
+    or puede_pasar_lista_p13
+    or can("Editar_Permisos")
+    or can("Editar_Terminos_Afiliacion")
+    or can("Gestionar_Comisiones_Afiliados")
+    or can("Gestionar_Compliance_Legal")
+    or can("Gestionar_Control_Escolar_RVOE")
+)
+
+if is_owner:
+    try:
+        from respaldo_cei import verificar_y_disparar_respaldo_automatico_owner
+        verificar_y_disparar_respaldo_automatico_owner(
+            usuario_actual=str(st.session_state.get("current_user") or usuario).strip(),
+            is_owner=True,
+        )
+    except Exception:
+        pass
+
 if st.session_state.get("active_stage_5") == "PORTAL":
-    puede_pasar_lista_p13 = bool(is_owner or is_faculty_desktop or can("Pasar_Lista_Asistencia"))
-    tiene_acceso_admin_portal = (
-        es_admin_o_staff
-        or puede_pasar_lista_p13
-        or can("Editar_Permisos")
-        or can("Editar_Terminos_Afiliacion")
-        or can("Gestionar_Comisiones_Afiliados")
-        or can("Gestionar_Compliance_Legal")
-        or can("Gestionar_Control_Escolar_RVOE")
-    )
     lbl_volver_edu = (
         "🔙 CERRAR Y VOLVER A LA LECCIÓN"
         if bool(str(st.session_state.get("generated_text") or "").strip())
@@ -7165,6 +7176,15 @@ if st.session_state.get("active_stage_5") == "PORTAL":
     )
     usr_portal_act = str(st.session_state.get("current_user") or usuario).strip()
     dir_inst_act = str(st.session_state.get("institute_address") or "Agua Prieta, Sonora, México")
+
+    # MODO PANTALLA LIMPIA EXCLUSIVA PARA RESPALDO INSTITUCIONAL
+    if (is_owner or es_admin_o_staff) and st.session_state.get("active_admin_workspace") == "🗄️ Respaldo Institucional":
+        from respaldo_cei import render_centro_respaldo_limpio_cei
+        render_centro_respaldo_limpio_cei(
+            usuario_actual=usr_portal_act,
+            is_owner=is_owner,
+        )
+        st.stop()
 
     if tiene_acceso_admin_portal or es_socio_afiliado:
         if es_socio_afiliado and not tiene_acceso_admin_portal:
@@ -7201,6 +7221,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
             opciones_p_adm.extend([
                 "🏅 Certificados (Timbre y QR)",
                 "🏛️ Datos del Instituto",
+                "🗄️ Respaldo Institucional",
                 "📘 Guía, Plan y Categoría",
                 "🔄 Autoactualización de Librerías"
             ])
@@ -7220,6 +7241,8 @@ if st.session_state.get("active_stage_5") == "PORTAL":
             )
             if st.session_state.get("active_stage_5") == "PORTAL":
                 st.session_state["active_admin_workspace"] = sel_adm
+                if sel_adm == "🗄️ Respaldo Institucional":
+                    st.rerun()
         with col_mod_back:
             st.write("")
             if is_owner or can("Ver_Panel_Educativo"):
@@ -7309,6 +7332,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                 nivel_cefr_actual=str(st.session_state.get("selected_cefr") or "B1")
             )
             st.stop()
+
 
 
 # TARJETA DE GAMIFICACIÓN: RACHA SEMANAL E INSIGNIAS DEL ESTUDIANTE
