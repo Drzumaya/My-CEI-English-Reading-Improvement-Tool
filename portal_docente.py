@@ -216,7 +216,7 @@ def render_portal_docente_cei(
     dia_corte_cfdi: int = 25,
     institute_address: str = "Agua Prieta, Sonora, México"
 ):
-    """Renderiza el Portal Docente CEI con Bóveda Fiscal y Radar Estudiantil."""
+    """Renderiza el Portal Docente CEI con Pase de Lista, Bóveda Fiscal y Radar Estudiantil."""
     conn = _open_pg_pd()
     if not conn:
         st.error("❌ Sin conexión con la base de datos institucional.")
@@ -237,6 +237,19 @@ def render_portal_docente_cei(
                     lista_docs,
                     key="sel_docente_portal_admin"
                 )
+
+        # Alerta automática a los 15 minutos de clase + Módulo de Pase de Lista
+        try:
+            from asistencia_cei import render_banner_recordatorio_15min, render_pase_lista_docente_cei
+            render_banner_recordatorio_15min(doc_objetivo, key_prefix="portal_doc_15m")
+            with st.expander("📋 Pasar Lista de Asistencia Hoy (Tolerancia 15 min)", expanded=False):
+                render_pase_lista_docente_cei(
+                    docente_usuario=doc_objetivo,
+                    es_admin_o_owner=bool(es_admin_o_owner),
+                    institute_address=str(institute_address or "Agua Prieta, Sonora, México"),
+                )
+        except Exception:
+            pass
 
         try:
             from compliance_engine import render_medidor_compliance_confianza
@@ -323,6 +336,7 @@ def render_portal_docente_cei(
         elif not eval_f["expediente_base_completo"]:
             det_f = "; ".join(eval_f["faltantes"] + eval_f["vencidos"])
             st.error(f"⚠️ **Documentación Legal/Fiscal Pendiente o Vencida:** {det_f}")
+
         # ======================================================================
         # SUB-BLOQUE 2B — PESTAÑA ACADÉMICA (ESTUDIANTES, WHATSAPP Y NOTAS)
         # ======================================================================
