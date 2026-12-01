@@ -487,6 +487,7 @@ CAPABILITY_COLS = [
     "Motivar_Estudiantes_WhatsApp",
     "Asignar_Retroalimentacion_Docente",
     "Ver_Comisiones_Pagos_Docente",
+    "Pasar_Lista_Asistencia",
     "Gestionar_Compliance_Legal",
     "Ver_Panel_Admin",
     "Registrar_Usuarios",
@@ -504,6 +505,7 @@ CAPABILITY_COLS = [
     "Editar_Terminos_Afiliacion"
 ]
 
+
 DEFAULT_PERMISSIONS_MATRIX = {
     "Total": {c: True for c in CAPABILITY_COLS},
     "Academico": {
@@ -514,6 +516,7 @@ DEFAULT_PERMISSIONS_MATRIX = {
         "Motivar_Estudiantes_WhatsApp": True,
         "Asignar_Retroalimentacion_Docente": True,
         "Ver_Comisiones_Pagos_Docente": True,
+        "Pasar_Lista_Asistencia": True,
         "Ver_Panel_Admin": True,
         "Registrar_Usuarios": True,
         "Gestionar_Usuarios": True,
@@ -529,6 +532,7 @@ DEFAULT_PERMISSIONS_MATRIX = {
         "Motivar_Estudiantes_WhatsApp": True,
         "Asignar_Retroalimentacion_Docente": True,
         "Ver_Comisiones_Pagos_Docente": True,
+        "Pasar_Lista_Asistencia": True,
         "Previsualizar_A1_C2": True,
         "Reuso_Ilimitado_Folios": True
     },
@@ -556,6 +560,7 @@ DEFAULT_PERMISSIONS_MATRIX = {
         "Ver_Panel_Educativo": True
     }
 }
+
 
 
 
