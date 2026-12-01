@@ -1,7 +1,7 @@
 # ==============================================================================
-# asistencia_automatica_cei.py — PASE DE LISTA AUTOMÁTICO POR HORARIO DE INSCRIPCIÓN
+# asistencia_automatica_cei.py — PASE DE LISTA AUTOMÁTICO DE ALTA PRECISIÓN
 # Career English Institute (CEI) • Agua Prieta, Sonora, México
-# Cómputo de Días Hábiles, Exclusión de Inhábiles, Prácticas 24/7 y Boletín RVOE
+# Fusión de Sesiones, Tolerancia de Break (10-20 min), Permanencia Real y RVOE
 # ==============================================================================
 import re
 import sys
@@ -91,7 +91,7 @@ def _open_auto_att_pg():
 
 
 def ensure_dias_inhabiles_schema():
-    """Crea la tabla cei_dias_inhabiles y precarga feriados oficiales de México 2026."""
+    """Asegura tablas de días inhábiles y columnas de telemetría de duración en bitácora."""
     conn = _open_auto_att_pg()
     if not conn:
         return False
@@ -117,6 +117,11 @@ def ensure_dias_inhabiles_schema():
                         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
                     );
                 """)
+                cur.execute("""
+                    ALTER TABLE IF EXISTS cei_bitacora_ingresos
+                    ADD COLUMN IF NOT EXISTS ultimo_latido_local TEXT DEFAULT '',
+                    ADD COLUMN IF NOT EXISTS duracion_efectiva_seg INTEGER DEFAULT 0;
+                """)
                 for f_iso, mot in feriados_base:
                     cur.execute("""
                         INSERT INTO cei_dias_inhabiles (fecha, motivo, registrado_por)
@@ -133,30 +138,42 @@ def ensure_dias_inhabiles_schema():
             pass
 
 
-def registrar_periodo_inhabil_pg(fecha_inicio: date, fecha_fin: date, motivo: str, usuario: str) -> int:
-    """Registra uno o varios días (un periodo completo) como inhábiles en el calendario escolar."""
-    ensure_dias_inhabiles_schema()
+def registrar_latido_permanencia_cei(usuario: str):
+    """Actualiza el latido de actividad (heartbeat) de la sesión vigente para medir duración real."""
+    usr_clean = str(usuario or "").strip()
+    if not usr_clean:
+        return
+    session_flag = f"_ingreso_auditado_{usr_clean.lower()}"
+    data_acc = st.session_state.get(f"{session_flag}_data") or {}
+    folio_acc = str(data_acc.get("folio_acceso") or "").strip()
+    if not folio_acc:
+        return
+
+    ahora_son = datetime.now(ZoneInfo("America/Hermosillo"))
+    last_hb_ts = float(st.session_state.get("_last_att_heartbeat_ts") or 0.0)
+    now_ts = ahora_son.timestamp()
+    if (now_ts - last_hb_ts) < 45.0:
+        return
+    st.session_state["_last_att_heartbeat_ts"] = now_ts
+
     conn = _open_auto_att_pg()
     if not conn:
-        return 0
-    insertados = 0
+        return
     try:
-        cur_d = fecha_inicio
+        hora_act = ahora_son.strftime("%H:%M:%S")
         with conn:
             with conn.cursor() as cur:
-                while cur_d <= fecha_fin:
-                    cur.execute("""
-                        INSERT INTO cei_dias_inhabiles (fecha, motivo, registrado_por)
-                        VALUES (%s, %s, %s)
-                        ON CONFLICT (fecha) DO UPDATE SET
-                            motivo = EXCLUDED.motivo,
-                            registrado_por = EXCLUDED.registrado_por;
-                    """, (cur_d, motivo.strip() or "Periodo Inhábil Institucional", usuario))
-                    insertados += 1
-                    cur_d += timedelta(days=1)
-        return insertados
+                cur.execute("""
+                    UPDATE cei_bitacora_ingresos
+                    SET ultimo_latido_local = %s,
+                        duracion_efectiva_seg = GREATEST(
+                            COALESCE(duracion_efectiva_seg, 0),
+                            EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - created_at))::INTEGER
+                        )
+                    WHERE folio_acceso = %s;
+                """, (hora_act, folio_acc))
     except Exception:
-        return 0
+        pass
     finally:
         try:
             conn.close()
@@ -165,7 +182,6 @@ def registrar_periodo_inhabil_pg(fecha_inicio: date, fecha_fin: date, motivo: st
 
 
 def _parsear_dias_inscripcion(dias_str: str) -> list[int]:
-    """Convierte 'Lunes, Miércoles, Viernes' en lista ordenada de índices weekday [0, 2, 4]."""
     if not dias_str:
         return []
     encontrados = set()
@@ -176,8 +192,17 @@ def _parsear_dias_inscripcion(dias_str: str) -> list[int]:
     return sorted(encontrados)
 
 
+def _str_a_time(s_hora: str) -> time | None:
+    s = str(s_hora or "").strip().upper()
+    for fmt in ("%I:%M %p", "%I:%M%p", "%H:%M", "%H:%M:%S"):
+        try:
+            return datetime.strptime(s, fmt).time()
+        except Exception:
+            continue
+    return None
+
+
 def _parsear_rango_horario(horario_str: str) -> tuple[time, time]:
-    """Convierte '06:00 PM a 07:00 PM' en (time(18, 0), time(19, 0))."""
     m = re.findall(r"(\d{1,2}:\d{2}\s*(?:AM|PM|am|pm)?)", str(horario_str or ""))
     if len(m) >= 2:
         t_ini = _str_a_time(m[0])
@@ -187,11 +212,15 @@ def _parsear_rango_horario(horario_str: str) -> tuple[time, time]:
     return time(18, 0), time(19, 0)
 
 
-def _str_a_time(s_hora: str) -> time | None:
-    s = str(s_hora or "").strip().upper()
-    for fmt in ("%I:%M %p", "%I:%M%p", "%H:%M", "%H:%M:%S"):
+def _a_date(val) -> date | None:
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    s = str(val or "").strip()[:10]
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
         try:
-            return datetime.strptime(s, fmt).time()
+            return datetime.strptime(s, fmt).date()
         except Exception:
             continue
     return None
@@ -205,13 +234,11 @@ def obtener_mapa_dias_inhabiles_sincronizado() -> dict[date, str]:
 
     try:
         with conn.cursor() as cur:
-            # 1. Leer cei_dias_inhabiles
             cur.execute("SELECT fecha, motivo FROM cei_dias_inhabiles;")
             for f_db, mot_db in cur.fetchall():
                 if isinstance(f_db, date):
                     mapa_inh[f_db] = str(mot_db or "Día Inhábil Institucional")
 
-            # 2. Sincronizar con cualquier tabla de vacaciones existente en el sistema
             cur.execute("""
                 SELECT table_name
                 FROM information_schema.tables
@@ -255,18 +282,97 @@ def obtener_mapa_dias_inhabiles_sincronizado() -> dict[date, str]:
             pass
 
 
-def _a_date(val) -> date | None:
-    if isinstance(val, datetime):
-        return val.date()
-    if isinstance(val, date):
-        return val
-    s = str(val or "").strip()[:10]
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
-        try:
-            return datetime.strptime(s, fmt).date()
-        except Exception:
+def _consolidar_sesiones_ventanaclase(
+    ingresos_dia: list[dict],
+    fecha_base: date,
+    t_ini_clase: time,
+    t_fin_clase: time,
+    tolerancia_break_min: int = 20,
+) -> dict | None:
+    """
+    Algoritmo de Session Coalescing (Fusión de Sesiones con Tolerancia de Break):
+    - Filtra todos los ingresos que intersectan la ventana curricular [t_ini - 30m, t_fin + 10m].
+    - Si el alumno cerró y volvió a abrir la app durante su break de ~10 min entre dos horas
+      (brecha <= tolerancia_break_min), fusiona los tramos en una sola sesión continua.
+    - Si hubo fragmentos aislados separados por más de 20 min, selecciona exclusivamente la sesión
+      con mayor duración efectiva que agote el horario establecido.
+    """
+    dt_ini_clase = datetime.combine(fecha_base, t_ini_clase)
+    dt_fin_clase = datetime.combine(fecha_base, t_fin_clase)
+    duracion_contractual_seg = max(60, int((dt_fin_clase - dt_ini_clase).total_seconds()))
+
+    dt_ventana_ini = dt_ini_clase - timedelta(minutes=30)
+    dt_ventana_fin = dt_fin_clase + timedelta(minutes=10)
+
+    tramos = []
+    for item in ingresos_dia:
+        t_start = item["t_ini"]
+        dt_s = datetime.combine(fecha_base, t_start)
+
+        t_hb = item.get("t_hb")
+        dur_db = int(item.get("dur_seg") or 0)
+        if t_hb and t_hb >= t_start:
+            dt_e = datetime.combine(fecha_base, t_hb)
+        elif dur_db > 0:
+            dt_e = dt_s + timedelta(seconds=dur_db)
+        else:
+            # Si fue un único acceso sin latido posterior, estimar permanencia hasta fin de clase (máx 50 min por bloque)
+            dt_e = min(dt_fin_clase, dt_s + timedelta(minutes=50))
+
+        if dt_e < dt_s:
+            dt_e = dt_s
+
+        # Verificar intersección con ventana curricular
+        if dt_e < dt_ventana_ini or dt_s > dt_ventana_fin:
             continue
-    return None
+
+        # Acotar la permanencia efectiva dentro del horario oficial de clase
+        dt_eff_ini = max(dt_s, dt_ini_clase)
+        dt_eff_fin = min(dt_e, dt_fin_clase)
+        eff_sec = max(0, int((dt_eff_fin - dt_eff_ini).total_seconds()))
+        if eff_sec == 0 and dt_ventana_ini <= dt_s <= dt_fin_clase:
+            eff_sec = 60
+
+        tramos.append({
+            "dt_s": dt_s,
+            "dt_e": dt_e,
+            "hora_ingreso_str": item["hora_str"],
+            "eff_sec": eff_sec,
+            "accesos": 1,
+        })
+
+    if not tramos:
+        return None
+
+    tramos.sort(key=lambda x: x["dt_s"])
+
+    # Fusionar tramos separados por un break <= tolerancia_break_min (ej. break de 10 min entre 2 horas)
+    clusters = [dict(tramos[0])]
+    for nxt in tramos[1:]:
+        prev = clusters[-1]
+        gap_seg = (nxt["dt_s"] - prev["dt_e"]).total_seconds()
+        if gap_seg <= (tolerancia_break_min * 60):
+            prev["dt_e"] = max(prev["dt_e"], nxt["dt_e"])
+            prev["accesos"] += 1
+            dt_eff_i = max(prev["dt_s"], dt_ini_clase)
+            dt_eff_f = min(prev["dt_e"], dt_fin_clase)
+            prev["eff_sec"] = max(prev["eff_sec"], int((dt_eff_f - dt_eff_i).total_seconds()))
+        else:
+            clusters.append(dict(nxt))
+
+    # Seleccionar la sesión consolidada de MAYOR duración efectiva que agote el horario
+    mejor_sesion = max(clusters, key=lambda c: (c["eff_sec"], -c["dt_s"].timestamp()))
+    dur_min = round(mejor_sesion["eff_sec"] / 60.0, 1)
+    pct_cobertura = min(100.0, round((mejor_sesion["eff_sec"] / float(duracion_contractual_seg)) * 100.0, 1))
+
+    return {
+        "hora_ingreso_str": mejor_sesion["hora_ingreso_str"],
+        "dt_inicio_real": mejor_sesion["dt_s"],
+        "duracion_min": dur_min,
+        "cobertura_pct": pct_cobertura,
+        "reconexiones_break": max(0, mejor_sesion["accesos"] - 1),
+        "agotamiento_completo": pct_cobertura >= 80.0,
+    }
 
 
 def calcular_asistencia_automatica_estudiante(
@@ -274,10 +380,8 @@ def calcular_asistencia_automatica_estudiante(
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
 ) -> dict:
-    """
-    Calcula automáticamente el historial de asistencia curricular del estudiante
-    cruzando sus días y horas de inscripción contra sus ingresos reales y vacaciones/inhábiles.
-    """
+    """Calcula la asistencia curricular consolidando breaks de 10 min y excluyendo vacaciones/inhábiles."""
+    ensure_dias_inhabiles_schema()
     ahora_son = datetime.now(ZoneInfo("America/Hermosillo"))
     hoy_dt = ahora_son.date()
     hora_actual_dt = ahora_son.time()
@@ -311,7 +415,6 @@ def calcular_asistencia_automatica_estudiante(
 
     try:
         with conn.cursor() as cur:
-            # 1. Leer perfil, fecha de inicio, días y horario contratados en inscripción
             cur.execute(
                 "SELECT * FROM users_padron WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s)) LIMIT 1;",
                 (usr_clean,)
@@ -328,7 +431,6 @@ def calcular_asistencia_automatica_estudiante(
             dias_raw = str(rd_u.get("dias_clase") or "").strip()
             horario_raw = str(rd_u.get("horario_clase") or "").strip()
 
-            # Respaldo desde inscripciones_web_cei si en users_padron estuviera vacío
             if not dias_raw or not horario_raw:
                 cur.execute("""
                     SELECT dias_clase, horario_clase
@@ -341,10 +443,8 @@ def calcular_asistencia_automatica_estudiante(
                     dias_raw = dias_raw or str(r_ins[0] or "").strip()
                     horario_raw = horario_raw or str(r_ins[1] or "").strip()
 
-            if not dias_raw:
-                dias_raw = "Lunes, Miércoles, Viernes"
-            if not horario_raw:
-                horario_raw = "06:00 PM a 07:00 PM"
+            dias_raw = dias_raw or "Lunes, Miércoles, Viernes"
+            horario_raw = horario_raw or "06:00 PM a 07:00 PM"
 
             resultado["dias_clase_str"] = dias_raw
             resultado["horario_clase_str"] = horario_raw
@@ -362,22 +462,27 @@ def calcular_asistencia_automatica_estudiante(
             if d_start > d_end:
                 d_start = d_end
 
-            # 2. Leer todos los ingresos registrados del estudiante en cei_bitacora_ingresos
             cur.execute("""
-                SELECT fecha_local, hora_local, canal_acceso
+                SELECT fecha_local, hora_local, ultimo_latido_local, duracion_efectiva_seg, canal_acceso
                 FROM cei_bitacora_ingresos
                 WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
                   AND fecha_local BETWEEN %s AND %s
                 ORDER BY fecha_local ASC, hora_local ASC;
             """, (usr_clean, d_start, d_end))
-            ingresos_por_fecha: dict[date, list[tuple[time, str, str]]] = {}
-            for f_ing, h_ing, can_ing in cur.fetchall():
+            ingresos_por_fecha: dict[date, list[dict]] = {}
+            for f_ing, h_ing, h_hb, dur_s, can_ing in cur.fetchall():
                 t_parsed = _str_a_time(h_ing) or time(12, 0)
-                ingresos_por_fecha.setdefault(f_ing, []).append((t_parsed, str(h_ing), str(can_ing or "Plataforma CEI")))
+                t_hb_parsed = _str_a_time(h_hb) if h_hb else None
+                ingresos_por_fecha.setdefault(f_ing, []).append({
+                    "t_ini": t_parsed,
+                    "hora_str": str(h_ing),
+                    "t_hb": t_hb_parsed,
+                    "dur_seg": int(dur_s or 0),
+                    "canal": str(can_ing or "Plataforma CEI"),
+                })
 
-        # 3. Evaluar día por día desde d_start hasta d_end
-        ventana_anticipada = (datetime.combine(hoy_dt, t_ini_clase) - timedelta(minutes=30)).time()
         limite_puntual = (datetime.combine(hoy_dt, t_ini_clase) + timedelta(minutes=15)).time()
+        dt_ventana_ini_t = (datetime.combine(hoy_dt, t_ini_clase) - timedelta(minutes=30)).time()
 
         filas_sesiones = []
         detalle_inhabiles_usr = []
@@ -405,49 +510,59 @@ def calcular_asistencia_automatica_estudiante(
                         "Día": NOMBRE_DIA_ES[cur_day.weekday()],
                         "Horario Establecido": horario_raw,
                         "Tipo de Periodo": "🏖️ Inhábil / Vacaciones",
-                        "Hora de Ingreso": ingresos_dia[0][1] if ingresos_dia else "—",
+                        "Hora de Ingreso": ingresos_dia[0]["hora_str"] if ingresos_dia else "—",
+                        "Duración Efectiva": "—",
                         "Estatus Curricular": f"No computa ({motivo_inh})",
                     })
                 if ingresos_dia:
                     practicas_inhabiles_total += len(ingresos_dia)
-                    for _, h_s, can_s in ingresos_dia:
+                    for item_i in ingresos_dia:
                         detalle_inhabiles_usr.append({
                             "Fecha": str(cur_day),
                             "Día": NOMBRE_DIA_ES[cur_day.weekday()],
                             "Motivo Inhábil / Vacaciones": motivo_inh,
-                            "Hora de Práctica": h_s,
-                            "Canal": can_s,
+                            "Hora de Práctica": item_i["hora_str"],
+                            "Canal": item_i["canal"],
                         })
             else:
                 if es_dia_de_clase:
-                    # Buscar ingreso dentro de la ventana de clase [t_ini - 30m, t_fin]
-                    ingresos_en_ventana = [
-                        (t_obj, h_s)
-                        for (t_obj, h_s, _) in ingresos_dia
-                        if ventana_anticipada <= t_obj <= t_fin_clase
-                    ]
-                    # Contar ingresos fuera de horario como estudio autónomo 24/7
-                    practicas_24_7_total += max(0, len(ingresos_dia) - len(ingresos_en_ventana))
+                    sesion_consolidada = _consolidar_sesiones_ventanaclase(
+                        ingresos_dia=ingresos_dia,
+                        fecha_base=cur_day,
+                        t_ini_clase=t_ini_clase,
+                        t_fin_clase=t_fin_clase,
+                        tolerancia_break_min=20,
+                    )
+                    fuera_ventana = sum(
+                        1 for it in ingresos_dia
+                        if it["t_ini"] < dt_ventana_ini_t or it["t_ini"] > t_fin_clase
+                    )
+                    practicas_24_7_total += fuera_ventana
 
-                    # Si es hoy y aún no termina la clase y no ha entrado, aún no se marca falta
-                    clase_en_curso_o_futura = (cur_day == hoy_dt and hora_actual_dt <= t_fin_clase and not ingresos_en_ventana)
+                    clase_en_curso_o_futura = (cur_day == hoy_dt and hora_actual_dt <= t_fin_clase and not sesion_consolidada)
                     if not clase_en_curso_o_futura:
                         habiles_prog += 1
-                        if ingresos_en_ventana:
-                            t_primer, h_primer_str = ingresos_en_ventana[0]
+                        if sesion_consolidada:
                             asistidas += 1
+                            t_primer = sesion_consolidada["dt_inicio_real"].time()
                             if t_primer <= limite_puntual:
                                 puntuales += 1
                                 est_str = "✅ Presente (Puntual)"
                             else:
                                 retardos += 1
                                 est_str = "⏰ Presente (Retardo)"
+                            nota_break = (
+                                f" (Incluye {sesion_consolidada['reconexiones_break']} reconexión break)"
+                                if sesion_consolidada["reconexiones_break"] > 0
+                                else ""
+                            )
                             filas_sesiones.append({
                                 "Fecha": str(cur_day),
                                 "Día": NOMBRE_DIA_ES[cur_day.weekday()],
                                 "Horario Establecido": horario_raw,
                                 "Tipo de Periodo": "📘 Día Hábil de Clase",
-                                "Hora de Ingreso": h_primer_str,
+                                "Hora de Ingreso": sesion_consolidada["hora_ingreso_str"],
+                                "Duración Efectiva": f"{sesion_consolidada['duracion_min']} min ({sesion_consolidada['cobertura_pct']}%){nota_break}",
                                 "Estatus Curricular": est_str,
                             })
                         else:
@@ -458,10 +573,10 @@ def calcular_asistencia_automatica_estudiante(
                                 "Horario Establecido": horario_raw,
                                 "Tipo de Periodo": "📘 Día Hábil de Clase",
                                 "Hora de Ingreso": "Sin registro",
+                                "Duración Efectiva": "0 min (0%)",
                                 "Estatus Curricular": "❌ Falta",
                             })
                 else:
-                    # Día hábil sin clase asignada: todo ingreso cuenta como práctica autónoma 24/7
                     practicas_24_7_total += len(ingresos_dia)
 
             cur_day += timedelta(days=1)
@@ -493,7 +608,7 @@ def calcular_asistencia_automatica_estudiante(
 
 
 def render_boletin_asistencia_automatica_cei(usuario_estudiante: str, mostrar_titulo: bool = True):
-    """Renderiza en el Boletín Oficial las sesiones asistidas, horas de ingreso, vacaciones e ingresos en inhábiles."""
+    """Renderiza en el Boletín Oficial las sesiones asistidas consolidadas, duración efectiva y prácticas en inhábiles."""
     datos = calcular_asistencia_automatica_estudiante(usuario_estudiante)
     if not datos.get("ok"):
         st.info("ℹ️ Aún no se ha configurado un horario de clase para este usuario.")
@@ -504,7 +619,7 @@ def render_boletin_asistencia_automatica_cei(usuario_estudiante: str, mostrar_ti
 
     st.caption(
         f"**Horario Inscrito:** `{datos['dias_clase_str']}` • `{datos['horario_clase_str']}`  |  "
-        "Sincronizado automáticamente con **🏖️ Vacaciones del Instituto** y calendario oficial."
+        "Consolida automáticamente reconexiones de receso (*break* ≤ 20 min), selecciona la sesión de mayor permanencia y sincroniza **🏖️ Vacaciones del Instituto**."
     )
 
     c1, c2, c3, c4 = st.columns(4)
