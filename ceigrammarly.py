@@ -3229,7 +3229,7 @@ def _translate_batch_to_spanish(words_list: list[str], api_key_override: str = "
             pass
 
     return result_map
-# ==============================================================================
+                    # ==============================================================================
 # PARTE 8B — SECCIÓN 2 DE 4: PAQUETE EN CACHÉ Y PREPARACIÓN DE TOKENS HTML
 # ==============================================================================
 @st.cache_data(ttl=86400, show_spinner=False, max_entries=60)
@@ -3237,7 +3237,7 @@ def _build_full_study_bundle(
     unique_words_tuple: tuple,
     base_dict_json: str,
     api_key_override: str = "",
-    cache_v: str = "v62_real_es_dict"
+    cache_v: str = "v63_es_urllib_ok"
 ) -> tuple[dict, dict]:
     """Pre-calcula audios Base64 y traducciones reales al español garantizadas para cada palabra."""
     words_list = [str(w).strip() for w in unique_words_tuple if str(w).strip()]
@@ -3333,8 +3333,21 @@ def _build_full_study_bundle(
                         cur_entry = merged_dict.setdefault(kl_p, {})
                         cur_entry["es"] = tr_res
                         cur_entry["definition_es"] = tr_res
-        except Exception:
-            pass
+
+    # 3. Sintetizar audio MP3 Base64 (Normal y Lento) con concurrencia controlada
+    def _gen_audio_pair(w_item: str):
+        mp3_n = _synthesize_word_mp3(w_item, slow_mode=False)
+        mp3_s = _synthesize_word_mp3(w_item, slow_mode=True)
+        b_n = base64.b64encode(mp3_n).decode("ascii") if mp3_n else ""
+        b_s = base64.b64encode(mp3_s).decode("ascii") if mp3_s else b_n
+        return w_item.lower(), {"n": b_n, "s": b_s}
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for k_w, pair in pool.map(_gen_audio_pair, words_list):
+            if pair["n"]:
+                audio_map[k_w] = pair
+
+    return audio_map, merged_dict
 
 
     # 3. Sintetizar audio MP3 Base64 (Normal y Lento) con concurrencia controlada
