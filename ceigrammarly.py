@@ -11125,14 +11125,24 @@ if has_lesson_now and stage_5_now != "PORTAL":
 
                 # CANDADO DE ACREDITACIÓN: SI YA ESTÁ CALIFICADO AL 100%, MODO EXPLORACIÓN LIBRE
                 video_ya_acreditado = float(st.session_state.get("video_score_100") or 0.0) >= 100.0
+                min_guardados_mm = watched_st // 60
+                seg_guardados_ss = watched_st % 60
+                dur_total_mm = dur_sec_st // 60
+                dur_total_ss = dur_sec_st % 60
 
                 if video_ya_acreditado:
                     st.success(
-                        f"🏆 **Componente de Video acreditado al 100% ({pts_v_st:.2f} / 25.00 pts) en el Folio `{folio_vid_key}`.**\n\n"
-                        "Puedes reproducir libremente todos los demás videos del catálogo para seguir practicando; "
-                        "tu calificación ya quedó asegurada y no requiere volver a computarse ni registrarse."
+                        f"🏆 **Componente de Video acreditado al 100% (`{pts_v_st:.2f} / 25.00 pts`) en el Folio `{folio_vid_key}`**  •  "
+                        f"Tiempo completo acreditado: **`{dur_total_mm:02d}:{dur_total_ss:02d}`**\n\n"
+                        "Tu calificación ya quedó asegurada en el Boletín Oficial. Puedes reproducir libremente "
+                        "todos los demás videos del catálogo para seguir practicando sin afectar tu nota."
                     )
                 else:
+                    st.info(
+                        f"📋 **Avance Guardado en tu Boletín (Folio `{folio_vid_key}`):**  "
+                        f"**`{pts_v_st:.2f} / 25.00 pts`** (`{round(v_sc_st, 1)}%`)  •  "
+                        f"Tiempo registrado: **`{min_guardados_mm:02d}:{seg_guardados_ss:02d}`** de **`{dur_total_mm:02d}:{dur_total_ss:02d}`**"
+                    )
                     c_full, c_mm, c_ss, c_btn_sv = st.columns([1.45, 0.75, 0.75, 1.25])
                     with c_full:
                         st.write("")
@@ -11188,8 +11198,6 @@ if has_lesson_now and stage_5_now != "PORTAL":
                                 )
                                 st.cache_data.clear()
                             st.rerun()
-
-
 # ==============================================================================
 # PARTE 16 — BLOQUE 2-B (FINAL): PANEL DERECHO DE WRITING SKILL (20%)
 # ==============================================================================
