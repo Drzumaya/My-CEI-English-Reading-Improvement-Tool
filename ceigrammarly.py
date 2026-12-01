@@ -46,9 +46,11 @@ st.set_page_config(
 
 st.markdown(
     """
+    <meta name="theme-color" content="#0F2240">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="mobile-web-app-capable" content="yes">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
     <style>
     /* Ocultar barra superior de Streamlit (Share, enlace, tres puntos, GitHub) en móvil y web */
     #MainMenu {visibility: hidden !important; display: none !important;}
@@ -58,7 +60,10 @@ st.markdown(
     div[data-testid="stStatusWidget"] {visibility: hidden !important; display: none !important;}
     .stAppDeployButton, button[kind="header"], [data-testid="manage-app-button"] {display: none !important;}
     footer {visibility: hidden !important; display: none !important;}
-    .block-container {padding-top: 0.75rem !important;}
+    .block-container {
+        padding-top: calc(0.75rem + env(safe-area-inset-top)) !important;
+        padding-bottom: calc(1.2rem + env(safe-area-inset-bottom)) !important;
+    }
     </style>
     """,
     unsafe_allow_html=True
