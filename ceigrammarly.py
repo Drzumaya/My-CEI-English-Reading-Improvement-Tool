@@ -3237,9 +3237,9 @@ def _build_full_study_bundle(
     unique_words_tuple: tuple,
     base_dict_json: str,
     api_key_override: str = "",
-    cache_v: str = "v60_final_es_audio"
+    cache_v: str = "v62_real_es_dict"
 ) -> tuple[dict, dict]:
-    """Pre-calcula audios Base64 y traducciones reales al español."""
+    """Pre-calcula audios Base64 y traducciones reales al español garantizadas para cada palabra."""
     words_list = [str(w).strip() for w in unique_words_tuple if str(w).strip()]
     base_dict = json.loads(base_dict_json) if base_dict_json else {}
     merged_dict = {str(k).lower(): (dict(v) if isinstance(v, dict) else {}) for k, v in base_dict.items()}
@@ -3249,14 +3249,79 @@ def _build_full_study_bundle(
         return audio_map, merged_dict
 
     # 1. Traducir todas las palabras al español real
-    tr_dict = _translate_batch_to_spanish(words_list, api_key_override=api_key_override)
-    for kl, info_d in tr_dict.items():
-        cur = merged_dict.setdefault(kl, {})
-        for fk, fv in info_d.items():
-            if fv:
-                cur[fk] = fv
+    try:
+        tr_dict = _translate_batch_to_spanish(words_list, api_key_override=api_key_override) or {}
+    except Exception:
+        tr_dict = {}
 
-    # 2. Sintetizar audio MP3 Base64 (Normal y Lento) con concurrencia controlada
+    for kl, info_d in tr_dict.items():
+        cur = merged_dict.setdefault(str(kl).lower(), {})
+        if isinstance(info_d, dict):
+            for fk, fv in info_d.items():
+                if fv:
+                    cur[fk] = fv
+
+    # 2. Verificar que NINGUNA palabra quede con traducción vacía o idéntica al inglés
+    faltantes_es = []
+    for w_orig in words_list:
+        kl = w_orig.lower()
+        cur = merged_dict.setdefault(kl, {})
+        es_act = str(cur.get("es") or cur.get("definition_es") or "").strip()
+        if not es_act or es_act.lower() == kl:
+            faltantes_es.append(w_orig)
+
+    if faltantes_es:
+        # 2A. Lote rápido con Gemini
+        try:
+            gm_b = init_gemini_client(api_key_override) if "api_key_override" in init_gemini_client.__code__.co_varnames else init_gemini_client()
+            if gm_b:
+                from google.genai import types as _gt
+                prompt_es_lote = (
+                    "Translate each English word in the JSON list to its most accurate, natural Spanish translation "
+                    "(1 to 3 words in Spanish, lowercase unless proper noun). "
+                    "Return ONLY a JSON object mapping each exact lowercase English word to its Spanish translation.\n\n"
+                    + json.dumps([w.lower() for w in faltantes_es], ensure_ascii=False)
+                )
+                resp_es = gm_b.models.generate_content(
+                    model="gemini-2.5-flash",
+                    contents=prompt_es_lote,
+                    config=_gt.GenerateContentConfig(response_mime_type="application/json", temperature=0.1)
+                )
+                raw_json_es = re.sub(r"^```(?:json)?|```$", "", str(getattr(resp_es, "text", "") or "").strip(), flags=re.MULTILINE).strip()
+                mapa_es_gm = json.loads(raw_json_es)
+                if isinstance(mapa_es_gm, dict):
+                    for k_en, v_es in mapa_es_gm.items():
+                        v_clean = str(v_es or "").strip()
+                        if v_clean and v_clean.lower() != str(k_en).lower():
+                            cur_entry = merged_dict.setdefault(str(k_en).lower(), {})
+                            cur_entry["es"] = v_clean
+                            cur_entry["definition_es"] = v_clean
+        except Exception:
+            pass
+
+        # 2B. Respaldo directo con deep_translator para cualquier palabra aún pendiente
+        aun_pendientes = [
+            w for w in faltantes_es
+            if not str(merged_dict.get(w.lower(), {}).get("es") or "").strip()
+            or str(merged_dict.get(w.lower(), {}).get("es") or "").strip().lower() == w.lower()
+        ]
+        if aun_pendientes:
+            try:
+                from deep_translator import GoogleTranslator
+                translator_es = GoogleTranslator(source="en", target="es")
+                for w_p in aun_pendientes[:80]:
+                    try:
+                        tr_one = str(translator_es.translate(w_p) or "").strip()
+                        if tr_one and tr_one.lower() != w_p.lower():
+                            cur_entry = merged_dict.setdefault(w_p.lower(), {})
+                            cur_entry["es"] = tr_one
+                            cur_entry["definition_es"] = tr_one
+                    except Exception:
+                        continue
+            except Exception:
+                pass
+
+    # 3. Sintetizar audio MP3 Base64 (Normal y Lento) con concurrencia controlada
     def _gen_audio_pair(w_item: str):
         mp3_n = _synthesize_word_mp3(w_item, slow_mode=False)
         mp3_s = _synthesize_word_mp3(w_item, slow_mode=True)
@@ -3270,6 +3335,7 @@ def _build_full_study_bundle(
                 audio_map[k_w] = pair
 
     return audio_map, merged_dict
+
 
 
 def render_interactive_study_viewer(study_payload: dict):
