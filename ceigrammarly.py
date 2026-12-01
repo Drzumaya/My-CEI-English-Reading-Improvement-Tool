@@ -6057,10 +6057,12 @@ if st.session_state.get("show_lesson_creator") and st.session_state.get("active_
                     "Juicio (Critical Judgment / Opinion)",
                     "Explicación (Clear Explanation)",
                     "Historia (Short Story)",
-                    "Storytelling (Engaging Narrative)"
+                    "Storytelling (Engaging Narrative)",
+                    "Entrevista (Job & Academic Interview Simulation)"
                 ],
                 key="sb_tipo_texto_input"
             )
+
 
         with col_c_der:
             contexto = st.text_input(
