@@ -10422,17 +10422,6 @@ if generar_btn or pending_payload:
                 """
 
 
-                STRICT RULES:
-                1. 100% English only. Calibrate vocabulary and grammar strictly to CEFR {cefr_level} and pedagogical tone to {academic_grade}. Highlight all {gramatica_b1} structures in **bold**.
-                2. APA Header & Byline: Include the academic title in bold, followed immediately by:
-                   **Folio:** {nuevo_folio} | **Creation Date:** {fecha_creacion}
-                   **Author:** Jacob Zumaya Prianti | **Institution:** Career English Institute (2026)
-                   **CEFR Level:** {cefr_level} | **Academic Level:** {academic_grade}
-                   **Campus & Contact:** {institute_address}
-                3. Bibliography / APA References Section: At the end of the lesson, include a formal section titled **Bibliography (Consulted Academic & Linguistic Sources)** formatted in strict APA 7th edition. List:
-                   - Primary instructional module: Zumaya Prianti, J. (2026). *{asunto_apa}: CEFR {nivel_corto} ({academic_grade}) Applied Grammar & Discourse Module* (Folio {nuevo_folio}). Career English Institute.
-                   - 3 to 4 real, authoritative linguistic, pedagogical, or subject-matter reference works directly relevant to "{asunto_apa}", "{gramatica_b1}", and {academic_grade} education, sorted alphabetically by author surname.
-                """
 
 # ==============================================================================
 # PARTE 15A: EJECUCIÓN PARALELA (QUIZ + VIDEO EDUCATIVO), AUDIO Y PERSISTENCIA
