@@ -11111,33 +11111,71 @@ if has_lesson_now and stage_5_now != "PORTAL":
                 # CRITERIOS PLEGABLES DEL RESUMEN SEGÚN NIVEL MCER (A1-A2 / B1-B2 / C1-C2)
                 render_criterios_video_plegable(st.session_state.selected_cefr)
 
+                # COMPROBANTE VISUAL PERMANENTE DE LO GUARDADO EN EL BOLETÍN (SUPABASE)
+                min_guardados_mm = watched_st // 60
+                seg_guardados_ss = watched_st % 60
+                dur_total_mm = dur_sec_st // 60
+                dur_total_ss = dur_sec_st % 60
+
+                st.info(
+                    f"📋 **Estado Guardado en tu Boletín (Folio `{folio_vid_key}`):**  "
+                    f"**`{pts_v_st:.2f} / 25.00 pts`** (`{round(v_sc_st, 1)}%`)  •  "
+                    f"Tiempo registrado: **`{min_guardados_mm:02d}:{seg_guardados_ss:02d}`** de **`{dur_total_mm:02d}:{dur_total_ss:02d}`**"
+                )
+
                 # CANDADO DE ACREDITACIÓN: SI YA ESTÁ CALIFICADO AL 100%, MODO EXPLORACIÓN LIBRE
                 video_ya_acreditado = float(st.session_state.get("video_score_100") or 0.0) >= 100.0
 
                 if video_ya_acreditado:
                     st.success(
-                        f"🏆 **Componente de Video ya acreditado al 100% ({pts_v_st} / 25.0 pts) en el Folio `{folio_vid_key}`.**\n\n"
+                        f"🏆 **Componente de Video acreditado al 100% ({pts_v_st:.2f} / 25.00 pts) en el Folio `{folio_vid_key}`.**\n\n"
                         "Puedes reproducir libremente todos los demás videos del catálogo para seguir practicando; "
                         "tu calificación ya quedó asegurada y no requiere volver a computarse ni registrarse."
                     )
                 else:
-                    max_min_safe = max(0.25, float(dur_min_st))
-                    val_min_safe = min(max_min_safe, max(0.0, float(round(watched_st / 60.0, 2))))
-                    c_sync1, c_sync2 = st.columns([1.4, 1.0])
-                    with c_sync1:
-                        min_leidos_manual = st.number_input(
-                            "⏱️ Minutos marcados en la regla superior (para guardar en Boletín):",
-                            min_value=0.0,
-                            max_value=max_min_safe,
-                            value=val_min_safe,
-                            step=0.25,
-                            key="num_sync_video_minutes"
-                        )
-                    with c_sync2:
+                    c_full, c_mm, c_ss, c_btn_sv = st.columns([1.45, 0.75, 0.75, 1.25])
+                    with c_full:
                         st.write("")
-                        if st.button("✅ Guardar Progreso en Boletín", type="primary", key="btn_stage_save_timer", width="stretch"):
-                            nuevo_w = min(dur_sec_st, int(round(min_leidos_manual * 60)))
-                            if nuevo_w >= dur_sec_st - 5:
+                        if st.button(
+                            f"🏆 Acreditar 100% ({dur_total_mm:02d}:{dur_total_ss:02d} = 25 pts)",
+                            type="primary",
+                            key="btn_stage_save_video_100_direct",
+                            width="stretch"
+                        ):
+                            st.session_state["video_watched_sec"] = dur_sec_st
+                            st.session_state["video_score_100"] = 100.0
+                            if st.session_state.current_folio:
+                                save_video_and_summary_pg(
+                                    folio_code=st.session_state.current_folio,
+                                    watched_sec=dur_sec_st,
+                                    video_score_100=100.0
+                                )
+                                st.cache_data.clear()
+                            st.rerun()
+
+                    with c_mm:
+                        in_mm_regla = st.number_input(
+                            "Minutos (regla):",
+                            min_value=0,
+                            max_value=int(dur_total_mm),
+                            value=int(min_guardados_mm),
+                            step=1,
+                            key="num_sync_video_mm"
+                        )
+                    with c_ss:
+                        in_ss_regla = st.number_input(
+                            "Segundos (regla):",
+                            min_value=0,
+                            max_value=59,
+                            value=int(seg_guardados_ss),
+                            step=1,
+                            key="num_sync_video_ss"
+                        )
+                    with c_btn_sv:
+                        st.write("")
+                        if st.button("💾 Guardar Parcial", type="secondary", key="btn_stage_save_timer", width="stretch"):
+                            nuevo_w = min(dur_sec_st, int(in_mm_regla * 60 + in_ss_regla))
+                            if nuevo_w >= dur_sec_st - 3:
                                 nuevo_w = dur_sec_st
                             nuevo_sc = min(100.0, round((nuevo_w / float(dur_sec_st)) * 100.0, 1))
                             st.session_state["video_watched_sec"] = nuevo_w
@@ -11149,8 +11187,8 @@ if has_lesson_now and stage_5_now != "PORTAL":
                                     video_score_100=nuevo_sc
                                 )
                                 st.cache_data.clear()
-                            st.success(f"✅ Acreditado en Boletín: {round(nuevo_w / 60.0, 2)} min ({nuevo_sc}%).")
                             st.rerun()
+
 
 # ==============================================================================
 # PARTE 16 — BLOQUE 2-B (FINAL): PANEL DERECHO DE WRITING SKILL (20%)
