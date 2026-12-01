@@ -10943,6 +10943,7 @@ if has_lesson_now and stage_5_now != "PORTAL":
         v_url_st = str(vid_stage.get("url") or "").strip()
         m_id_st = re.search(r"(?:v=|youtu\.be/|embed/|shorts/)([a-zA-Z0-9_-]{11})", v_url_st)
         vid_id_st = m_id_st.group(1) if m_id_st else "L9AWrJnhsRI"
+
         if vid_id_st.lower() == "o1_0gz4urko":
             vid_id_st = "L9AWrJnhsRI"
         v_watch_url = f"https://youtube.com{vid_id_st}"
