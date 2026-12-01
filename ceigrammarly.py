@@ -8509,10 +8509,16 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                         afiliado_ref=ref_qr_param,
                         key_prefix="admin_inscripcion_padron"
                     )
-
                 permisos_disponibles = PERMISOS_LISTA if (is_owner or can("Editar_Permisos")) else ["Basico"]
                 default_perm_idx = permisos_disponibles.index("Basico") if "Basico" in permisos_disponibles else 0
                 hoy_hermosillo = datetime.now(ZoneInfo("America/Hermosillo")).date()
+                HORAS_CLASE_PADRON = [
+                    "07:00 AM", "07:30 AM", "08:00 AM", "08:30 AM", "09:00 AM", "09:30 AM",
+                    "10:00 AM", "10:30 AM", "11:00 AM", "11:30 AM", "12:00 PM", "12:30 PM",
+                    "01:00 PM", "01:30 PM", "02:00 PM", "02:30 PM", "03:00 PM", "03:30 PM",
+                    "04:00 PM", "04:30 PM", "05:00 PM", "05:30 PM", "06:00 PM", "06:30 PM",
+                    "07:00 PM", "07:30 PM", "08:00 PM", "08:30 PM", "09:00 PM", "09:30 PM", "10:00 PM"
+                ]
 
                 col_form_reg, col_tabla_reg = st.columns([1.25, 2.0])
                 with col_form_reg:
@@ -8554,6 +8560,17 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                         with c_f2:
                             reg_fecha_inicio = st.date_input("🎓 Fecha de Inicio de Clases:", value=hoy_hermosillo)
 
+                        reg_dias_clase = st.multiselect(
+                            "📅 Días de Clase (Domingo a Viernes):",
+                            ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes"],
+                            default=["Lunes", "Miércoles", "Viernes"],
+                        )
+                        c_h1, c_h2 = st.columns(2)
+                        with c_h1:
+                            reg_hora_inicio = st.selectbox("⏰ Hora de:", HORAS_CLASE_PADRON, index=22)
+                        with c_h2:
+                            reg_hora_fin = st.selectbox("⏱️ a:", HORAS_CLASE_PADRON, index=24)
+
                         c_m1, c_m2 = st.columns(2)
                         with c_m1:
                             reg_mensualidad = st.number_input("💵 Mensualidad ($ MXN):", min_value=0.0, value=1500.0, step=100.0)
@@ -8569,7 +8586,6 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                         )
                         reg_afiliador_id, reg_afiliador_user = opciones_afiliadores[reg_afiliador_label]
                         reg_pago_inicial_ok = st.checkbox("✅ Suscripción / Bloque 1 Pagado al inscribir", value=True)
-
                         if st.form_submit_button("💾 Guardar Inscripción", type="primary", width="stretch"):
                             if reg_usuario.strip() and reg_clave.strip():
                                 try:
@@ -8579,11 +8595,17 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                         st.error("⚠️ Ese nombre de usuario ya está registrado.")
                                     elif reg_clave.strip().lower() in existentes_c:
                                         st.error("⚠️ Esa clave de acceso ya está asignada a otro usuario.")
+                                    elif not reg_dias_clase:
+                                        st.error("⚠️ Selecciona al menos un día de clase (de Domingo a Viernes).")
+                                    elif HORAS_CLASE_PADRON.index(reg_hora_fin) <= HORAS_CLASE_PADRON.index(reg_hora_inicio):
+                                        st.error("⚠️ La hora de término ('a') debe ser posterior a la hora de inicio ('Hora de').")
                                     else:
                                         es_rvoe_prepa = reg_modalidad_prog.startswith("Bachillerato")
                                         modalidad_code = "RVOE_PREPA" if es_rvoe_prepa else "CURSO_INGLES"
                                         grado_final_reg = "Preparatoria / Bachillerato" if es_rvoe_prepa else reg_grado
                                         curp_clean_reg = reg_curp_in.strip().upper()
+                                        dias_pad_str = ", ".join(reg_dias_clase)
+                                        horario_pad_str = f"{reg_hora_inicio} a {reg_hora_fin}"
 
                                         matricula_nueva = upsert_user_padron_pg(
                                             usuario=reg_usuario.strip(),
@@ -8604,18 +8626,24 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                                         cur.execute("""
                                                             ALTER TABLE users_padron
                                                             ADD COLUMN IF NOT EXISTS modalidad_programa TEXT DEFAULT 'CURSO_INGLES',
-                                                            ADD COLUMN IF NOT EXISTS curp TEXT DEFAULT '';
+                                                            ADD COLUMN IF NOT EXISTS curp TEXT DEFAULT '',
+                                                            ADD COLUMN IF NOT EXISTS dias_clase TEXT DEFAULT '',
+                                                            ADD COLUMN IF NOT EXISTS horario_clase TEXT DEFAULT '';
                                                         """)
                                                         cur.execute("""
                                                             UPDATE users_padron
                                                             SET modalidad_programa = %s,
                                                                 grado_academico = %s,
-                                                                curp = %s
+                                                                curp = %s,
+                                                                dias_clase = %s,
+                                                                horario_clase = %s
                                                             WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s));
                                                         """, (
                                                             modalidad_code,
                                                             grado_final_reg,
                                                             curp_clean_reg,
+                                                            dias_pad_str,
+                                                            horario_pad_str,
                                                             reg_usuario.strip(),
                                                         ))
                                                         if es_rvoe_prepa and reg_rol.lower() in ["estudiante", "student", "alumno"]:
@@ -8651,6 +8679,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                                                     usuario_estudiante, matricula_oficial, nombre_completo, curp,
                                                                     escolaridad_previa, acuerdo_rvoe, grupo_ciclo,
                                                                     doc_curp_oficial, estatus_expediente, updated_by
+                                                                )
                                                                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                                                                 ON CONFLICT (usuario_estudiante) DO UPDATE SET
                                                                     matricula_oficial = EXCLUDED.matricula_oficial,
@@ -8675,7 +8704,6 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                                     conn_mod.close()
                                                 except Exception:
                                                     pass
-
                                         actualizar_config_financiera_alumno_pg(
                                             student_user=reg_usuario.strip(),
                                             fecha_inicio_val=reg_fecha_inicio,
@@ -8696,7 +8724,8 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                         etq_mod_ok = "Preparatoria RVOE (SEC Sonora / SEP)" if es_rvoe_prepa else "Curso de Inglés CEI"
                                         st.success(
                                             f"✅ {reg_usuario.strip()} inscrito en **{etq_mod_ok}** con Matrícula **{matricula_nueva}** "
-                                            f"(Inscripción: {reg_fecha_inscripcion} | Inicio Clases: {reg_fecha_inicio})."
+                                            f"(Inscripción: {reg_fecha_inscripcion} | Inicio Clases: {reg_fecha_inicio} | "
+                                            f"Horario: {dias_pad_str} de {horario_pad_str})."
                                         )
                                         st.rerun()
                                 except Exception as e:
