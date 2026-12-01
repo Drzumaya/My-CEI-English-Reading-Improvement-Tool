@@ -25,26 +25,49 @@ except Exception:
 
 
 def _open_rvoe_pg():
-    """Reutiliza la conexión PostgreSQL activa de CEI o busca cualquier URL postgres en st.secrets."""
-    try:
-        from legal_terms_manager import _open_pg_conn as _ltm_conn
-        c_ltm = _ltm_conn()
-        if c_ltm is not None:
-            return c_ltm
-    except Exception:
-        pass
+    """Reutiliza exactamente la conexión PostgreSQL activa de ceigrammarly.py / legal_terms_manager.py."""
+    import sys
+
+    for mod_name, fn_name in (
+        ("ceigrammarly", "_open_legal_pg_conn"),
+        ("__main__", "_open_legal_pg_conn"),
+        ("legal_terms_manager", "_open_pg_conn"),
+    ):
+        try:
+            mod_obj = sys.modules.get(mod_name)
+            if mod_obj is None and mod_name == "legal_terms_manager":
+                import legal_terms_manager as mod_obj
+            fn_conn = getattr(mod_obj, fn_name, None) if mod_obj else None
+            if callable(fn_conn):
+                c_ok = fn_conn()
+                if c_ok is not None:
+                    return c_ok
+        except Exception:
+            pass
 
     if psycopg is None:
         return None
 
-    candidatos = []
+    candidatos_url = []
+    candidatos_kwargs = []
 
     def _scan_secrets_obj(obj):
         if isinstance(obj, str):
             s = obj.strip()
             if s.startswith("postgres://") or s.startswith("postgresql://"):
-                candidatos.append(s)
+                candidatos_url.append(s)
         elif hasattr(obj, "items"):
+            d_local = {str(k).lower(): v for k, v in obj.items()}
+            if "host" in d_local and ("password" in d_local or "pwd" in d_local):
+                candidatos_kwargs.append({
+                    "host": str(d_local.get("host") or "").strip(),
+                    "port": int(d_local.get("port") or 5432),
+                    "dbname": str(d_local.get("dbname") or d_local.get("database") or "postgres").strip(),
+                    "user": str(d_local.get("user") or d_local.get("username") or "postgres").strip(),
+                    "password": str(d_local.get("password") or d_local.get("pwd") or "").strip(),
+                    "sslmode": str(d_local.get("sslmode") or "require").strip(),
+                    "connect_timeout": 8,
+                })
             for _, v in obj.items():
                 _scan_secrets_obj(v)
 
@@ -56,9 +79,9 @@ def _open_rvoe_pg():
     for env_k in ("DATABASE_URL", "SUPABASE_DB_URL", "POSTGRES_URL"):
         env_v = str(os.environ.get(env_k) or "").strip()
         if env_v.startswith("postgres"):
-            candidatos.append(env_v)
+            candidatos_url.append(env_v)
 
-    for db_url in dict.fromkeys(candidatos):
+    for db_url in dict.fromkeys(candidatos_url):
         try:
             conn_str = (
                 db_url
@@ -71,6 +94,13 @@ def _open_rvoe_pg():
                 return psycopg.connect(db_url, connect_timeout=8)
             except Exception:
                 continue
+
+    for kw in candidatos_kwargs:
+        try:
+            return psycopg.connect(**kw)
+        except Exception:
+            continue
+
     return None
 
 
@@ -158,6 +188,7 @@ def _ensure_rvoe_tables():
             conn.close()
         except Exception:
             pass
+
 
 def validar_curp_mexicana(curp_str: str) -> tuple[bool, str]:
     """Valida estructura oficial RENAPO de 18 caracteres para CURP."""
