@@ -44,8 +44,14 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
+if "embed" not in st.query_params:
+    st.query_params["embed"] = "true"
+
 st.markdown(
     """
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="mobile-web-app-capable" content="yes">
     <style>
     /* Ocultar barra superior de Streamlit (Share, enlace, tres puntos, GitHub) en móvil y web */
     #MainMenu {visibility: hidden !important; display: none !important;}
@@ -53,16 +59,13 @@ st.markdown(
     div[data-testid="stToolbar"] {visibility: hidden !important; display: none !important;}
     div[data-testid="stDecoration"] {visibility: hidden !important; display: none !important;}
     div[data-testid="stStatusWidget"] {visibility: hidden !important; display: none !important;}
-    .stAppDeployButton, button[kind="header"] {display: none !important;}
+    .stAppDeployButton, button[kind="header"], [data-testid="manage-app-button"] {display: none !important;}
     footer {visibility: hidden !important; display: none !important;}
-    .block-container {padding-top: 0.85rem !important;}
+    .block-container {padding-top: 0.75rem !important;}
     </style>
     """,
     unsafe_allow_html=True
 )
-
-if "embed" not in st.query_params:
-    st.query_params["embed"] = "true"
 
 
 if hasattr(st, "iframe"):
