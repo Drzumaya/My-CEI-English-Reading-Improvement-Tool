@@ -61,6 +61,8 @@ st.markdown(
     unsafe_allow_html=True
 )
 
+if "embed" not in st.query_params:
+    st.query_params["embed"] = "true"
 
 
 if hasattr(st, "iframe"):
