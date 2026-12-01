@@ -7205,6 +7205,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                 "📊 Estados Financieros",
                 "🏛️ Control Escolar RVOE (SEC Sonora / SEP)",
                 "📋 Pase de Lista y Asistencia",
+                "📡 Detección y Bitácora de Ingresos",
                 "🧑‍🏫 Plantilla y Portal Docente",
                 "🤝 Alta de Socios Afiliados",
                 "🤝 Portal Socio Afiliado",
@@ -7228,7 +7229,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
 
         idx_def_adm = (
             opciones_p_adm.index("🤝 Alta de Socios Afiliados")
-            if (not is_owner and not es_socio_afiliado and can("Editar_Terminos_Afiliacion") and "🤝 Alta de Socios Afiliados" in opciones_p_adm)
+            if (not is_owner and not es_socio_afiliado and can("Editar_Terminos_Afiliacion") and "🤝 Alta de Socios Afiliacion" in opciones_p_adm)
             else 0
         )
         col_mod_sel, col_mod_back = st.columns([2.5, 1.3])
@@ -7239,6 +7240,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                 index=idx_def_adm,
                 key="sb_stage5_admin_mod"
             )
+
             if st.session_state.get("active_stage_5") == "PORTAL":
                 st.session_state["active_admin_workspace"] = sel_adm
                 if sel_adm == "🗄️ Respaldo Institucional":
