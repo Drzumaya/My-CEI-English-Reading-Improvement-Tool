@@ -7219,6 +7219,16 @@ def render_header_identidad_y_qr_app(usuario_login: str, nombre_completo: str, r
                     height=168
                 )
 
+puede_pasar_lista_p13 = bool(is_owner or is_faculty_desktop or can("Pasar_Lista_Asistencia"))
+tiene_acceso_admin_portal = bool(
+    es_admin_o_staff
+    or puede_pasar_lista_p13
+    or can("Editar_Permisos")
+    or can("Editar_Terminos_Afiliacion")
+    or can("Gestionar_Comisiones_Afiliados")
+    or can("Gestionar_Compliance_Legal")
+    or can("Gestionar_Control_Escolar_RVOE")
+)
 
 
 # ==============================================================================
