@@ -263,12 +263,18 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
 
 
     st.divider()
-    st.markdown("#### 2️⃣ Datos Académicos y Acceso a la Plataforma IA")
+    st.markdown("#### 2️⃣ Datos Académicos, Horario y Acceso a la Plataforma IA")
     ca1, ca2 = st.columns(2)
     with ca1:
         grado_al = st.selectbox("Grado Académico Actual *", GRADOS_ACADEMICOS_INS, index=4)
         nivel_al = st.selectbox("Nivel de Inglés Estimado (CEFR) *", NIVELES_CEFR_INS, index=0)
         modalidad_al = st.selectbox("Modalidad de Estudio *", ["100% En Línea (Clases en Vivo + Plataforma IA)"])
+        dias_clase_al = st.multiselect(
+            "📅 Días de Clase Preferidos (Domingo a Viernes) *",
+            ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes"],
+            default=["Lunes", "Miércoles", "Viernes"],
+            placeholder="Selecciona uno o más días (Domingo a Viernes)",
+        )
     with ca2:
         usr_al = st.text_input("Usuario Deseado para Plataforma *", placeholder="Ej. Sofia Ramirez")
         pwd_al = st.text_input("Crea tu Contraseña de Acceso *", type="password", placeholder="Mínimo 6 caracteres")
@@ -279,6 +285,19 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
             placeholder="Ej. AFIL-CEI-2026-1234 (opcional si entras directo)",
             disabled=bool(aff_id_oficial)
         )
+        HORAS_CLASE_INS = [
+            "07:00 AM", "07:30 AM", "08:00 AM", "08:30 AM", "09:00 AM", "09:30 AM",
+            "10:00 AM", "10:30 AM", "11:00 AM", "11:30 AM", "12:00 PM", "12:30 PM",
+            "01:00 PM", "01:30 PM", "02:00 PM", "02:30 PM", "03:00 PM", "03:30 PM",
+            "04:00 PM", "04:30 PM", "05:00 PM", "05:30 PM", "06:00 PM", "06:30 PM",
+            "07:00 PM", "07:30 PM", "08:00 PM", "08:30 PM", "09:00 PM", "09:30 PM", "10:00 PM"
+        ]
+        ch1, ch2 = st.columns(2)
+        with ch1:
+            hora_inicio_al = st.selectbox("⏰ Hora de (Inicio) *", HORAS_CLASE_INS, index=22)
+        with ch2:
+            hora_fin_al = st.selectbox("⏱️ a (Término) *", HORAS_CLASE_INS, index=24)
+
 
     st.divider()
     st.markdown("#### 3️⃣ Términos, Condiciones, Reglamento Académico y Compliance CEI")
@@ -306,8 +325,15 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
     if enviar_ins:
         es_rvoe_prepa_ins = str(modalidad_pub or "").startswith("Bachillerato")
         curp_clean_ins = str(curp_al or "").strip().upper()
+        idx_h_ini = HORAS_CLASE_INS.index(hora_inicio_al)
+        idx_h_fin = HORAS_CLASE_INS.index(hora_fin_al)
+
         if not nom_al.strip() or not pat_al.strip() or not tel_al.strip() or not usr_al.strip() or not pwd_al.strip():
             st.error("⚠️ Por favor completa Nombre, Apellido Paterno, Teléfono, Usuario y Contraseña.")
+        elif not dias_clase_al:
+            st.error("⚠️ Selecciona al menos un día de estudio (de Domingo a Viernes).")
+        elif idx_h_fin <= idx_h_ini:
+            st.error("⚠️ La hora de término ('a') debe ser posterior a la hora de inicio ('Hora de').")
         elif es_rvoe_prepa_ins and len(curp_clean_ins) != 18:
             st.error("⚠️ Para inscribirte a Bachillerato / Preparatoria con RVOE debes capturar tu CURP oficial de 18 caracteres.")
         elif len(pwd_al.strip()) < 6:
@@ -326,6 +352,8 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
                     n_completo = f"{nom_al.strip()} {pat_al.strip()} {mat_al.strip()}".strip()
                     modalidad_prog_code = "RVOE_PREPA" if es_rvoe_prepa_ins else "CURSO_INGLES"
                     grado_guardar = "Preparatoria / Bachillerato" if es_rvoe_prepa_ins else grado_al
+                    dias_str_guardar = ", ".join(dias_clase_al)
+                    horario_str_guardar = f"{hora_inicio_al} a {hora_fin_al}"
                     aff_id_guardar = aff_id_oficial or ref_manual.strip()
                     if aff_user_vinculado:
                         aff_user_guardar = aff_user_vinculado
@@ -335,6 +363,7 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
                     else:
                         aff_user_guardar = ""
                     nivel_code = next(iter(nivel_al.split()), "A1")
+
 
                     with conn:
                         with conn.cursor() as cur:
