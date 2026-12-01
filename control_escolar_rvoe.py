@@ -256,11 +256,12 @@ def generar_pdf_acta_rvoe(
     pdf.set_text_color(255, 255, 255)
     pdf.set_font("Helvetica", "B", 7.8)
 
-    w_cols = [9, 26, 52, 36, 15, 16, 38]
-    headers = ["No.", "Matricula", "Nombre del Estudiante", "CURP", "Asist.%", "Calif.", "Resultado Oficial"]
+    w_cols = (10, 26, 54, 38, 16, 16, 32)
+    headers = ("No.", "Matricula", "Nombre del Estudiante", "CURP", "Asist.%", "Calif.", "Resultado Oficial")
     for w_c, h_txt in zip(w_cols, headers):
         pdf.cell(w_c, 7, _safe_pdf_latin1(h_txt), border=1, align="C", fill=True)
     pdf.ln()
+
 
     # Filas de alumnos
     pdf.set_text_color(20, 20, 20)
@@ -334,6 +335,8 @@ def generar_pdf_acta_rvoe(
 
     out_bytes = bytes(pdf.output())
     return out_bytes, folio_acta
+
+
 def render_control_escolar_rvoe_cei(
     usuario_actual: str,
     is_owner: bool = False,
@@ -370,20 +373,24 @@ def render_control_escolar_rvoe_cei(
                 ORDER BY id DESC;
             """)
             for r in cur.fetchall():
+                (
+                    r_id, r_num, r_aut, r_prog, r_niv, r_mod, r_cct,
+                    r_fec, r_mes, r_hor, r_cred, r_est, r_obs
+                ) = r
                 acuerdos_list.append({
-                    "id": r[0],
-                    "numero_acuerdo": r[1],
-                    "autoridad_emisora": r[2],
-                    "nombre_programa": r[3],
-                    "nivel_educativo": r[4],
-                    "modalidad": r[5],
-                    "clave_cct": r[6],
-                    "fecha_otorgamiento": r[7],
-                    "duracion_meses": r[8],
-                    "total_horas": r[9],
-                    "creditos_totales": float(r[10] or 0.0),
-                    "estatus": r[11],
-                    "observaciones": r[12] or "",
+                    "id": r_id,
+                    "numero_acuerdo": r_num,
+                    "autoridad_emisora": r_aut,
+                    "nombre_programa": r_prog,
+                    "nivel_educativo": r_niv,
+                    "modalidad": r_mod,
+                    "clave_cct": r_cct,
+                    "fecha_otorgamiento": r_fec,
+                    "duracion_meses": r_mes,
+                    "total_horas": r_hor,
+                    "creditos_totales": float(r_cred or 0.0),
+                    "estatus": r_est,
+                    "observaciones": r_obs or "",
                 })
 
             cur.execute("""
@@ -396,28 +403,33 @@ def render_control_escolar_rvoe_cei(
                 ORDER BY nombre_completo ASC;
             """)
             for r in cur.fetchall():
+                (
+                    e_id, e_usr, e_mat, e_nom, e_curp, e_fnac, e_lnac, e_sex, e_nac,
+                    e_esc, e_ac, e_grp, d_act, d_curp, d_cert, d_id, d_dom,
+                    e_stat, e_lib, e_foj, e_obs
+                ) = r
                 expedientes_list.append({
-                    "id": r[0],
-                    "usuario_estudiante": r[1],
-                    "matricula_oficial": r[2] or "",
-                    "nombre_completo": r[3] or r[1],
-                    "curp": r[4] or "",
-                    "fecha_nacimiento": r[5],
-                    "lugar_nacimiento": r[6] or "",
-                    "sexo": r[7] or "",
-                    "nacionalidad": r[8] or "Mexicana",
-                    "escolaridad_previa": r[9] or "",
-                    "acuerdo_rvoe": r[10] or "",
-                    "grupo_ciclo": r[11] or "2026-A",
-                    "doc_acta_nacimiento": bool(r[12]),
-                    "doc_curp_oficial": bool(r[13]),
-                    "doc_certificado_previo": bool(r[14]),
-                    "doc_identificacion": bool(r[15]),
-                    "doc_comprobante_domicilio": bool(r[16]),
-                    "estatus_expediente": r[17] or "Incompleto",
-                    "folio_libro": r[18] or "",
-                    "foja_numero": r[19] or "",
-                    "observaciones_control": r[20] or "",
+                    "id": e_id,
+                    "usuario_estudiante": e_usr,
+                    "matricula_oficial": e_mat or "",
+                    "nombre_completo": e_nom or e_usr,
+                    "curp": e_curp or "",
+                    "fecha_nacimiento": e_fnac,
+                    "lugar_nacimiento": e_lnac or "",
+                    "sexo": e_sex or "",
+                    "nacionalidad": e_nac or "Mexicana",
+                    "escolaridad_previa": e_esc or "",
+                    "acuerdo_rvoe": e_ac or "",
+                    "grupo_ciclo": e_grp or "2026-A",
+                    "doc_acta_nacimiento": bool(d_act),
+                    "doc_curp_oficial": bool(d_curp),
+                    "doc_certificado_previo": bool(d_cert),
+                    "doc_identificacion": bool(d_id),
+                    "doc_comprobante_domicilio": bool(d_dom),
+                    "estatus_expediente": e_stat or "Incompleto",
+                    "folio_libro": e_lib or "",
+                    "foja_numero": e_foj or "",
+                    "observaciones_control": e_obs or "",
                 })
 
             cur.execute("""
@@ -430,46 +442,52 @@ def render_control_escolar_rvoe_cei(
                 LIMIT 300;
             """)
             for r in cur.fetchall():
+                (
+                    a_id, a_fol, a_ac, a_cic, a_asig, a_niv, a_doc, a_usr, a_mat,
+                    a_nom, a_curp, a_asis, a_cal, a_let, a_res, a_sel, a_fec
+                ) = r
                 actas_list.append({
-                    "id": r[0],
-                    "folio_acta": r[1],
-                    "acuerdo_rvoe": r[2],
-                    "ciclo_escolar": r[3],
-                    "asignatura_modulo": r[4],
-                    "nivel_cefr": r[5],
-                    "docente_titular": r[6],
-                    "usuario_estudiante": r[7],
-                    "matricula_oficial": r[8],
-                    "nombre_estudiante": r[9],
-                    "curp_estudiante": r[10],
-                    "asistencia_pct": float(r[11] or 0.0),
-                    "calificacion_num": float(r[12] or 0.0),
-                    "calificacion_letra": r[13] or "",
-                    "resultado": r[14] or "",
-                    "sello_hmac": r[15] or "",
-                    "fecha_emision": str(r[16] or "")[:19],
+                    "id": a_id,
+                    "folio_acta": a_fol,
+                    "acuerdo_rvoe": a_ac,
+                    "ciclo_escolar": a_cic,
+                    "asignatura_modulo": a_asig,
+                    "nivel_cefr": a_niv,
+                    "docente_titular": a_doc,
+                    "usuario_estudiante": a_usr,
+                    "matricula_oficial": a_mat,
+                    "nombre_estudiante": a_nom,
+                    "curp_estudiante": a_curp,
+                    "asistencia_pct": float(a_asis or 0.0),
+                    "calificacion_num": float(a_cal or 0.0),
+                    "calificacion_letra": a_let or "",
+                    "resultado": a_res or "",
+                    "sello_hmac": a_sel or "",
+                    "fecha_emision": str(a_fec or "")[:19],
                 })
 
-            cur.execute("""
-                SELECT usuario, COALESCE(matricula, ''), COALESCE(nombre_completo, usuario),
-                       COALESCE(rol, 'Estudiante'), COALESCE(nivel, 'B1'), COALESCE(grado_academico, '')
-                FROM users_padron
-                WHERE LOWER(COALESCE(estatus, 'activo')) = 'activo'
-                ORDER BY usuario ASC;
-            """)
+            cur.execute("SELECT * FROM users_padron;")
+            cols_pad = [desc.name.lower() for desc in (cur.description or [])]
             for r in cur.fetchall():
-                rol_l = str(r[3] or "").strip().lower()
+                row_d = dict(zip(cols_pad, r))
+                est_u_act = str(row_d.get("estatus") or "Activo").strip().lower()
+                if est_u_act != "activo":
+                    continue
+                rol_l = str(row_d.get("rol") or "Estudiante").strip().lower()
+                u_str = str(row_d.get("usuario") or "").strip()
+                if not u_str:
+                    continue
                 item_u = {
-                    "usuario": str(r[0] or "").strip(),
-                    "matricula": str(r[1] or "").strip(),
-                    "nombre": str(r[2] or r[0] or "").strip(),
-                    "rol": str(r[3] or "").strip(),
-                    "nivel": str(r[4] or "B1").strip(),
-                    "grado": str(r[5] or "").strip(),
+                    "usuario": u_str,
+                    "matricula": str(row_d.get("matricula") or "").strip(),
+                    "nombre": str(row_d.get("nombre_completo") or u_str).strip(),
+                    "rol": str(row_d.get("rol") or "").strip(),
+                    "nivel": str(row_d.get("nivel") or "B1").strip(),
+                    "grado": str(row_d.get("grado_academico") or "").strip(),
                 }
-                if rol_l in ["estudiante", "student", "alumno"]:
+                if rol_l in ("estudiante", "student", "alumno"):
                     padron_estudiantes.append(item_u)
-                elif rol_l in ["docente", "teacher", "profesor", "owner", "propietario"]:
+                elif rol_l in ("docente", "teacher", "profesor", "owner", "propietario"):
                     padron_docentes.append(item_u)
     except Exception as e_load:
         st.error(f"Error al consultar Control Escolar RVOE: {e_load}")
@@ -478,6 +496,7 @@ def render_control_escolar_rvoe_cei(
             conn.close()
         except Exception:
             pass
+
 
     # KPIs superiores
     exp_completos = sum(1 for e in expedientes_list if e["estatus_expediente"] == "Completo / Validado")
