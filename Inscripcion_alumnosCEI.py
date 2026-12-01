@@ -393,6 +393,8 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
                                 ADD COLUMN IF NOT EXISTS socio_afiliado_id TEXT DEFAULT '',
                                 ADD COLUMN IF NOT EXISTS modalidad_programa TEXT DEFAULT 'CURSO_INGLES',
                                 ADD COLUMN IF NOT EXISTS curp TEXT DEFAULT '',
+                                ADD COLUMN IF NOT EXISTS dias_clase TEXT DEFAULT '',
+                                ADD COLUMN IF NOT EXISTS horario_clase TEXT DEFAULT '',
                                 ADD COLUMN IF NOT EXISTS terminos_aceptados BOOLEAN DEFAULT TRUE,
                                 ADD COLUMN IF NOT EXISTS terminos_aceptados_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();
                             """)
@@ -401,9 +403,12 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
                                 ADD COLUMN IF NOT EXISTS telefono TEXT DEFAULT '',
                                 ADD COLUMN IF NOT EXISTS modalidad_programa TEXT DEFAULT 'CURSO_INGLES',
                                 ADD COLUMN IF NOT EXISTS curp TEXT DEFAULT '',
+                                ADD COLUMN IF NOT EXISTS dias_clase TEXT DEFAULT '',
+                                ADD COLUMN IF NOT EXISTS horario_clase TEXT DEFAULT '',
                                 ADD COLUMN IF NOT EXISTS terminos_aceptados BOOLEAN DEFAULT TRUE,
                                 ADD COLUMN IF NOT EXISTS terminos_aceptados_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();
                             """)
+
                             cur.execute("""
                                 INSERT INTO users_padron (
                                     usuario, clave_hash, rol, permisos, nivel, grado_academico,
