@@ -11198,7 +11198,7 @@ if has_lesson_now and stage_5_now != "PORTAL":
                     st.session_state["video_summary_draft"] = res_central
                     render_live_word_counter(res_central, min_w_c, max_w_c, crit_w["etiqueta"])
                     vid_ref_c = st.session_state.get("current_lesson_video") or {}
-                    url_vid_apa = str(vid_ref_c.get("url") or "https://www.youtube.com")
+                    url_vid_apa = f"https://youtube.com{vid_id_st}" if len(vid_id_st) == 11 else str(vid_ref_c.get("url") or "https://www.youtube.com")
                     ej_apa_c = (
                         f"{vid_ref_c.get('channel', 'Author/Channel')}. ({str(vid_ref_c.get('published_date', '2026'))[:4]}). "
                         f"{vid_ref_c.get('title', 'Title of the video')} [Video]. YouTube. {url_vid_apa}"
@@ -11232,10 +11232,10 @@ if has_lesson_now and stage_5_now != "PORTAL":
                                         lesson_reference=contexto_video_ref,
                                         cefr_code=st.session_state.selected_cefr,
                                         grammar_topic=gramatica_b1
-                                    )
+                                    ) or {}
                                     st.session_state["video_summary_draft"] = res_central
                                     st.session_state["video_apa7_draft"] = apa_central
-                                    st.session_state["summary_score_100"] = res_rub["score_100"]
+                                    st.session_state["summary_score_100"] = float(res_rub.get("score_100") or 0.0)
                                     st.session_state["video_rubric_result"] = res_rub
 
                                     if st.session_state.current_folio:
@@ -11243,7 +11243,7 @@ if has_lesson_now and stage_5_now != "PORTAL":
                                             folio_code=st.session_state.current_folio,
                                             summary_text=res_central,
                                             apa7_reference=apa_central,
-                                            summary_score_100=res_rub["score_100"],
+                                            summary_score_100=float(res_rub.get("score_100") or 0.0),
                                             summary_eval_dict=res_rub
                                         )
                                         st.cache_data.clear()
@@ -11260,6 +11260,7 @@ if has_lesson_now and stage_5_now != "PORTAL":
                             _vre_res.render_resultado_rubrica_video(st.session_state["video_rubric_result"], st.session_state.selected_cefr)
                         else:
                             _vre_res.render_resultado_rubrica_video(st.session_state["video_rubric_result"])
+
 
 # ==============================================================================
 # PARTE 17 — BLOQUE 2A: CATÁLOGO DE VIDEOS CONTEXTUALIZADO AL TÓPICO DE LA LECCIÓN
