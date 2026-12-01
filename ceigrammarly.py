@@ -3439,7 +3439,7 @@ def render_interactive_study_viewer(study_payload: dict):
       } catch (e) {}
     }
 
-    function openDrawer(el, isTouchDevice) {
+    function openDrawer(el, isTouchTap) {
       document.querySelectorAll('.act').forEach(x=>x.classList.remove('act'));
       el.classList.add('act');
       const k = el.getAttribute('data-k') || '';
@@ -3447,20 +3447,23 @@ def render_interactive_study_viewer(study_payload: dict):
       const origTxt = el.innerText.trim();
       curKey = k;
 
-      if (isTouchDevice) {
+      if (isTouchTap) {
         document.getElementById('drawer').style.display = 'none';
         selectWordNode(el);
         playKey(k, false, origTxt);
         return;
       }
 
-      const info = DMAP[k] || {};
-      const q = encodeURIComponent(k || origTxt);
+      const info = DMAP[k] || DMAP[origTxt.toLowerCase()] || {};
+      const q = encodeURIComponent(origTxt || k);
       const gtUrl = 'https://google.com' + q + '&op=translate';
       const wrUrl = 'https://wordreference.com' + q;
 
+      let trEs = String(info.es || info.definition_es || info.meaning_es || '').trim();
+      const tieneTrReal = trEs && (trEs.toLowerCase() !== origTxt.toLowerCase());
+
       document.getElementById('dEn').innerText = origTxt;
-      document.getElementById('dEs').innerText = info.es || origTxt;
+      document.getElementById('dEs').innerText = tieneTrReal ? trEs : 'Traduciendo...';
       document.getElementById('dIpa').innerText = info.ipa ? ('IPA: ' + info.ipa) : '🇺🇸 US Pronunciation';
       document.getElementById('dPos').innerText = info.pos || POS_L[p] || 'Vocabulario';
       document.getElementById('dAlt').innerText = info.alt ? ('Sinónimos: ' + info.alt) : '';
@@ -3471,6 +3474,22 @@ def render_interactive_study_viewer(study_payload: dict):
 
       document.getElementById('drawer').style.display = 'block';
       playKey(k, false, origTxt);
+
+      if (!tieneTrReal) {
+        fetch('https://translated.net' + q + '&langpair=en|es')
+          .then(r => r.json())
+          .then(data => {
+            const trApi = data && data.responseData && data.responseData.translatedText
+              ? String(data.responseData.translatedText).trim()
+              : origTxt;
+            if (curKey === k) {
+              document.getElementById('dEs').innerText = trApi || origTxt;
+            }
+          })
+          .catch(() => {
+            if (curKey === k) document.getElementById('dEs').innerText = origTxt;
+          });
+      }
     }
 
     function closeDrawer() {
@@ -3487,6 +3506,10 @@ def render_interactive_study_viewer(study_payload: dict):
     document.getElementById('btnS').onclick = () => playKey(curKey, true, curKey);
     document.getElementById('btnC').onclick = closeDrawer;
 
+    let lastPointerType = 'mouse';
+    document.getElementById('lc').addEventListener('pointerdown', (e) => {
+      if (e.pointerType) lastPointerType = e.pointerType;
+    });
     document.getElementById('lc').addEventListener('pointerover', (e) => {
       if (e.pointerType !== 'mouse') return;
       const w = e.target.closest('.wt');
@@ -3503,17 +3526,19 @@ def render_interactive_study_viewer(study_payload: dict):
       if (!w) { closeDrawer(); return; }
       const k = w.getAttribute('data-k') || '';
       const txt = w.innerText.trim();
-      const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+      const isTouchTap = (lastPointerType === 'touch');
       const now = Date.now();
-      const isDbl = (lastTapK === k && (now - lastTapT) < 440);
+      const isDbl = (lastTapK === k && (now - lastTapT) < 480);
       lastTapK = k; lastTapT = now;
       playKey(k, false, txt);
-      if (isDbl) openDrawer(w, isTouch);
+      if (isDbl) openDrawer(w, isTouchTap);
     });
     document.getElementById('lc').addEventListener('dblclick', (e) => {
       const w = e.target.closest('.wt');
-      const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-      if (w && !isTouch) openDrawer(w, false);
+      if (w && lastPointerType !== 'touch') {
+        e.preventDefault();
+        openDrawer(w, false);
+      }
     });
     </script></body></html>"""
 
