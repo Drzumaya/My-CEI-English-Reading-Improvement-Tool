@@ -10987,6 +10987,7 @@ if has_lesson_now and stage_5_now != "PORTAL":
 
                 # REPRODUCTOR OFICIAL YOUTUBE API + REGLA VISUAL AUTOMÁTICA SINCRONIZADA
                 yt_ruler_html = f"""
+                <!-- vid:{vid_id_st} -->
                 <div style="font-family:sans-serif;background:#0f172a;padding:12px;border-radius:12px;color:#f8fafc;">
                   <div id="ceiYtPlayer" style="width:100%;height:360px;border-radius:8px;overflow:hidden;background:#000;"></div>
 
