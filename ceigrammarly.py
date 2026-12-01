@@ -5633,11 +5633,27 @@ if "show_lesson_creator" not in st.session_state:
 
 puede_ver_qr_hdr = is_owner or can("Mostrar_QR_App_Header")
 u_login_hdr = str(st.session_state.get("current_user") or usuario or "").strip()
+try:
+    from acceso_auditoria_cei import registrar_ingreso_sesion_cei
+    canal_det = (
+        "Portal Docente Móvil"
+        if str(st.query_params.get("portal") or "").lower() == "docente"
+        else "Plataforma Web / App CEI"
+    )
+    registrar_ingreso_sesion_cei(
+        usuario=u_login_hdr,
+        rol_raw=str(st.session_state.get("user_role") or "Estudiante"),
+        is_owner=is_owner,
+        canal_acceso=canal_det,
+    )
+except Exception:
+    pass
 reg_padron_hdr = next(
     (r for r in (load_padron_records() or [])
      if str(r.get("Usuario") or "").strip().lower() == u_login_hdr.lower()),
     {}
 )
+
 mat_hdr_mostrar = str(reg_padron_hdr.get("Matricula") or reg_padron_hdr.get("ID") or "").strip()
 nom_hdr_mostrar = str(
     reg_padron_hdr.get("Nombre_Completo")
@@ -7229,7 +7245,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
 
         idx_def_adm = (
             opciones_p_adm.index("🤝 Alta de Socios Afiliados")
-            if (not is_owner and not es_socio_afiliado and can("Editar_Terminos_Afiliacion") and "🤝 Alta de Socios Afiliacion" in opciones_p_adm)
+            if (not is_owner and not es_socio_afiliado and can("Editar_Terminos_Afiliacion") and "🤝 Alta de Socios Afiliados" in opciones_p_adm)
             else 0
         )
         col_mod_sel, col_mod_back = st.columns([2.5, 1.3])
