@@ -215,7 +215,9 @@ if aff_user_vinculado:
 if st.session_state.get("ins_alumno_ok"):
     st.balloons()
     st.success(f"🎉 **¡Bienvenido(a) a Career English Institute, {st.session_state.get('ins_alumno_nom', '')}!**")
+    mod_ok_lbl = st.session_state.get("ins_alumno_mod_lbl", "Curso de Inglés CEI (CEFR A1–C2)")
     st.info(
+        f"• **🏛️ Programa Inscrito:** **{mod_ok_lbl}**\n"
         f"• **🆔 Matrícula Oficial Asignada:** `{st.session_state.get('ins_alumno_mat', '')}`\n"
         f"• **👤 Usuario de Acceso:** `{st.session_state.get('ins_alumno_usr', '')}`\n"
         f"• **🤝 Socio Afiliado Registrado:** `{st.session_state.get('ins_alumno_aff_id', 'Directo')}`\n"
@@ -227,18 +229,38 @@ if st.session_state.get("ins_alumno_ok"):
     st.stop()
 
 with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
+    st.markdown("#### 🏛️ 0️⃣ Selección de Programa Académico")
+    modalidad_pub = st.selectbox(
+        "Elige el programa al que deseas inscribirte *",
+        [
+            "Curso de Inglés CEI (CEFR A1–C2)",
+            "Bachillerato / Preparatoria con RVOE (SEC Sonora / SEP)",
+        ],
+        index=0,
+    )
+    st.caption(
+        "• **Curso de Inglés CEI:** Formación progresiva por niveles CEFR (A1 a C2) en bloques de 4 semanas.\n"
+        "• **Bachillerato / Preparatoria con RVOE:** Programa oficial SEC Sonora / SEP con validación de CURP, expediente académico y Kardex oficial."
+    )
+
     st.markdown("#### 1️⃣ Datos Personales del Estudiante")
     c1, c2 = st.columns(2)
     with c1:
         nom_al = st.text_input("Nombre(s) *", placeholder="Ej. Sofía")
         pat_al = st.text_input("Apellido Paterno *", placeholder="Ej. Ramírez")
         mat_al = st.text_input("Apellido Materno", placeholder="Ej. López")
+        curp_al = st.text_input(
+            "CURP (18 caracteres RENAPO — Obligatorio para Prepa RVOE, opcional en Inglés)",
+            placeholder="Ej. RALS050101MSR...",
+            max_chars=18,
+        )
         fec_nac = st.date_input("Fecha de Nacimiento *", value=date(2005, 1, 1), min_value=date(1940, 1, 1), max_value=date.today())
     with c2:
         tel_al = st.text_input("Teléfono / WhatsApp *", placeholder="Ej. 633-123-4567")
         mail_al = st.text_input("Correo Electrónico *", placeholder="estudiante@correo.com")
         tutor_al = st.text_input("Nombre del Padre o Tutor (si es menor de edad)", placeholder="Opcional para mayores de 18 años")
         dom_al = st.text_input("Ciudad / Domicilio *", placeholder="Agua Prieta, Sonora")
+
 
     st.divider()
     st.markdown("#### 2️⃣ Datos Académicos y Acceso a la Plataforma IA")
@@ -274,7 +296,6 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
             unsafe_allow_html=True
         )
 
-
     acepta_reg = st.checkbox(
         "✅ He leído, comprendo y acepto los Términos, Condiciones, Reglamento Académico y Políticas de Compliance de Career English Institute (CEI) *",
         key="chk_acepta_terminos_alumno_cei"
@@ -283,8 +304,12 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
     enviar_ins = st.form_submit_button("🎓 Completar Inscripción Oficial", type="primary", width="stretch")
 
     if enviar_ins:
+        es_rvoe_prepa_ins = str(modalidad_pub or "").startswith("Bachillerato")
+        curp_clean_ins = str(curp_al or "").strip().upper()
         if not nom_al.strip() or not pat_al.strip() or not tel_al.strip() or not usr_al.strip() or not pwd_al.strip():
             st.error("⚠️ Por favor completa Nombre, Apellido Paterno, Teléfono, Usuario y Contraseña.")
+        elif es_rvoe_prepa_ins and len(curp_clean_ins) != 18:
+            st.error("⚠️ Para inscribirte a Bachillerato / Preparatoria con RVOE debes capturar tu CURP oficial de 18 caracteres.")
         elif len(pwd_al.strip()) < 6:
             st.error("⚠️ La contraseña debe tener al menos 6 caracteres.")
         elif not acepta_reg:
@@ -299,6 +324,8 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
                     hoy_str = datetime.now(ZoneInfo("America/Hermosillo")).strftime("%Y-%m-%d")
                     u_final = usr_al.strip()
                     n_completo = f"{nom_al.strip()} {pat_al.strip()} {mat_al.strip()}".strip()
+                    modalidad_prog_code = "RVOE_PREPA" if es_rvoe_prepa_ins else "CURSO_INGLES"
+                    grado_guardar = "Preparatoria / Bachillerato" if es_rvoe_prepa_ins else grado_al
                     aff_id_guardar = aff_id_oficial or ref_manual.strip()
                     if aff_user_vinculado:
                         aff_user_guardar = aff_user_vinculado
@@ -335,12 +362,16 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
                             cur.execute("""
                                 ALTER TABLE inscripciones_web_cei
                                 ADD COLUMN IF NOT EXISTS socio_afiliado_id TEXT DEFAULT '',
+                                ADD COLUMN IF NOT EXISTS modalidad_programa TEXT DEFAULT 'CURSO_INGLES',
+                                ADD COLUMN IF NOT EXISTS curp TEXT DEFAULT '',
                                 ADD COLUMN IF NOT EXISTS terminos_aceptados BOOLEAN DEFAULT TRUE,
                                 ADD COLUMN IF NOT EXISTS terminos_aceptados_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();
                             """)
                             cur.execute("""
                                 ALTER TABLE users_padron
                                 ADD COLUMN IF NOT EXISTS telefono TEXT DEFAULT '',
+                                ADD COLUMN IF NOT EXISTS modalidad_programa TEXT DEFAULT 'CURSO_INGLES',
+                                ADD COLUMN IF NOT EXISTS curp TEXT DEFAULT '',
                                 ADD COLUMN IF NOT EXISTS terminos_aceptados BOOLEAN DEFAULT TRUE,
                                 ADD COLUMN IF NOT EXISTS terminos_aceptados_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();
                             """)
@@ -348,43 +379,98 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
                                 INSERT INTO users_padron (
                                     usuario, clave_hash, rol, permisos, nivel, grado_academico,
                                     estatus, fecha_inscripcion, fecha_inicio_curso, socio_afiliado,
-                                    telefono, terminos_aceptados, terminos_aceptados_at
-                                ) VALUES (%s, %s, 'Estudiante', 'Basico', %s, %s, 'Activo', %s, %s, %s, %s, TRUE, NOW())
+                                    telefono, modalidad_programa, curp, terminos_aceptados, terminos_aceptados_at
+                                ) VALUES (%s, %s, 'Estudiante', 'Basico', %s, %s, 'Activo', %s, %s, %s, %s, %s, %s, TRUE, NOW())
                                 ON CONFLICT (usuario) DO UPDATE SET
                                     nivel = EXCLUDED.nivel,
                                     grado_academico = EXCLUDED.grado_academico,
                                     socio_afiliado = COALESCE(NULLIF(EXCLUDED.socio_afiliado, ''), users_padron.socio_afiliado),
                                     telefono = COALESCE(NULLIF(EXCLUDED.telefono, ''), users_padron.telefono),
+                                    modalidad_programa = EXCLUDED.modalidad_programa,
+                                    curp = COALESCE(NULLIF(EXCLUDED.curp, ''), users_padron.curp),
                                     terminos_aceptados = TRUE,
                                     terminos_aceptados_at = COALESCE(users_padron.terminos_aceptados_at, NOW())
                                 RETURNING id, matricula;
-                            """, (u_final, pwd_al.strip(), nivel_code, grado_al, hoy_str, hoy_str, aff_user_guardar, tel_al.strip()))
+                            """, (
+                                u_final, pwd_al.strip(), nivel_code, grado_guardar, hoy_str, hoy_str,
+                                aff_user_guardar, tel_al.strip(), modalidad_prog_code, curp_clean_ins
+                            ))
                             r_pad = cur.fetchone()
-                            mat_oficial = str(r_pad[1] or "") if r_pad else ""
+                            mat_oficial = str(r_pad or "") if r_pad else ""
                             if r_pad and not mat_oficial:
-                                mat_oficial = f"CEI-{anio_act}-{int(r_pad[0]):04d}"
-                                cur.execute("UPDATE users_padron SET matricula = %s WHERE id = %s;", (mat_oficial, r_pad[0]))
+                                mat_oficial = f"CEI-{anio_act}-{int(r_pad):04d}"
+                                cur.execute("UPDATE users_padron SET matricula = %s WHERE id = %s;", (mat_oficial, r_pad))
 
+                            if es_rvoe_prepa_ins:
+                                cur.execute("""
+                                    CREATE TABLE IF NOT EXISTS cei_rvoe_expedientes (
+                                        id SERIAL PRIMARY KEY,
+                                        usuario_estudiante TEXT UNIQUE NOT NULL,
+                                        matricula_oficial TEXT DEFAULT '',
+                                        nombre_completo TEXT NOT NULL,
+                                        curp TEXT DEFAULT '',
+                                        fecha_nacimiento DATE,
+                                        lugar_nacimiento TEXT DEFAULT '',
+                                        sexo TEXT DEFAULT '',
+                                        nacionalidad TEXT DEFAULT 'Mexicana',
+                                        escolaridad_previa TEXT DEFAULT '',
+                                        acuerdo_rvoe TEXT DEFAULT '',
+                                        grupo_ciclo TEXT DEFAULT '2026-A',
+                                        doc_acta_nacimiento BOOLEAN DEFAULT FALSE,
+                                        doc_curp_oficial BOOLEAN DEFAULT FALSE,
+                                        doc_certificado_previo BOOLEAN DEFAULT FALSE,
+                                        doc_identificacion BOOLEAN DEFAULT FALSE,
+                                        doc_comprobante_domicilio BOOLEAN DEFAULT FALSE,
+                                        estatus_expediente TEXT DEFAULT 'Incompleto',
+                                        folio_libro TEXT DEFAULT '',
+                                        foja_numero TEXT DEFAULT '',
+                                        observaciones_control TEXT DEFAULT '',
+                                        updated_by TEXT DEFAULT '',
+                                        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                                    );
+                                """)
+                                cur.execute("""
+                                    INSERT INTO cei_rvoe_expedientes (
+                                        usuario_estudiante, matricula_oficial, nombre_completo, curp,
+                                        fecha_nacimiento, lugar_nacimiento, escolaridad_previa,
+                                        acuerdo_rvoe, grupo_ciclo, doc_curp_oficial, estatus_expediente, updated_by
+                                    )
+                                    VALUES (%s, %s, %s, %s, %s, %s, 'Secundaria Terminada', 'RVOE-PREPA-SEC-SON', '2026-A', TRUE, 'Incompleto / En Revisión', 'Inscripción Web')
+                                    ON CONFLICT (usuario_estudiante) DO UPDATE SET
+                                        matricula_oficial = EXCLUDED.matricula_oficial,
+                                        nombre_completo = EXCLUDED.nombre_completo,
+                                        curp = EXCLUDED.curp,
+                                        updated_at = CURRENT_TIMESTAMP;
+                                """, (u_final, mat_oficial, n_completo, curp_clean_ins, fec_nac, dom_al.strip()))
                             cur.execute("""
                                 INSERT INTO inscripciones_web_cei (
                                     matricula, usuario, nombre_completo, fecha_nacimiento,
                                     telefono, email, tutor, domicilio, grado_academico,
-                                    nivel_cefr, modalidad, socio_afiliado, socio_afiliado_id,
+                                    nivel_cefr, modalidad, modalidad_programa, curp,
+                                    socio_afiliado, socio_afiliado_id,
                                     terminos_aceptados, terminos_aceptados_at
-                                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, NOW())
+                                )
+                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, NOW())
                                 ON CONFLICT (usuario) DO UPDATE SET
                                     matricula = EXCLUDED.matricula,
                                     nombre_completo = EXCLUDED.nombre_completo,
+                                    fecha_nacimiento = EXCLUDED.fecha_nacimiento,
                                     telefono = EXCLUDED.telefono,
                                     email = EXCLUDED.email,
+                                    tutor = EXCLUDED.tutor,
+                                    domicilio = EXCLUDED.domicilio,
+                                    grado_academico = EXCLUDED.grado_academico,
+                                    nivel_cefr = EXCLUDED.nivel_cefr,
+                                    modalidad = EXCLUDED.modalidad,
+                                    modalidad_programa = EXCLUDED.modalidad_programa,
+                                    curp = EXCLUDED.curp,
                                     socio_afiliado = EXCLUDED.socio_afiliado,
-                                    socio_afiliado_id = EXCLUDED.socio_afiliado_id,
-                                    terminos_aceptados = TRUE,
-                                    terminos_aceptados_at = COALESCE(inscripciones_web_cei.terminos_aceptados_at, NOW());
+                                    socio_afiliado_id = EXCLUDED.socio_afiliado_id;
                             """, (
                                 mat_oficial, u_final, n_completo, fec_nac,
                                 tel_al.strip(), mail_al.strip(), tutor_al.strip(), dom_al.strip(),
-                                grado_al, nivel_code, modalidad_al, aff_user_guardar, aff_id_guardar
+                                grado_guardar, nivel_code, modalidad_al, modalidad_prog_code,
+                                curp_clean_ins, aff_user_guardar, aff_id_guardar
                             ))
 
                     st.session_state["ins_alumno_ok"] = True
@@ -392,9 +478,10 @@ with st.form("form_inscripcion_alumnos_cei", clear_on_submit=False):
                     st.session_state["ins_alumno_mat"] = mat_oficial
                     st.session_state["ins_alumno_usr"] = u_final
                     st.session_state["ins_alumno_aff_id"] = aff_id_guardar or "Directo"
+                    st.session_state["ins_alumno_mod_lbl"] = modalidad_pub
                     st.rerun()
-                except Exception as e:
-                    st.error(f"Error al registrar inscripción: {e}")
+                except Exception as e_ins:
+                    st.error(f"⚠️ Error al procesar la inscripción: {e_ins}")
                 finally:
                     try:
                         conn.close()
