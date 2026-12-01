@@ -5588,6 +5588,14 @@ stage_now = stage_5_now
 if st.session_state.pop("trigger_generate_from_top", False):
     generar_btn = True
 
+
+if is_faculty_desktop and not is_owner:
+    try:
+        from asistencia_cei import render_banner_recordatorio_15min
+        render_banner_recordatorio_15min(u_login_hdr, key_prefix="hdr_doc_15m")
+    except Exception:
+        pass
+
 # ==============================================================================
 # PARTE 12B — MITAD 1 DE 2: CABECERA INSTITUCIONAL, VISOR DE USUARIO Y QR APPS
 # ==============================================================================
@@ -7091,8 +7099,10 @@ def render_header_identidad_y_qr_app(usuario_login: str, nombre_completo: str, r
 # PARTE 13A1-B: SELECTOR DE MÓDULOS DEL PORTAL Y DESPLEGABLE DE FOLIOS
 # ==============================================================================
 if st.session_state.get("active_stage_5") == "PORTAL":
+    puede_pasar_lista_p13 = bool(is_owner or is_faculty_desktop or can("Pasar_Lista_Asistencia"))
     tiene_acceso_admin_portal = (
         es_admin_o_staff
+        or puede_pasar_lista_p13
         or can("Editar_Permisos")
         or can("Editar_Terminos_Afiliacion")
         or can("Gestionar_Comisiones_Afiliados")
@@ -7104,6 +7114,8 @@ if st.session_state.get("active_stage_5") == "PORTAL":
         if bool(str(st.session_state.get("generated_text") or "").strip())
         else "🔙 CERRAR Y VOLVER AL PANEL EDUCATIVO"
     )
+    usr_portal_act = str(st.session_state.get("current_user") or usuario).strip()
+    dir_inst_act = str(st.session_state.get("institute_address") or "Agua Prieta, Sonora, México")
 
     if tiene_acceso_admin_portal or es_socio_afiliado:
         if es_socio_afiliado and not tiene_acceso_admin_portal:
@@ -7111,11 +7123,19 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                 "🤝 Portal Socio Afiliado",
                 "📘 Guía, Plan y Categoría"
             ]
+        elif is_faculty_desktop and not es_admin_o_staff and not is_owner:
+            opciones_p_adm = [
+                "📋 Pase de Lista y Asistencia",
+                "🧑‍🏫 Plantilla y Portal Docente",
+                "📚 Ver Lecciones Creadas",
+                "📘 Guía, Plan y Categoría",
+            ]
         else:
             opciones_p_adm = [
                 "💳 Cobranza Mensual e IVA",
                 "📊 Estados Financieros",
                 "🏛️ Control Escolar RVOE (SEC Sonora / SEP)",
+                "📋 Pase de Lista y Asistencia",
                 "🧑‍🏫 Plantilla y Portal Docente",
                 "🤝 Alta de Socios Afiliados",
                 "🤝 Portal Socio Afiliado",
@@ -7164,7 +7184,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
 
         if st.session_state.get("active_admin_workspace") == "📘 Guía, Plan y Categoría":
             render_guia_plan_categoria_view(
-                usuario_actual=str(st.session_state.get("current_user") or usuario),
+                usuario_actual=usr_portal_act,
                 nivel_cefr_actual=str(st.session_state.get("selected_cefr") or "B1")
             )
             st.stop()
@@ -7172,19 +7192,39 @@ if st.session_state.get("active_stage_5") == "PORTAL":
         if st.session_state.get("active_admin_workspace") == "🏛️ Control Escolar RVOE (SEC Sonora / SEP)":
             from control_escolar_rvoe import render_control_escolar_rvoe_cei
             render_control_escolar_rvoe_cei(
-                usuario_actual=str(st.session_state.get("current_user") or usuario),
+                usuario_actual=usr_portal_act,
                 is_owner=is_owner,
-                institute_address=str(st.session_state.get("institute_address") or "Agua Prieta, Sonora, México"),
+                institute_address=dir_inst_act,
+            )
+            st.stop()
+
+        if st.session_state.get("active_admin_workspace") == "📋 Pase de Lista y Asistencia":
+            from asistencia_cei import render_pase_lista_docente_cei
+            render_pase_lista_docente_cei(
+                docente_usuario=usr_portal_act,
+                es_admin_o_owner=bool(is_owner or es_admin_o_staff),
+                institute_address=dir_inst_act,
             )
             st.stop()
     else:
+        es_prepa_rvoe_est = False
+        try:
+            from control_escolar_rvoe import obtener_modalidad_estudiante_pg
+            es_prepa_rvoe_est = (obtener_modalidad_estudiante_pg(usr_portal_act) == "RVOE_PREPA")
+        except Exception:
+            es_prepa_rvoe_est = False
+
         opciones_p_est = [
             "💳 Mis Pagos (9 Bloques)",
+            "📅 Mi Asistencia y Puntualidad",
             "📊 Mis Calificaciones y Boletín",
             "📚 Mis Lecciones y Folios",
             "🎧 Mis Audios y Pronunciación",
             "📘 Guía, Plan y Categoría"
         ]
+        if es_prepa_rvoe_est:
+            opciones_p_est.insert(0, "🏛️ Mi Preparatoria RVOE (SEC Sonora / SEP)")
+
         col_est_sel, col_est_back = st.columns([2.5, 1.3])
         with col_est_sel:
             sel_est = st.selectbox("Seleccionar herramienta estudiantil:", opciones_p_est, key="sb_stage5_est_mod")
@@ -7201,12 +7241,26 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                     on_click=_cerrar_panel_y_volver_leccion
                 )
 
+        if st.session_state.get("active_student_workspace") == "🏛️ Mi Preparatoria RVOE (SEC Sonora / SEP)":
+            from control_escolar_rvoe import render_portal_estudiante_prepa_rvoe
+            render_portal_estudiante_prepa_rvoe(
+                usuario_estudiante=usr_portal_act,
+                institute_address=dir_inst_act,
+            )
+            st.stop()
+
+        if st.session_state.get("active_student_workspace") == "📅 Mi Asistencia y Puntualidad":
+            from asistencia_cei import render_asistencia_estudiante_cei
+            render_asistencia_estudiante_cei(usuario_estudiante=usr_portal_act)
+            st.stop()
+
         if st.session_state.get("active_student_workspace") == "📘 Guía, Plan y Categoría":
             render_guia_plan_categoria_view(
-                usuario_actual=str(st.session_state.get("current_user") or usuario),
+                usuario_actual=usr_portal_act,
                 nivel_cefr_actual=str(st.session_state.get("selected_cefr") or "B1")
             )
             st.stop()
+
 
 # TARJETA DE GAMIFICACIÓN: RACHA SEMANAL E INSIGNIAS DEL ESTUDIANTE
 if st.session_state.get("active_stage_5", "READING") == "READING" and not st.session_state.get("active_admin_workspace"):
