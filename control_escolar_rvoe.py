@@ -1,0 +1,871 @@
+# ==============================================================================
+# control_escolar_rvoe.py — MÓDULO DE CONTROL ESCOLAR RVOE (SEC SONORA / SEP)
+# Career English Institute (CEI) • Agua Prieta, Sonora, México
+# ==============================================================================
+import base64
+import hashlib
+import hmac
+import io
+import json
+import os
+import random
+import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+import qrcode
+import streamlit as st
+from fpdf import FPDF
+
+try:
+    import psycopg
+except Exception:
+    psycopg = None
+
+
+def _open_rvoe_pg():
+    """Abre conexión PostgreSQL usando Secrets o variable de entorno."""
+    if psycopg is None:
+        return None
+    db_url = ""
+    try:
+        db_url = str(st.secrets.get("DATABASE_URL") or st.secrets.get("SUPABASE_DB_URL") or "").strip()
+    except Exception:
+        db_url = ""
+    if not db_url:
+        db_url = str(os.environ.get("DATABASE_URL") or os.environ.get("SUPABASE_DB_URL") or "").strip()
+    if not db_url:
+        return None
+    try:
+        return psycopg.connect(db_url, connect_timeout=8)
+    except Exception:
+        return None
+
+
+def _ensure_rvoe_tables():
+    """Crea automáticamente las tablas oficiales de Control Escolar RVOE en Supabase."""
+    conn = _open_rvoe_pg()
+    if not conn:
+        return False
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS cei_rvoe_acuerdos (
+                        id SERIAL PRIMARY KEY,
+                        numero_acuerdo TEXT UNIQUE NOT NULL,
+                        autoridad_emisora TEXT DEFAULT 'SEC Sonora / SEP',
+                        nombre_programa TEXT NOT NULL,
+                        nivel_educativo TEXT DEFAULT 'Formación para el Trabajo / Idiomas',
+                        modalidad TEXT DEFAULT 'No Escolarizada (100% en Línea) / Mixta',
+                        clave_cct TEXT DEFAULT '',
+                        fecha_otorgamiento DATE,
+                        duracion_meses INTEGER DEFAULT 9,
+                        total_horas INTEGER DEFAULT 360,
+                        creditos_totales NUMERIC(6,2) DEFAULT 24.0,
+                        estatus TEXT DEFAULT 'Vigente',
+                        observaciones TEXT DEFAULT '',
+                        created_by TEXT DEFAULT '',
+                        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                    );
+                """)
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS cei_rvoe_expedientes (
+                        id SERIAL PRIMARY KEY,
+                        usuario_estudiante TEXT UNIQUE NOT NULL,
+                        matricula_oficial TEXT DEFAULT '',
+                        nombre_completo TEXT NOT NULL,
+                        curp TEXT DEFAULT '',
+                        fecha_nacimiento DATE,
+                        lugar_nacimiento TEXT DEFAULT '',
+                        sexo TEXT DEFAULT '',
+                        nacionalidad TEXT DEFAULT 'Mexicana',
+                        escolaridad_previa TEXT DEFAULT '',
+                        acuerdo_rvoe TEXT DEFAULT '',
+                        grupo_ciclo TEXT DEFAULT '2026-A',
+                        doc_acta_nacimiento BOOLEAN DEFAULT FALSE,
+                        doc_curp_oficial BOOLEAN DEFAULT FALSE,
+                        doc_certificado_previo BOOLEAN DEFAULT FALSE,
+                        doc_identificacion BOOLEAN DEFAULT FALSE,
+                        doc_comprobante_domicilio BOOLEAN DEFAULT FALSE,
+                        estatus_expediente TEXT DEFAULT 'Incompleto',
+                        folio_libro TEXT DEFAULT '',
+                        foja_numero TEXT DEFAULT '',
+                        observaciones_control TEXT DEFAULT '',
+                        updated_by TEXT DEFAULT '',
+                        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                    );
+                """)
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS cei_rvoe_actas (
+                        id SERIAL PRIMARY KEY,
+                        folio_acta TEXT UNIQUE NOT NULL,
+                        acuerdo_rvoe TEXT NOT NULL,
+                        ciclo_escolar TEXT NOT NULL,
+                        asignatura_modulo TEXT NOT NULL,
+                        nivel_cefr TEXT DEFAULT 'B1',
+                        docente_titular TEXT NOT NULL,
+                        usuario_estudiante TEXT NOT NULL,
+                        matricula_oficial TEXT DEFAULT '',
+                        nombre_estudiante TEXT NOT NULL,
+                        curp_estudiante TEXT DEFAULT '',
+                        asistencia_pct NUMERIC(5,2) DEFAULT 100.0,
+                        calificacion_num NUMERIC(4,1) DEFAULT 9.5,
+                        calificacion_letra TEXT DEFAULT 'NUEVE PUNTO CINCO',
+                        resultado TEXT DEFAULT 'ACREDITADO',
+                        sello_hmac TEXT DEFAULT '',
+                        emitido_por TEXT DEFAULT '',
+                        fecha_emision TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                    );
+                """)
+        return True
+    except Exception:
+        return False
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def validar_curp_mexicana(curp_str: str) -> tuple[bool, str]:
+    """Valida estructura oficial RENAPO de 18 caracteres para CURP."""
+    c = str(curp_str or "").strip().upper()
+    if not c:
+        return False, "CURP vacía"
+    patron = r"^[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$"
+    if not re.match(patron, c):
+        return False, "Formato CURP inválido (debe tener 18 caracteres RENAPO)."
+    return True, "CURP válida (18 caracteres RENAPO)"
+
+
+def convertir_promedio_100_a_sep(score_100: float) -> tuple[float, str]:
+    """Convierte porcentaje CEI (0-100) a escala oficial SEP/SEC (5.0 a 10.0 con 1 decimal)."""
+    pct = max(0.0, min(100.0, float(score_100 or 0.0)))
+    if pct < 60.0:
+        cal_sep = 5.0
+    else:
+        cal_sep = round(pct / 10.0, 1)
+    unidades = {
+        5: "CINCO", 6: "SEIS", 7: "SIETE", 8: "OCHO", 9: "NUEVE", 10: "DIEZ"
+    }
+    ent = int(cal_sep)
+    dec = int(round((cal_sep - ent) * 10))
+    txt_ent = unidades.get(ent, str(ent))
+    txt_dec = unidades.get(dec, "CERO") if dec > 0 else "CERO"
+    letra = f"{txt_ent} PUNTO {txt_dec}"
+    return cal_sep, letra
+
+
+def _generar_sello_acta_rvoe(folio_acta: str, acuerdo: str, matricula: str, calif: str) -> str:
+    sec_key = "CEI-SONORA-RVOE-2026-SECURE"
+    try:
+        sec_key = str(st.secrets.get("CERT_HMAC_SECRET") or st.secrets.get("GEMINI_API_KEY") or sec_key)
+    except Exception:
+        pass
+    cadena = f"{folio_acta}|{acuerdo}|{matricula}|{calif}"
+    return hmac.new(sec_key.encode("utf-8"), cadena.encode("utf-8"), hashlib.sha256).hexdigest().upper()
+def _safe_pdf_latin1(txt: str) -> str:
+    """Normaliza caracteres Unicode para compatibilidad limpia con FPDF estándar."""
+    s = str(txt or "")
+    reemplazos = {
+        "—": "-", "–": "-", "“": '"', "”": '"', "‘": "'", "’": "'",
+        "•": "*", "…": "...", "✅": "[OK]", "❌": "[X]"
+    }
+    for k, v in reemplazos.items():
+        s = s.replace(k, v)
+    return s.encode("latin-1", "replace").decode("latin-1")
+
+
+def generar_pdf_acta_rvoe(
+    acuerdo_info: dict,
+    ciclo_escolar: str,
+    asignatura: str,
+    nivel_cefr: str,
+    docente_titular: str,
+    filas_alumnos: list[dict],
+    institute_address: str = "Agua Prieta, Sonora, México",
+    emisor_nombre: str = "Control Escolar CEI"
+) -> tuple[bytes, str]:
+    """Genera el Acta Oficial de Calificaciones RVOE (SEC Sonora / SEP) en PDF tamaño Carta."""
+    ahora_loc = datetime.now(ZoneInfo("America/Hermosillo"))
+    folio_acta = f"ACTA-RVOE-{ahora_loc.strftime('%Y%m%d')}-{random.randint(1000, 9999)}"
+    num_acuerdo = str(acuerdo_info.get("numero_acuerdo") or "EN-TRAMITE-SEC-SON").strip()
+    nom_prog = str(acuerdo_info.get("nombre_programa") or "Programa de Lengua Inglesa").strip()
+    autoridad = str(acuerdo_info.get("autoridad_emisora") or "SEC Sonora / SEP").strip()
+    cct = str(acuerdo_info.get("clave_cct") or "S/CCT").strip()
+
+    sello_global = _generar_sello_acta_rvoe(
+        folio_acta, num_acuerdo, f"{len(filas_alumnos)}_ALUMNOS", ciclo_escolar
+    )
+
+    pdf = FPDF(orientation="P", unit="mm", format="Letter")
+    pdf.set_auto_page_break(auto=True, margin=18)
+    pdf.add_page()
+
+    # Marco institucional superior
+    pdf.set_fill_color(15, 34, 64)
+    pdf.rect(12, 10, 192, 24, style="F")
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.set_xy(15, 13)
+    pdf.cell(186, 6, _safe_pdf_latin1("CAREER ENGLISH INSTITUTE (CEI) - CONTROL ESCOLAR"), ln=True, align="C")
+    pdf.set_font("Helvetica", "", 9.5)
+    pdf.set_x(15)
+    pdf.cell(
+        186, 5,
+        _safe_pdf_latin1(f"ACTA OFICIAL DE EVALUACION Y ACREDITACION ({autoridad})"),
+        ln=True, align="C"
+    )
+    pdf.set_font("Helvetica", "I", 8)
+    pdf.set_x(15)
+    pdf.cell(186, 4.5, _safe_pdf_latin1(institute_address), ln=True, align="C")
+
+    # Bloque de metadatos regulatorios RVOE
+    pdf.set_text_color(20, 25, 35)
+    pdf.set_fill_color(244, 247, 252)
+    pdf.set_draw_color(180, 195, 215)
+    pdf.rect(12, 37, 192, 28, style="FD")
+
+    pdf.set_font("Helvetica", "B", 8.5)
+    pdf.set_xy(15, 39.5)
+    pdf.cell(95, 5, _safe_pdf_latin1(f"Folio de Acta: {folio_acta}"))
+    pdf.cell(90, 5, _safe_pdf_latin1(f"Acuerdo RVOE: {num_acuerdo} | CCT: {cct}"), ln=True)
+
+    pdf.set_x(15)
+    pdf.cell(95, 5, _safe_pdf_latin1(f"Programa: {nom_prog[:48]}"))
+    pdf.cell(90, 5, _safe_pdf_latin1(f"Ciclo / Periodo: {ciclo_escolar}"), ln=True)
+
+    pdf.set_x(15)
+    pdf.cell(95, 5, _safe_pdf_latin1(f"Asignatura / Modulo: {asignatura[:45]} ({nivel_cefr})"))
+    pdf.cell(90, 5, _safe_pdf_latin1(f"Docente Titular: {docente_titular[:38]}"), ln=True)
+
+    pdf.set_x(15)
+    pdf.set_font("Helvetica", "", 8)
+    pdf.cell(
+        185, 5,
+        _safe_pdf_latin1(f"Fecha y Hora de Emision: {ahora_loc.strftime('%Y-%m-%d %H:%M:%S')} (Hora Sonora)"),
+        ln=True
+    )
+
+    # Encabezado de tabla oficial
+    y_tbl = 69
+    pdf.set_xy(12, y_tbl)
+    pdf.set_fill_color(26, 48, 84)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 7.8)
+
+    w_cols = [9, 26, 52, 36, 15, 16, 38]
+    headers = ["No.", "Matricula", "Nombre del Estudiante", "CURP", "Asist.%", "Calif.", "Resultado Oficial"]
+    for w_c, h_txt in zip(w_cols, headers):
+        pdf.cell(w_c, 7, _safe_pdf_latin1(h_txt), border=1, align="C", fill=True)
+    pdf.ln()
+
+    # Filas de alumnos
+    pdf.set_text_color(20, 20, 20)
+    pdf.set_font("Helvetica", "", 7.5)
+    for idx_a, al in enumerate(filas_alumnos, start=1):
+        if idx_a % 2 == 0:
+            pdf.set_fill_color(248, 250, 253)
+        else:
+            pdf.set_fill_color(255, 255, 255)
+        pdf.set_x(12)
+        asist_v = float(al.get("asistencia_pct") or 100.0)
+        cal_v = float(al.get("calificacion_num") or 9.0)
+        res_v = str(al.get("resultado") or ("ACREDITADO" if (cal_v >= 6.0 and asist_v >= 80.0) else "NO ACREDITADO")).upper()
+
+        row_vals = [
+            str(idx_a),
+            str(al.get("matricula") or "S/M")[:16],
+            str(al.get("nombre") or "")[:32],
+            str(al.get("curp") or "SIN-CURP")[:18],
+            f"{asist_v:.0f}%",
+            f"{cal_v:.1f}",
+            res_v[:22]
+        ]
+        aligns = ["C", "C", "L", "C", "C", "C", "C"]
+        for w_c, val_c, al_c in zip(w_cols, row_vals, aligns):
+            pdf.cell(w_c, 6.2, _safe_pdf_latin1(val_c), border=1, align=al_c, fill=True)
+        pdf.ln()
+
+    # Firmas autógrafas y sello QR
+    y_after = pdf.get_y() + 14
+    if y_after > 225:
+        pdf.add_page()
+        y_after = 30
+
+    pdf.set_draw_color(60, 60, 60)
+    pdf.line(20, y_after + 14, 88, y_after + 14)
+    pdf.line(116, y_after + 14, 184, y_after + 14)
+
+    pdf.set_font("Helvetica", "B", 8)
+    pdf.set_xy(20, y_after + 15.5)
+    pdf.cell(68, 4.5, _safe_pdf_latin1(docente_titular[:36]), align="C")
+    pdf.set_xy(116, y_after + 15.5)
+    pdf.cell(68, 4.5, _safe_pdf_latin1(emisor_nombre[:36]), align="C")
+
+    pdf.set_font("Helvetica", "", 7.5)
+    pdf.set_xy(20, y_after + 20)
+    pdf.cell(68, 4, _safe_pdf_latin1("DOCENTE TITULAR DE ASIGNATURA"), align="C")
+    pdf.set_xy(116, y_after + 20)
+    pdf.cell(68, 4, _safe_pdf_latin1("DIRECCION / CONTROL ESCOLAR CEI"), align="C")
+
+    # QR y Sello Digital HMAC-SHA256
+    url_verif = f"https://streamlit.app{folio_acta}"
+    qr_buf = io.BytesIO()
+    qrcode.make(url_verif).save(qr_buf, format="PNG")
+    qr_buf.seek(0)
+
+    y_seal = y_after + 28
+    pdf.image(qr_buf, x=14, y=y_seal, w=22)
+    pdf.set_xy(39, y_seal + 1)
+    pdf.set_font("Helvetica", "B", 7.5)
+    pdf.cell(160, 4, _safe_pdf_latin1("TIMBRE CRIPTOGRAFICO INSTITUCIONAL (HMAC-SHA256) - VALIDEZ CONTROL ESCOLAR"), ln=True)
+    pdf.set_x(39)
+    pdf.set_font("Helvetica", "", 7)
+    pdf.multi_cell(
+        162, 3.8,
+        _safe_pdf_latin1(
+            f"Folio Acta: {folio_acta} | Acuerdo RVOE: {num_acuerdo} | Sello Digital: {sello_global}\n"
+            f"Verificacion en linea: {url_verif}"
+        )
+    )
+
+    out_bytes = bytes(pdf.output())
+    return out_bytes, folio_acta
+def render_control_escolar_rvoe_cei(
+    usuario_actual: str,
+    is_owner: bool = False,
+    institute_address: str = "Agua Prieta, Sonora, México",
+):
+    """Renderiza el módulo integral de Control Escolar RVOE (SEC Sonora / SEP) dentro de CEI."""
+    _ensure_rvoe_tables()
+    hoy_sonora = datetime.now(ZoneInfo("America/Hermosillo")).date()
+
+    st.caption(
+        "Gestión normativa de Acuerdos RVOE (SEC Sonora / SEP — Acuerdo 17/11/17), validación de CURP RENAPO, "
+        "integración de expedientes físicos/digitales, emisión de Actas Oficiales con timbre HMAC-SHA256 + QR y Libros de Registro."
+    )
+
+    conn = _open_rvoe_pg()
+    if not conn:
+        st.error("⚠️ No hay conexión activa con PostgreSQL en Supabase. Verifica `DATABASE_URL` en tus Secrets.")
+        return
+
+    # Cargar catálogos activos desde PostgreSQL
+    acuerdos_list = []
+    expedientes_list = []
+    actas_list = []
+    padron_estudiantes = []
+    padron_docentes = []
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT id, numero_acuerdo, autoridad_emisora, nombre_programa, nivel_educativo,
+                       modalidad, clave_cct, fecha_otorgamiento, duracion_meses, total_horas,
+                       creditos_totales, estatus, observaciones
+                FROM cei_rvoe_acuerdos
+                ORDER BY id DESC;
+            """)
+            for r in cur.fetchall():
+                acuerdos_list.append({
+                    "id": r[0],
+                    "numero_acuerdo": r[1],
+                    "autoridad_emisora": r[2],
+                    "nombre_programa": r[3],
+                    "nivel_educativo": r[4],
+                    "modalidad": r[5],
+                    "clave_cct": r[6],
+                    "fecha_otorgamiento": r[7],
+                    "duracion_meses": r[8],
+                    "total_horas": r[9],
+                    "creditos_totales": float(r[10] or 0.0),
+                    "estatus": r[11],
+                    "observaciones": r[12] or "",
+                })
+
+            cur.execute("""
+                SELECT id, usuario_estudiante, matricula_oficial, nombre_completo, curp,
+                       fecha_nacimiento, lugar_nacimiento, sexo, nacionalidad, escolaridad_previa,
+                       acuerdo_rvoe, grupo_ciclo, doc_acta_nacimiento, doc_curp_oficial,
+                       doc_certificado_previo, doc_identificacion, doc_comprobante_domicilio,
+                       estatus_expediente, folio_libro, foja_numero, observaciones_control
+                FROM cei_rvoe_expedientes
+                ORDER BY nombre_completo ASC;
+            """)
+            for r in cur.fetchall():
+                expedientes_list.append({
+                    "id": r[0],
+                    "usuario_estudiante": r[1],
+                    "matricula_oficial": r[2] or "",
+                    "nombre_completo": r[3] or r[1],
+                    "curp": r[4] or "",
+                    "fecha_nacimiento": r[5],
+                    "lugar_nacimiento": r[6] or "",
+                    "sexo": r[7] or "",
+                    "nacionalidad": r[8] or "Mexicana",
+                    "escolaridad_previa": r[9] or "",
+                    "acuerdo_rvoe": r[10] or "",
+                    "grupo_ciclo": r[11] or "2026-A",
+                    "doc_acta_nacimiento": bool(r[12]),
+                    "doc_curp_oficial": bool(r[13]),
+                    "doc_certificado_previo": bool(r[14]),
+                    "doc_identificacion": bool(r[15]),
+                    "doc_comprobante_domicilio": bool(r[16]),
+                    "estatus_expediente": r[17] or "Incompleto",
+                    "folio_libro": r[18] or "",
+                    "foja_numero": r[19] or "",
+                    "observaciones_control": r[20] or "",
+                })
+
+            cur.execute("""
+                SELECT id, folio_acta, acuerdo_rvoe, ciclo_escolar, asignatura_modulo,
+                       nivel_cefr, docente_titular, usuario_estudiante, matricula_oficial,
+                       nombre_estudiante, curp_estudiante, asistencia_pct, calificacion_num,
+                       calificacion_letra, resultado, sello_hmac, fecha_emision
+                FROM cei_rvoe_actas
+                ORDER BY id DESC
+                LIMIT 300;
+            """)
+            for r in cur.fetchall():
+                actas_list.append({
+                    "id": r[0],
+                    "folio_acta": r[1],
+                    "acuerdo_rvoe": r[2],
+                    "ciclo_escolar": r[3],
+                    "asignatura_modulo": r[4],
+                    "nivel_cefr": r[5],
+                    "docente_titular": r[6],
+                    "usuario_estudiante": r[7],
+                    "matricula_oficial": r[8],
+                    "nombre_estudiante": r[9],
+                    "curp_estudiante": r[10],
+                    "asistencia_pct": float(r[11] or 0.0),
+                    "calificacion_num": float(r[12] or 0.0),
+                    "calificacion_letra": r[13] or "",
+                    "resultado": r[14] or "",
+                    "sello_hmac": r[15] or "",
+                    "fecha_emision": str(r[16] or "")[:19],
+                })
+
+            cur.execute("""
+                SELECT usuario, COALESCE(matricula, ''), COALESCE(nombre_completo, usuario),
+                       COALESCE(rol, 'Estudiante'), COALESCE(nivel, 'B1'), COALESCE(grado_academico, '')
+                FROM users_padron
+                WHERE LOWER(COALESCE(estatus, 'activo')) = 'activo'
+                ORDER BY usuario ASC;
+            """)
+            for r in cur.fetchall():
+                rol_l = str(r[3] or "").strip().lower()
+                item_u = {
+                    "usuario": str(r[0] or "").strip(),
+                    "matricula": str(r[1] or "").strip(),
+                    "nombre": str(r[2] or r[0] or "").strip(),
+                    "rol": str(r[3] or "").strip(),
+                    "nivel": str(r[4] or "B1").strip(),
+                    "grado": str(r[5] or "").strip(),
+                }
+                if rol_l in ["estudiante", "student", "alumno"]:
+                    padron_estudiantes.append(item_u)
+                elif rol_l in ["docente", "teacher", "profesor", "owner", "propietario"]:
+                    padron_docentes.append(item_u)
+    except Exception as e_load:
+        st.error(f"Error al consultar Control Escolar RVOE: {e_load}")
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+    # KPIs superiores
+    exp_completos = sum(1 for e in expedientes_list if e["estatus_expediente"] == "Completo / Validado")
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("📜 Acuerdos RVOE", f"{len(acuerdos_list)}", "SEC Sonora / SEP")
+    k2.metric("🗂️ Expedientes RVOE", f"{len(expedientes_list)}", f"{exp_completos} completos")
+    k3.metric("🎓 Padrón Activo", f"{len(padron_estudiantes)} alumnos", f"{len(padron_docentes)} docentes")
+    k4.metric("📑 Actas Timbradas", f"{len(actas_list)}", "Con Sello HMAC + QR")
+
+    st.divider()
+
+    tab_acuerdos, tab_expedientes, tab_actas, tab_libros = st.tabs([
+        "1️⃣ Acuerdos RVOE y Planes de Estudio",
+        "2️⃣ Expedientes Digitales (CURP y Documentos)",
+        "3️⃣ Actas Oficiales y Asistencia",
+        "4️⃣ Libros de Registro y Exportación SEC/SEP",
+    ])
+
+    # ==========================================================================
+    # PESTAÑA 1: ACUERDOS RVOE Y PLANES DE ESTUDIO
+    # ==========================================================================
+    with tab_acuerdos:
+        st.markdown("#### 📜 Registro de Acuerdos RVOE y Programas Académicos (SEC Sonora / SEP)")
+        with st.form("form_nuevo_acuerdo_rvoe", clear_on_submit=True):
+            fa1, fa2 = st.columns(2)
+            with fa1:
+                in_num_ac = st.text_input("🆔 Número de Acuerdo RVOE / Oficio:", placeholder="Ej: RVOE-SEC-SON-2026-014")
+                in_nom_prog = st.text_input("📚 Nombre Oficial del Programa / Plan:", placeholder="Ej: Diplomado Superior en Lengua Inglesa y Comunicación Académica")
+                in_aut = st.selectbox("🏛️ Autoridad Emisora:", ["SEC Sonora (Secretaría de Educación y Cultura)", "SEP Federal (DGAIR / DGP)", "En Trámite ante SEC Sonora"])
+                in_cct = st.text_input("🏫 Clave de Centro de Trabajo (CCT):", placeholder="Ej: 26PBT0123X")
+            with fa2:
+                in_niv_ed = st.selectbox("🎓 Tipo / Nivel Educativo:", [
+                    "Formación para el Trabajo (Capacitación)",
+                    "Educación Media Superior / Bachillerato",
+                    "Licenciatura / Educación Superior",
+                    "Posgrado / Especialidad",
+                ])
+                in_mod = st.selectbox("🌐 Modalidad Autorizada:", [
+                    "No Escolarizada (100% en Línea)",
+                    "Mixta (Híbrida Aula + Plataforma IA)",
+                    "Escolarizada (Presencial)",
+                ])
+                c_h1, c_h2, c_h3 = st.columns(3)
+                in_meses = c_h1.number_input("Meses:", min_value=1, max_value=60, value=9)
+                in_horas = c_h2.number_input("Horas totales:", min_value=20, max_value=4000, value=360, step=20)
+                in_cred = c_h3.number_input("Créditos:", min_value=1.0, max_value=350.0, value=24.0, step=1.0)
+                in_fec_ot = st.date_input("📅 Fecha de Otorgamiento / Solicitud:", value=hoy_sonora)
+                in_est_ac = st.selectbox("🏷️ Estatus del Acuerdo:", ["Vigente", "En Trámite", "Actualización de Plan", "Suspendido"])
+
+            in_obs_ac = st.text_input("📝 Observaciones / Líneas de Formación CEFR:", placeholder="Ej: Niveles A1 a C2 Marco Común Europeo (36 semanas por nivel)")
+
+            if st.form_submit_button("💾 Guardar Acuerdo RVOE en Base de Datos", type="primary", width="stretch"):
+                if not in_num_ac.strip() or not in_nom_prog.strip():
+                    st.warning("⚠️ Debes capturar al menos el Número de Acuerdo y el Nombre del Programa.")
+                else:
+                    c_ins = _open_rvoe_pg()
+                    if c_ins:
+                        try:
+                            with c_ins:
+                                with c_ins.cursor() as cur:
+                                    cur.execute("""
+                                        INSERT INTO cei_rvoe_acuerdos (
+                                            numero_acuerdo, autoridad_emisora, nombre_programa, nivel_educativo,
+                                            modalidad, clave_cct, fecha_otorgamiento, duracion_meses, total_horas,
+                                            creditos_totales, estatus, observaciones, created_by, updated_at
+                                        )
+                                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                                        ON CONFLICT (numero_acuerdo) DO UPDATE SET
+                                            autoridad_emisora = EXCLUDED.autoridad_emisora,
+                                            nombre_programa = EXCLUDED.nombre_programa,
+                                            nivel_educativo = EXCLUDED.nivel_educativo,
+                                            modalidad = EXCLUDED.modalidad,
+                                            clave_cct = EXCLUDED.clave_cct,
+                                            fecha_otorgamiento = EXCLUDED.fecha_otorgamiento,
+                                            duracion_meses = EXCLUDED.duracion_meses,
+                                            total_horas = EXCLUDED.total_horas,
+                                            creditos_totales = EXCLUDED.creditos_totales,
+                                            estatus = EXCLUDED.estatus,
+                                            observaciones = EXCLUDED.observaciones,
+                                            updated_at = CURRENT_TIMESTAMP;
+                                    """, (
+                                        in_num_ac.strip().upper(), in_aut, in_nom_prog.strip(), in_niv_ed,
+                                        in_mod, in_cct.strip().upper(), in_fec_ot, int(in_meses), int(in_horas),
+                                        float(in_cred), in_est_ac, in_obs_ac.strip(), usuario_actual
+                                    ))
+                            st.success(f"✅ Acuerdo RVOE `{in_num_ac.strip().upper()}` registrado correctamente.")
+                            st.rerun()
+                        except Exception as e_ac:
+                            st.error(f"Error al guardar acuerdo RVOE: {e_ac}")
+                        finally:
+                            c_ins.close()
+
+        if acuerdos_list:
+            st.markdown("##### 📋 Acuerdos RVOE Registrados")
+            df_ac = pd.DataFrame([
+                {
+                    "Acuerdo RVOE": a["numero_acuerdo"],
+                    "Programa": a["nombre_programa"],
+                    "Autoridad": a["autoridad_emisora"],
+                    "CCT": a["clave_cct"],
+                    "Modalidad": a["modalidad"],
+                    "Horas / Créditos": f"{a['total_horas']}h / {a['creditos_totales']} cr.",
+                    "Estatus": a["estatus"],
+                }
+                for a in acuerdos_list
+            ])
+            st.dataframe(df_ac, width="stretch", hide_index=True)
+
+    # ==========================================================================
+    # PESTAÑA 2: EXPEDIENTES DIGITALES (CURP Y DOCUMENTOS OBLIGATORIOS SEP)
+    # ==========================================================================
+    with tab_expedientes:
+        st.markdown("#### 🗂️ Integración de Expediente Individual del Estudiante (Normativa SEC / SEP)")
+        if not padron_estudiantes:
+            st.info("No hay estudiantes activos en el padrón todavía.")
+        else:
+            mapa_est_exp = {
+                f"{e['matricula'] or 'SIN-MAT'} — {e['nombre']} (@{e['usuario']})": e
+                for e in padron_estudiantes
+            }
+            sel_est_exp_lbl = st.selectbox("🎓 Seleccionar Estudiante para Integrar/Auditar Expediente:", list(mapa_est_exp.keys()), key="sb_rvoe_exp_est")
+            est_obj = mapa_est_exp[sel_est_exp_lbl]
+            exp_prev = next((x for x in expedientes_list if x["usuario_estudiante"].lower() == est_obj["usuario"].lower()), {})
+
+            acuerdos_opts = ["SIN-ACUERDO-ASIGNADO"] + [a["numero_acuerdo"] for a in acuerdos_list]
+            idx_ac_exp = acuerdos_opts.index(exp_prev.get("acuerdo_rvoe")) if exp_prev.get("acuerdo_rvoe") in acuerdos_opts else 0
+
+            with st.form(f"form_exp_rvoe_{est_obj['usuario']}"):
+                ce1, ce2 = st.columns(2)
+                with ce1:
+                    e_nom = st.text_input("👤 Nombre Completo (según Acta de Nacimiento):", value=exp_prev.get("nombre_completo") or est_obj["nombre"])
+                    e_curp = st.text_input("🆔 CURP (18 caracteres RENAPO):", value=exp_prev.get("curp") or "", max_chars=18)
+                    e_nac = st.date_input("🎂 Fecha de Nacimiento:", value=exp_prev.get("fecha_nacimiento") or datetime(2000, 1, 1).date())
+                    e_lug = st.text_input("📍 Lugar de Nacimiento (Municipio, Estado):", value=exp_prev.get("lugar_nacimiento") or "Agua Prieta, Sonora")
+                    e_sexo = st.selectbox("Sexo:", ["M", "H"], index=1 if exp_prev.get("sexo") == "H" else 0)
+                with ce2:
+                    e_acuerdo = st.selectbox("📜 Acuerdo RVOE Asignado:", acuerdos_opts, index=idx_ac_exp)
+                    e_ciclo = st.text_input("🗓️ Ciclo Escolar / Generación:", value=exp_prev.get("grupo_ciclo") or "2026-A")
+                    e_esc = st.text_input("🎓 Escolaridad Previa Acreditada:", value=exp_prev.get("escolaridad_previa") or est_obj["grado"])
+                    c_lb1, c_lb2 = st.columns(2)
+                    e_libro = c_lb1.text_input("📘 Libro de Registro No.:", value=exp_prev.get("folio_libro") or "L-01")
+                    e_foja = c_lb2.text_input("📄 Foja No.:", value=exp_prev.get("foja_numero") or "")
+
+                st.markdown("**📎 Cotejo Documental Obligatorio en Expediente Físico/Digital:**")
+                cd1, cd2, cd3, cd4, cd5 = st.columns(5)
+                chk_acta = cd1.checkbox("Acta Nacimiento", value=bool(exp_prev.get("doc_acta_nacimiento")))
+                chk_curp = cd2.checkbox("CURP Oficial", value=bool(exp_prev.get("doc_curp_oficial")))
+                chk_cert = cd3.checkbox("Certificado Previo", value=bool(exp_prev.get("doc_certificado_previo")))
+                chk_id = cd4.checkbox("Identificación INE/Esc.", value=bool(exp_prev.get("doc_identificacion")))
+                chk_dom = cd5.checkbox("Comp. Domicilio", value=bool(exp_prev.get("doc_comprobante_domicilio")))
+
+                e_obs = st.text_input("Observaciones de Control Escolar:", value=exp_prev.get("observaciones_control") or "")
+
+                if st.form_submit_button("💾 Guardar y Validar Expediente RVOE", type="primary", width="stretch"):
+                    curp_limpia = e_curp.strip().upper()
+                    ok_curp, msg_curp = validar_curp_mexicana(curp_limpia)
+                    docs_completos = all([chk_acta, chk_curp, chk_cert, chk_id])
+                    estatus_exp_final = "Completo / Validado" if (ok_curp and docs_completos) else "Incompleto / En Revisión"
+                    c_ex = _open_rvoe_pg()
+                    if c_ex:
+                        try:
+                            with c_ex:
+                                with c_ex.cursor() as cur:
+                                    cur.execute("""
+                                        INSERT INTO cei_rvoe_expedientes (
+                                            usuario_estudiante, matricula_oficial, nombre_completo, curp,
+                                            fecha_nacimiento, lugar_nacimiento, sexo, escolaridad_previa,
+                                            acuerdo_rvoe, grupo_ciclo, doc_acta_nacimiento, doc_curp_oficial,
+                                            doc_certificado_previo, doc_identificacion, doc_comprobante_domicilio,
+                                            estatus_expediente, folio_libro, foja_numero, observaciones_control,
+                                            updated_by, updated_at
+                                        )
+                                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                                        ON CONFLICT (usuario_estudiante) DO UPDATE SET
+                                            matricula_oficial = EXCLUDED.matricula_oficial,
+                                            nombre_completo = EXCLUDED.nombre_completo,
+                                            curp = EXCLUDED.curp,
+                                            fecha_nacimiento = EXCLUDED.fecha_nacimiento,
+                                            lugar_nacimiento = EXCLUDED.lugar_nacimiento,
+                                            sexo = EXCLUDED.sexo,
+                                            escolaridad_previa = EXCLUDED.escolaridad_previa,
+                                            acuerdo_rvoe = EXCLUDED.acuerdo_rvoe,
+                                            grupo_ciclo = EXCLUDED.grupo_ciclo,
+                                            doc_acta_nacimiento = EXCLUDED.doc_acta_nacimiento,
+                                            doc_curp_oficial = EXCLUDED.doc_curp_oficial,
+                                            doc_certificado_previo = EXCLUDED.doc_certificado_previo,
+                                            doc_identificacion = EXCLUDED.doc_identificacion,
+                                            doc_comprobante_domicilio = EXCLUDED.doc_comprobante_domicilio,
+                                            estatus_expediente = EXCLUDED.estatus_expediente,
+                                            folio_libro = EXCLUDED.folio_libro,
+                                            foja_numero = EXCLUDED.foja_numero,
+                                            observaciones_control = EXCLUDED.observaciones_control,
+                                            updated_by = EXCLUDED.updated_by,
+                                            updated_at = CURRENT_TIMESTAMP;
+                                    """, (
+                                        est_obj["usuario"], est_obj["matricula"], e_nom.strip(), curp_limpia,
+                                        e_nac, e_lug.strip(), e_sexo, e_esc.strip(),
+                                        e_acuerdo, e_ciclo.strip(), chk_acta, chk_curp,
+                                        chk_cert, chk_id, chk_dom,
+                                        estatus_exp_final, e_libro.strip(), e_foja.strip(), e_obs.strip(),
+                                        usuario_actual
+                                    ))
+                            if not ok_curp:
+                                st.warning(f"⚠️ Expediente guardado como **{estatus_exp_final}**, pero revisa la CURP: {msg_curp}")
+                            else:
+                                st.success(f"✅ Expediente de **{e_nom.strip()}** guardado ({estatus_exp_final}).")
+                            st.rerun()
+                        except Exception as e_save_ex:
+                            st.error(f"Error al guardar expediente: {e_save_ex}")
+                        finally:
+                            c_ex.close()
+
+        if expedientes_list:
+            st.markdown("##### 📋 Resumen de Expedientes Integrados")
+            df_ex = pd.DataFrame([
+                {
+                    "Matrícula": x["matricula_oficial"],
+                    "Nombre Completo": x["nombre_completo"],
+                    "CURP": x["curp"],
+                    "Acuerdo RVOE": x["acuerdo_rvoe"],
+                    "Libro / Foja": f"{x['folio_libro']} / {x['foja_numero']}",
+                    "Estatus": x["estatus_expediente"],
+                }
+                for x in expedientes_list
+            ])
+            st.dataframe(df_ex, width="stretch", hide_index=True)
+
+    # ==========================================================================
+    # PESTAÑA 3: ACTAS OFICIALES DE CALIFICACIÓN Y ASISTENCIA (PDF + TIMBRE QR)
+    # ==========================================================================
+    with tab_actas:
+        st.markdown("#### 📑 Generación de Acta Oficial de Calificaciones (Escala SEP 5.0–10.0 y Mínimo 80% Asistencia)")
+        if not padron_estudiantes:
+            st.info("No hay estudiantes activos para generar actas.")
+        else:
+            ac_map = {a["numero_acuerdo"]: a for a in acuerdos_list}
+            ac_opts_acta = list(ac_map.keys()) if ac_map else ["EN-TRAMITE-SEC-SON"]
+            doc_opts_acta = [d["nombre"] for d in padron_docentes] if padron_docentes else ["Jacob Zumaya Prianti"]
+
+            ca1, ca2 = st.columns(2)
+            with ca1:
+                sel_ac_acta = st.selectbox("📜 Acuerdo RVOE:", ac_opts_acta, key="sb_acta_acuerdo")
+                in_ciclo_acta = st.text_input("🗓️ Ciclo Escolar:", value="2026-A", key="in_acta_ciclo")
+                in_asig_acta = st.text_input("📘 Asignatura / Módulo Evaluado:", value="Academic English Grammar & Applied Discourse I", key="in_acta_asig")
+            with ca2:
+                sel_niv_acta = st.selectbox("🎯 Nivel CEFR:", ["A1", "A2", "B1", "B2", "C1", "C2"], index=2, key="sb_acta_cefr")
+                sel_doc_acta = st.selectbox("🧑‍🏫 Docente Titular que Firma:", doc_opts_acta, key="sb_acta_docente")
+
+            alumnos_nivel = [e for e in padron_estudiantes if sel_niv_acta in str(e["nivel"]).upper()] or padron_estudiantes
+            filas_previas_editor = []
+            exp_by_u = {x["usuario_estudiante"].lower(): x for x in expedientes_list}
+            for al in alumnos_nivel:
+                ex_al = exp_by_u.get(al["usuario"].lower(), {})
+                filas_previas_editor.append({
+                    "Incluir": True,
+                    "Usuario": al["usuario"],
+                    "Matricula": al["matricula"],
+                    "Nombre": ex_al.get("nombre_completo") or al["nombre"],
+                    "CURP": ex_al.get("curp") or "",
+                    "Asistencia_%": 100.0,
+                    "Promedio_CEI_100": 95.0,
+                })
+
+            st.caption("Edita el porcentaje de asistencia (mínimo 80% normativo) y promedio CEI (0–100) antes de timbrar el Acta:")
+            df_edit_acta = st.data_editor(
+                pd.DataFrame(filas_previas_editor),
+                width="stretch",
+                hide_index=True,
+                key="ed_tabla_acta_rvoe"
+            )
+
+            if st.button("🔏 Timbrar Acta Oficial RVOE y Generar PDF (SEC Sonora / SEP)", type="primary", width="stretch", key="btn_emitir_acta_rvoe"):
+                seleccionados = df_edit_acta[df_edit_acta["Incluir"] == True]
+                if seleccionados.empty:
+                    st.warning("⚠️ Selecciona al menos un estudiante en la tabla para emitir el Acta.")
+                else:
+                    filas_pdf_acta = []
+                    for _, row_a in seleccionados.iterrows():
+                        asist_val = float(row_a.get("Asistencia_%") or 0.0)
+                        prom_100 = float(row_a.get("Promedio_CEI_100") or 0.0)
+                        cal_sep, cal_letra = convertir_promedio_100_a_sep(prom_100)
+                        acreditado = (cal_sep >= 6.0 and asist_val >= 80.0)
+                        res_txt = "ACREDITADO" if acreditado else ("NO ACREDITADO (INASISTENCIA)" if asist_val < 80.0 else "NO ACREDITADO")
+                        filas_pdf_acta.append({
+                            "usuario": str(row_a.get("Usuario") or "").strip(),
+                            "matricula": str(row_a.get("Matricula") or "").strip(),
+                            "nombre": str(row_a.get("Nombre") or "").strip(),
+                            "curp": str(row_a.get("CURP") or "").strip(),
+                            "asistencia_pct": asist_val,
+                            "calificacion_num": cal_sep,
+                            "calificacion_letra": cal_letra,
+                            "resultado": res_txt,
+                        })
+
+                    ac_info_obj = ac_map.get(sel_ac_acta, {"numero_acuerdo": sel_ac_acta, "nombre_programa": "Programa Oficial de Inglés CEI"})
+                    pdf_acta_bytes, folio_acta_gen = generar_pdf_acta_rvoe(
+                        acuerdo_info=ac_info_obj,
+                        ciclo_escolar=in_ciclo_acta.strip(),
+                        asignatura=in_asig_acta.strip(),
+                        nivel_cefr=sel_niv_acta,
+                        docente_titular=sel_doc_acta,
+                        filas_alumnos=filas_pdf_acta,
+                        institute_address=institute_address,
+                        emisor_nombre=usuario_actual,
+                    )
+
+                    c_act = _open_rvoe_pg()
+                    if c_act:
+                        try:
+                            with c_act:
+                                with c_act.cursor() as cur:
+                                    for idx_f, item_f in enumerate(filas_pdf_acta, start=1):
+                                        folio_ind = f"{folio_acta_gen}-{idx_f:02d}"
+                                        sello_ind = _generar_sello_acta_rvoe(
+                                            folio_ind, sel_ac_acta, item_f["matricula"], str(item_f["calificacion_num"])
+                                        )
+                                        cur.execute("""
+                                            INSERT INTO cei_rvoe_actas (
+                                                folio_acta, acuerdo_rvoe, ciclo_escolar, asignatura_modulo,
+                                                nivel_cefr, docente_titular, usuario_estudiante, matricula_oficial,
+                                                nombre_estudiante, curp_estudiante, asistencia_pct, calificacion_num,
+                                                calificacion_letra, resultado, sello_hmac, emitido_por
+                                            )
+                                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+                                        """, (
+                                            folio_ind, sel_ac_acta, in_ciclo_acta.strip(), in_asig_acta.strip(),
+                                            sel_niv_acta, sel_doc_acta, item_f["usuario"], item_f["matricula"],
+                                            item_f["nombre"], item_f["curp"], item_f["asistencia_pct"],
+                                            item_f["calificacion_num"], item_f["calificacion_letra"],
+                                            item_f["resultado"], sello_ind, usuario_actual
+                                        ))
+                        except Exception as e_act_db:
+                            st.warning(f"⚠️ PDF generado, pero hubo un aviso al guardar filas en PostgreSQL: {e_act_db}")
+                        finally:
+                            c_act.close()
+
+                    st.session_state["last_acta_rvoe_pdf"] = pdf_acta_bytes
+                    st.session_state["last_acta_rvoe_folio"] = folio_acta_gen
+                    st.success(f"✅ Acta Oficial **{folio_acta_gen}** timbrada y registrada en Control Escolar.")
+
+        if st.session_state.get("last_acta_rvoe_pdf"):
+            f_act_dl = st.session_state.get("last_acta_rvoe_folio", "ACTA-RVOE")
+            st.download_button(
+                label=f"📥 Descargar Acta Oficial RVOE Timbrada ({f_act_dl}.pdf)",
+                data=st.session_state["last_acta_rvoe_pdf"],
+                file_name=f"{f_act_dl}.pdf",
+                mime="application/pdf",
+                type="primary",
+                width="stretch",
+                key="btn_dl_last_acta_rvoe_pdf"
+            )
+
+    # ==========================================================================
+    # PESTAÑA 4: LIBROS DE REGISTRO Y EXPORTACIÓN PARA SUPERVISIÓN SEC SONORA / SEP
+    # ==========================================================================
+    with tab_libros:
+        st.markdown("#### 📘 Libros Oficiales de Registro Escolar y Exportación para Inspección SEC / SEP")
+        if not actas_list:
+            st.info("Aún no se han emitido Actas Oficiales RVOE. Genera la primera en la pestaña **3️⃣ Actas Oficiales y Asistencia**.")
+        else:
+            df_lib = pd.DataFrame([
+                {
+                    "Folio Acta": a["folio_acta"],
+                    "Acuerdo RVOE": a["acuerdo_rvoe"],
+                    "Ciclo": a["ciclo_escolar"],
+                    "Asignatura": a["asignatura_modulo"],
+                    "CEFR": a["nivel_cefr"],
+                    "Matrícula": a["matricula_oficial"],
+                    "Estudiante": a["nombre_estudiante"],
+                    "CURP": a["curp_estudiante"],
+                    "Asistencia": f"{a['asistencia_pct']:.0f}%",
+                    "Calif. SEP": f"{a['calificacion_num']:.1f}",
+                    "Con Letra": a["calificacion_letra"],
+                    "Resultado": a["resultado"],
+                    "Docente": a["docente_titular"],
+                    "Fecha Emisión": a["fecha_emision"],
+                }
+                for a in actas_list
+            ])
+            st.dataframe(df_lib, width="stretch", hide_index=True)
+
+            csv_sec = df_lib.to_csv(index=False).encode("utf-8-sig")
+            st.download_button(
+                label="📥 Exportar Libro Oficial de Calificaciones para SEC Sonora / SEP (CSV / Excel)",
+                data=csv_sec,
+                file_name=f"Libro_Control_Escolar_RVOE_CEI_{hoy_sonora.strftime('%Y%m%d')}.csv",
+                mime="text/csv",
+                type="primary",
+                width="stretch",
+                key="btn_dl_libro_rvoe_csv"
+            )
