@@ -44,9 +44,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-if "embed" not in st.query_params:
-    st.query_params["embed"] = "true"
-
 st.markdown(
     """
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -66,6 +63,7 @@ st.markdown(
     """,
     unsafe_allow_html=True
 )
+
 
 
 if hasattr(st, "iframe"):
