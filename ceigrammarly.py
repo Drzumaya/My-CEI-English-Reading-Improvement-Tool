@@ -10421,6 +10421,7 @@ if generar_btn or pending_payload:
                 {regla_ingenieria_entrevista}
                 """
 
+
                 STRICT RULES:
                 1. 100% English only. Calibrate vocabulary and grammar strictly to CEFR {cefr_level} and pedagogical tone to {academic_grade}. Highlight all {gramatica_b1} structures in **bold**.
                 2. APA Header & Byline: Include the academic title in bold, followed immediately by:
