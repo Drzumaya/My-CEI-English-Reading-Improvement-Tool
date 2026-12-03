@@ -7324,6 +7324,9 @@ tiene_acceso_admin_portal = bool(
     or can("Gestionar_Comisiones_Afiliados")
     or can("Gestionar_Compliance_Legal")
     or can("Gestionar_Control_Escolar_RVOE")
+    or can("Ver_Bitacora_Ingresos")
+    or can("Gestionar_Respaldo_Institucional")
+    or can("Ver_Visor_Pagos")
 )
 
 if is_owner:
@@ -7370,6 +7373,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
         else:
             opciones_p_adm = [
                 "💳 Cobranza Mensual e IVA",
+                "💰 Visor de Pagos y Tesorería",
                 "📊 Estados Financieros",
                 "🏛️ Control Escolar RVOE (SEC Sonora / SEP)",
                 "📋 Pase de Lista y Asistencia",
@@ -7424,6 +7428,14 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                     on_click=_cerrar_panel_y_volver_leccion
                 )
 
+        if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
+            from pagos_online_cei import render_visor_tesoreria_pagos_cei
+            render_visor_tesoreria_pagos_cei(
+                usuario_actual=usr_portal_act,
+                is_owner=is_owner,
+            )
+            st.stop()
+
         if st.session_state.get("active_admin_workspace") == "📘 Guía, Plan y Categoría":
             render_guia_plan_categoria_view(
                 usuario_actual=usr_portal_act,
@@ -7446,6 +7458,14 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                 docente_usuario=usr_portal_act,
                 es_admin_o_owner=bool(is_owner or es_admin_o_staff),
                 institute_address=dir_inst_act,
+            )
+            st.stop()
+
+        if st.session_state.get("active_admin_workspace") == "📡 Detección y Bitácora de Ingresos":
+            from acceso_auditoria_cei import render_monitor_ingresos_cei
+            render_monitor_ingresos_cei(
+                usuario_actual=usr_portal_act,
+                is_owner=is_owner,
             )
             st.stop()
     else:
@@ -7492,8 +7512,8 @@ if st.session_state.get("active_stage_5") == "PORTAL":
             st.stop()
 
         if st.session_state.get("active_student_workspace") == "📅 Mi Asistencia y Puntualidad":
-            from asistencia_cei import render_asistencia_estudiante_cei
-            render_asistencia_estudiante_cei(usuario_estudiante=usr_portal_act)
+            from asistencia_automatica_cei import render_boletin_asistencia_automatica_cei
+            render_boletin_asistencia_automatica_cei(usuario_estudiante=usr_portal_act)
             st.stop()
 
         if st.session_state.get("active_student_workspace") == "📘 Guía, Plan y Categoría":
@@ -7502,7 +7522,6 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                 nivel_cefr_actual=str(st.session_state.get("selected_cefr") or "B1")
             )
             st.stop()
-
 
 
 # TARJETA DE GAMIFICACIÓN: RACHA SEMANAL E INSIGNIAS DEL ESTUDIANTE
