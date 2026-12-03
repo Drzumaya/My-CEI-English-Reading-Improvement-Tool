@@ -11616,32 +11616,6 @@ if has_lesson_now and stage_5_now != "PORTAL":
         if "show_my_score_drawer" not in st.session_state:
             st.session_state["show_my_score_drawer"] = False
 
-        c_vw_hdr1, c_vw_hdr2 = st.columns([2.4, 1.2])
-        with c_vw_hdr1:
-            st.subheader("🎬 2. VIEWING, LISTENING & WRITING (45%)")
-        with c_vw_hdr2:
-            st.write("")
-            lbl_my_score_vw = (
-                "✖️ Cerrar MY SCORE"
-                if st.session_state.get("show_my_score_drawer")
-                else "🏆 MY SCORE"
-            )
-            if st.button(
-                lbl_my_score_vw,
-                type="primary",
-                width="stretch",
-                key="btn_toggle_my_score_drawer_viewing"
-            ):
-                st.session_state["show_my_score_drawer"] = not st.session_state.get("show_my_score_drawer", False)
-                st.rerun()
-
-        if st.session_state.get("show_my_score_drawer"):
-            render_visor_calificacion_tiempo_real_cei(
-                usuario_actual=str(st.session_state.get("current_user") or usuario).strip(),
-                puntaje_minimo_aprobatorio=70.0,
-                compacto_en_leccion=False,
-            )
-
         from video_rubric_evaluator import render_criterios_video_plegable, render_rubrica_video_plegable
 
         vid_stage = st.session_state.get("current_lesson_video") or {}
@@ -11672,19 +11646,41 @@ if has_lesson_now and stage_5_now != "PORTAL":
             vid_id_st = "L9AWrJnhsRI"
         v_watch_url = f"https://youtube.com{vid_id_st}"
 
-
-        # RÚBRICA OFICIAL DE 20 PUNTOS (20%) DESPLEGABLE JUSTO ARRIBA DEL BOTÓN 4
+        # RÚBRICA OFICIAL DE 20 PUNTOS (20%) DESPLEGABLE JUSTO ARRIBA DE LA CABECERA
         render_rubrica_video_plegable()
 
-        hdr_v1, hdr_v2 = st.columns([2.4, 1.35])
+        hdr_v1, hdr_v_score, hdr_v2 = st.columns([2.0, 1.05, 1.35])
         with hdr_v1:
             st.subheader("🎬 2. VIEWING & LISTENING SKILLS (25%)")
+        with hdr_v_score:
+            st.write("")
+            lbl_my_score_vw = (
+                "✖️ Cerrar MY SCORE"
+                if st.session_state.get("show_my_score_drawer")
+                else "🏆 MY SCORE"
+            )
+            if st.button(
+                lbl_my_score_vw,
+                type="secondary",
+                width="stretch",
+                key="btn_toggle_my_score_drawer_viewing"
+            ):
+                st.session_state["show_my_score_drawer"] = not st.session_state.get("show_my_score_drawer", False)
+                st.rerun()
         with hdr_v2:
+            st.write("")
             wrt_open = bool(st.session_state.get("split_writing_open"))
             lbl_btn_4 = "✖️ Cerrar Writing (4)" if wrt_open else "✍️ 4. WRITING SKILL (20%)"
             if st.button(lbl_btn_4, type="primary", width="stretch", key="btn_toggle_split_writing"):
                 st.session_state["split_writing_open"] = not wrt_open
                 st.rerun()
+
+        if st.session_state.get("show_my_score_drawer"):
+            render_visor_calificacion_tiempo_real_cei(
+                usuario_actual=str(st.session_state.get("current_user") or usuario).strip(),
+                puntaje_minimo_aprobatorio=70.0,
+                compacto_en_leccion=False,
+            )
 
         if st.session_state.get("split_writing_open"):
             col_vid_box, col_wrt_box = st.columns([1.25, 1.15])
@@ -11707,7 +11703,6 @@ if has_lesson_now and stage_5_now != "PORTAL":
                     f"Canal: *{vid_stage.get('channel', 'YouTube')}*  |  Duración oficial: **`{dur_min_st} min`**  |  "
                     f"Acreditado en Boletín (25%): **`{pts_v_st} / 25.0 pts`** (`{round(v_sc_st, 1)}%`)"
                 )
-
                 # REPRODUCTOR OFICIAL YOUTUBE API + REGLA VISUAL AUTOMÁTICA SINCRONIZADA
                 yt_ruler_html = f"""
                 <!-- vid:{vid_id_st} -->
