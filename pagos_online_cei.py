@@ -463,7 +463,7 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
     ensure_transacciones_online_schema()
     ahora_son = datetime.now(ZoneInfo("America/Hermosillo"))
     hoy_dt = ahora_son.date()
-    iva_pct_sede = float(st.session_state.get("active_campus_iva", 8.0))
+    iva_pct_sede = float(st.session_state.get("active_campus_iva", 16.0))
 
     c_hdr1, c_hdr2 = st.columns([3.0, 1.0])
     with c_hdr1:
