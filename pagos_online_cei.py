@@ -457,18 +457,19 @@ def render_boton_pago_inteligente_cei(
 def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False):
     """
     Centro Ejecutivo de Tesorería, Conciliación Bancaria y Flujo de Pagos en Tiempo Real.
-    Consolida pagos en línea (Stripe/SPEI/OXXO) y pagos acreditados institucionalmente.
+    Sincronizado con generar_estado_financiero_global_pg() y pasarela en línea (Stripe/SPEI/OXXO).
     """
     ensure_transacciones_online_schema()
     ahora_son = datetime.now(ZoneInfo("America/Hermosillo"))
     hoy_dt = ahora_son.date()
+    iva_pct_sede = float(st.session_state.get("active_campus_iva", 8.0))
 
     c_hdr1, c_hdr2 = st.columns([3.0, 1.0])
     with c_hdr1:
         st.markdown("### 💰 Visor Ejecutivo de Pagos y Tesorería en Tiempo Real")
         st.caption(
             f"Monitoreo financiero y conciliación bancaria en vivo (`{ahora_son.strftime('%Y-%m-%d %H:%M hrs')}` Sonora UTC-7) • "
-            "Trazabilidad fiscal, comisiones de afiliados y sellado SHA-256."
+            f"Régimen IVA Sede: **{iva_pct_sede:.0f}%** • Trazabilidad fiscal, comisiones y sellado SHA-256."
         )
     with c_hdr2:
         st.write("")
@@ -476,275 +477,193 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
             st.cache_data.clear()
             st.rerun()
 
-    conn = _open_fin_pg()
-    if not conn:
-        st.error("❌ No hay conexión activa con PostgreSQL en Supabase.")
-        return
+    # 1. Obtener consolidado maestro oficial de CEI (generar_estado_financiero_global_pg)
+    ef_global = {}
+    try:
+        for mod_name in ("ceigrammarly", "__main__"):
+            mod_obj = sys.modules.get(mod_name)
+            fn_ef = getattr(mod_obj, "generar_estado_financiero_global_pg", None) if mod_obj else None
+            if callable(fn_ef):
+                ef_global = fn_ef() or {}
+                break
+    except Exception:
+        ef_global = {}
 
-    c_f1, c_f2, c_f3 = st.columns([1.1, 1.1, 1.4])
+    c_f1, c_f2, c_f3 = st.columns([1.2, 1.2, 1.4])
     with c_f1:
-        f_desde = st.date_input("📅 Desde fecha:", value=hoy_dt.replace(day=1), key="dt_treasury_desde")
+        busq_tes = st.text_input(
+            "🔍 Buscar Estudiante, Matrícula o Referencia:",
+            placeholder="Ej. CEI-2026 o Carlos...",
+            key="in_treasury_search_txt",
+        ).strip().lower()
     with c_f2:
-        f_hasta = st.date_input("📅 Hasta fecha:", value=hoy_dt, key="dt_treasury_hasta")
-    with c_f3:
         fil_est = st.selectbox(
-            "🎯 Estatus de Operación:",
-            ["Todos", "Pagado / Conciliado", "Pendiente / Iniciada"],
+            "🎯 Estatus de Pago:",
+            ["Todos", "Pagado / Conciliado", "Pendiente en Tiempo", "Moratorio / Vencido"],
             index=0,
             key="sb_treasury_status_fil",
         )
-
-    ver_todo_historial = st.checkbox(
-        "📊 Mostrar todo el historial de pagos registrados (sin restricción de fechas)",
-        value=True,
-        key="chk_treasury_all_history",
-    )
+    with c_f3:
+        fil_canal = st.selectbox(
+            "💳 Canal de Cobro:",
+            ["Todos los Canales", "Pasarela en Línea (Tarjeta/SPEI/OXXO)", "Cobranza Institucional CEI"],
+            index=0,
+            key="sb_treasury_channel_fil",
+        )
 
     movimientos = []
-    try:
-        with conn.cursor() as cur:
-            # 1. Leer operaciones de pasarela en línea (cei_transacciones_online)
-            cur.execute("""
-                SELECT referencia_interna, stripe_session_id, usuario_estudiante, matricula,
-                       bloque_numero, monto_base_mxn, iva_mxn, recargo_mxn, monto_total_mxn,
-                       metodo_pago, estatus_pasarela, socio_afiliado, comision_afiliado_mxn,
-                       huella_sha256, created_at, conciliado_at
-                FROM cei_transacciones_online
-                ORDER BY id DESC;
-            """)
-            for r in cur.fetchall():
-                dt_cr = r[14].astimezone(ZoneInfo("America/Hermosillo")) if r[14] else ahora_son
-                if not ver_todo_historial and not (f_desde <= dt_cr.date() <= f_hasta):
-                    continue
-                est_raw = str(r[10] or "INICIADA").upper()
-                est_norm = "Pagado / Conciliado" if "PAGADO" in est_raw else "Pendiente / Iniciada"
-                movimientos.append({
-                    "Fecha y Hora (Sonora)": dt_cr.strftime("%Y-%m-%d %H:%M:%S"),
-                    "Referencia": str(r[0] or ""),
-                    "Matrícula": str(r[3] or "S/M"),
-                    "Estudiante": str(r[2] or ""),
-                    "Bloque": f"Bloque {int(r[4] or 1)}/9",
-                    "Base ($ MXN)": round(float(r[5] or 0.0), 2),
-                    "IVA ($ MXN)": round(float(r[6] or 0.0), 2),
-                    "Recargo ($ MXN)": round(float(r[7] or 0.0), 2),
-                    "Total ($ MXN)": round(float(r[8] or 0.0), 2),
-                    "Canal / Método": f"🌐 Online ({r[9] or 'Tarjeta/SPEI/OXXO'})",
-                    "Estatus": est_norm,
-                    "Socio Afiliado": str(r[11] or "Directo"),
-                    "Comisión Afiliado ($ MXN)": round(float(r[12] or 0.0), 2),
-                    "Huella SHA-256": str(r[13] or "")[:16] + "...",
-                })
 
-            refs_ya_cargadas = {m["Referencia"] for m in movimientos}
-
-            # 2. Escanear todas las tablas de PostgreSQL que contengan registros financieros, historiales JSON o recibos
-            cur.execute("""
-                SELECT DISTINCT table_name
-                FROM information_schema.columns
-                WHERE table_schema = 'public'
-                  AND table_name <> 'cei_transacciones_online'
-                  AND (
-                      column_name ILIKE '%historial_pago%'
-                      OR column_name ILIKE '%monto%'
-                      OR column_name ILIKE '%mensualidad%'
-                      OR column_name ILIKE '%comision%'
-                      OR column_name ILIKE '%folio_recibo%'
-                      OR column_name ILIKE '%comprobante%'
-                  );
-            """)
-            tablas_fin = [rt[0] for rt in cur.fetchall()]
-
-            for tbl_f in tablas_fin:
-                cur.execute(f'SELECT * FROM "{tbl_f}" ORDER BY 1 DESC LIMIT 1000;')
-                cols_f = [d.name.lower() for d in (cur.description or [])]
-                for rf in cur.fetchall():
-                    rd = dict(zip(cols_f, rf))
-                    usr_f = str(
-                        rd.get("usuario")
-                        or rd.get("student_user")
-                        or rd.get("usuario_estudiante")
-                        or rd.get("alumno")
-                        or rd.get("estudiante")
-                        or ""
-                    ).strip()
-                    mat_f = str(rd.get("matricula") or "S/M").strip()
-                    soc_f = str(rd.get("socio_afiliado") or rd.get("afiliado") or "Directo").strip() or "Directo"
-
-                    # Caso A: La fila tiene un arreglo JSON en historial_pagos
-                    hist_raw = rd.get("historial_pagos")
-                    if hist_raw:
-                        try:
-                            hist_list = json.loads(hist_raw) if isinstance(hist_raw, str) else hist_raw
-                            if isinstance(hist_list, list):
-                                for idx_h, item_h in enumerate(hist_list):
-                                    if not isinstance(item_h, dict):
-                                        continue
-                                    ref_h = str(
-                                        item_h.get("folio")
-                                        or item_h.get("referencia")
-                                        or f"REC-{usr_f.upper()}-B{item_h.get('ciclo', idx_h + 1)}-{idx_h + 1}"
-                                    ).strip()
-                                    if ref_h in refs_ya_cargadas:
-                                        continue
-                                    refs_ya_cargadas.add(ref_h)
-
-                                    f_h_str = str(item_h.get("fecha") or item_h.get("fecha_pago") or hoy_dt).strip()
-                                    d_h = None
-                                    try:
-                                        d_h = datetime.strptime(f_h_str[:10], "%Y-%m-%d").date()
-                                    except Exception:
-                                        pass
-                                    if not ver_todo_historial and d_h and not (f_desde <= d_h <= f_hasta):
-                                        continue
-
-                                    tot_h = float(item_h.get("monto_total") or item_h.get("monto") or item_h.get("total") or 0.0)
-                                    if tot_h <= 0:
-                                        continue
-                                    base_h = float(item_h.get("monto_base") or item_h.get("subtotal") or tot_h)
-                                    iva_h = float(item_h.get("iva") or 0.0)
-                                    rec_h = float(item_h.get("recargo") or 0.0)
-                                    com_h = float(item_h.get("comision_afiliado") or item_h.get("comision") or 0.0)
-                                    blq_h = item_h.get("ciclo") or item_h.get("bloque") or (idx_h + 1)
-
-                                    movimientos.append({
-                                        "Fecha y Hora (Sonora)": f_h_str[:19],
-                                        "Referencia": ref_h,
-                                        "Matrícula": mat_f,
-                                        "Estudiante": usr_f or str(item_h.get("usuario") or "Estudiante"),
-                                        "Bloque": f"Bloque {blq_h}/9",
-                                        "Base ($ MXN)": round(base_h, 2),
-                                        "IVA ($ MXN)": round(iva_h, 2),
-                                        "Recargo ($ MXN)": round(rec_h, 2),
-                                        "Total ($ MXN)": round(tot_h, 2),
-                                        "Canal / Método": f"🏛️ Cobranza CEI ({item_h.get('metodo') or 'Acreditado'})",
-                                        "Estatus": "Pagado / Conciliado",
-                                        "Socio Afiliado": str(item_h.get("socio_afiliado") or soc_f),
-                                        "Comisión Afiliado ($ MXN)": round(com_h, 2),
-                                        "Huella SHA-256": hashlib.sha256(ref_h.encode("utf-8")).hexdigest()[:16] + "...",
-                                    })
-                        except Exception:
-                            pass
-
-                    # Caso B: Fila individual de pago / recibo / comisión (sin historial_pagos JSON)
-                    if not usr_f:
-                        continue
-                    m_tot = 0.0
-                    for k_m in ("monto_total", "monto_pagado", "total_pagado", "monto", "importe", "total"):
-                        if rd.get(k_m) is not None:
-                            try:
-                                v_m = float(rd.get(k_m))
-                                if v_m > 0:
-                                    m_tot = v_m
-                                    break
-                            except Exception:
-                                continue
-                    if m_tot <= 0:
-                        continue
-
-                    ref_p = str(
-                        rd.get("folio")
-                        or rd.get("folio_recibo")
-                        or rd.get("referencia")
-                        or f"FIN-{tbl_f.upper()}-{rd.get('id', '')}"
-                    ).strip()
-                    if ref_p in refs_ya_cargadas:
-                        continue
-                    refs_ya_cargadas.add(ref_p)
-
-                    f_raw = (
-                        rd.get("fecha_pago")
-                        or rd.get("fecha_registro")
-                        or rd.get("fecha")
-                        or rd.get("paid_at")
-                        or rd.get("created_at")
-                    )
-                    d_mov = None
-                    if isinstance(f_raw, datetime):
-                        d_mov = f_raw.astimezone(ZoneInfo("America/Hermosillo")).date()
-                        f_str_disp = f_raw.astimezone(ZoneInfo("America/Hermosillo")).strftime("%Y-%m-%d %H:%M:%S")
-                    elif f_raw:
-                        s_f = str(f_raw).strip()[:10]
-                        try:
-                            d_mov = datetime.strptime(s_f, "%Y-%m-%d").date()
-                            f_str_disp = str(f_raw)[:19]
-                        except Exception:
-                            d_mov = None
-                            f_str_disp = str(f_raw)
-                    else:
-                        f_str_disp = str(hoy_dt)
-
-                    if not ver_todo_historial and d_mov and not (f_desde <= d_mov <= f_hasta):
-                        continue
-
-                    m_base = float(rd.get("monto_base") or rd.get("subtotal") or m_tot)
-                    m_iva = float(rd.get("iva") or rd.get("monto_iva") or 0.0)
-                    m_rec = float(rd.get("recargo") or rd.get("monto_recargo") or 0.0)
-                    m_com = float(rd.get("comision_afiliado") or rd.get("monto_comision") or rd.get("comision") or 0.0)
-
-                    est_raw_inst = str(rd.get("estatus") or rd.get("estado") or "Pagado").strip().lower()
-                    est_final_inst = (
-                        "Pendiente / Iniciada"
-                        if any(x in est_raw_inst for x in ("pend", "revis", "espera"))
-                        else "Pagado / Conciliado"
-                    )
+    # 2. Cargar operaciones de pasarela en línea (cei_transacciones_online)
+    conn = _open_fin_pg()
+    if conn:
+        try:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT referencia_interna, stripe_session_id, usuario_estudiante, matricula,
+                           bloque_numero, monto_base_mxn, iva_mxn, recargo_mxn, monto_total_mxn,
+                           metodo_pago, estatus_pasarela, socio_afiliado, comision_afiliado_mxn,
+                           huella_sha256, created_at
+                    FROM cei_transacciones_online
+                    ORDER BY id DESC;
+                """)
+                for r in cur.fetchall():
+                    dt_cr = r[14].astimezone(ZoneInfo("America/Hermosillo")) if r[14] else ahora_son
+                    est_raw = str(r[10] or "INICIADA").upper()
+                    est_norm = "Pagado / Conciliado" if "PAGADO" in est_raw else "Pendiente en Tiempo"
+                    tot_on = round(float(r[8] or 0.0), 2)
+                    iva_on = round(float(r[6] or 0.0), 2)
+                    if iva_on == 0.0 and tot_on > 0:
+                        iva_on = round(tot_on - (tot_on / (1.0 + (iva_pct_sede / 100.0))), 2)
+                    base_on = round(tot_on - iva_on - float(r[7] or 0.0), 2)
 
                     movimientos.append({
-                        "Fecha y Hora (Sonora)": f_str_disp,
-                        "Referencia": ref_p,
-                        "Matrícula": mat_f,
-                        "Estudiante": usr_f,
-                        "Bloque": f"Bloque {rd.get('bloque') or rd.get('bloque_num') or rd.get('ciclo') or 1}/9",
-                        "Base ($ MXN)": round(m_base, 2),
-                        "IVA ($ MXN)": round(m_iva, 2),
-                        "Recargo ($ MXN)": round(m_rec, 2),
-                        "Total ($ MXN)": round(m_tot, 2),
-                        "Canal / Método": f"🏛️ Institucional ({rd.get('metodo_pago') or rd.get('metodo') or 'Acreditado'})",
-                        "Estatus": est_final_inst,
-                        "Socio Afiliado": soc_f,
-                        "Comisión Afiliado ($ MXN)": round(m_com, 2),
-                        "Huella SHA-256": hashlib.sha256(ref_p.encode("utf-8")).hexdigest()[:16] + "...",
+                        "Fecha / Periodo": dt_cr.strftime("%Y-%m-%d %H:%M"),
+                        "Referencia / Folio": str(r[0] or ""),
+                        "Matrícula": str(r[3] or "S/M"),
+                        "Estudiante": str(r[2] or ""),
+                        "Bloque / Ciclo": f"Bloque {int(r[4] or 1)}/9",
+                        "Subtotal ($ MXN)": base_on,
+                        f"IVA {iva_pct_sede:.0f}% ($ MXN)": iva_on,
+                        "Total ($ MXN)": tot_on,
+                        "Canal": "Pasarela en Línea (Tarjeta/SPEI/OXXO)",
+                        "Estatus": est_norm,
+                        "Socio Afiliado": str(r[11] or "Directo"),
+                        "Comisión ($ MXN)": round(float(r[12] or 0.0), 2),
+                        "Huella SHA-256": str(r[13] or "")[:16] + "...",
                     })
-    except Exception as e_tr:
-        st.error(f"Error al consultar movimientos de tesorería: {e_tr}")
-    finally:
-        try:
-            conn.close()
         except Exception:
             pass
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
-    df_mov = pd.DataFrame(movimientos)
-    if not df_mov.empty and fil_est != "Todos":
-        df_mov = df_mov[df_mov["Estatus"] == fil_est]
+    # 3. Incorporar movimientos de cartera y pagos acreditados desde generar_estado_financiero_global_pg()
+    for idx_r, row_ef in enumerate(ef_global.get("rows") or []):
+        if not isinstance(row_ef, dict):
+            continue
+        mat_r = str(row_ef.get("ID / Matrícula") or row_ef.get("Matricula") or "S/M").strip()
+        est_r = str(row_ef.get("Estudiante") or row_ef.get("Usuario") or "").strip()
+        if not est_r:
+            continue
+        stat_ef = str(row_ef.get("Estatus Financiero") or row_ef.get("Estatus") or "").strip()
+        if "Pagado" in stat_ef or "Corriente" in stat_ef:
+            stat_norm = "Pagado / Conciliado"
+        elif "Moratorio" in stat_ef or "Vencid" in stat_ef:
+            stat_norm = "Moratorio / Vencido"
+        else:
+            stat_norm = "Pendiente en Tiempo"
 
-    df_pagados = df_mov[df_mov["Estatus"] == "Pagado / Conciliado"] if not df_mov.empty else pd.DataFrame()
-    ingresos_cobrados = float(df_pagados["Total ($ MXN)"].sum()) if not df_pagados.empty else 0.0
-    iva_recaudado = float(df_pagados["IVA ($ MXN)"].sum()) if not df_pagados.empty else 0.0
-    comisiones_tot = float(df_pagados["Comisión Afiliado ($ MXN)"].sum()) if not df_pagados.empty else 0.0
-    flujo_neto_cei = round(ingresos_cobrados - iva_recaudado - comisiones_tot, 2)
-    hoy_iso = str(hoy_dt)
-    cobrado_hoy = (
-        float(df_pagados[df_pagados["Fecha y Hora (Sonora)"].str.startswith(hoy_iso)]["Total ($ MXN)"].sum())
-        if not df_pagados.empty
-        else 0.0
+        # Extraer monto numérico desde las columnas de ef_global
+        monto_r = 0.0
+        for k_val in ("Total Pagado ($)", "Pagado Hist. ($)", "Mensualidad ($)", "Monto ($)", "Saldo ($)", "Importe ($)"):
+            raw_v = row_ef.get(k_val)
+            if raw_v is not None:
+                try:
+                    num_clean = float(str(raw_v).replace("$", "").replace(",", "").replace("MXN", "").strip())
+                    if num_clean > 0:
+                        monto_r = num_clean
+                        break
+                except Exception:
+                    continue
+
+        com_r = 0.0
+        for k_c in ("Comisión Afiliado ($)", "Comision ($)", "Comisión ($)"):
+            raw_c = row_ef.get(k_c)
+            if raw_c is not None:
+                try:
+                    com_r = float(str(raw_c).replace("$", "").replace(",", "").replace("MXN", "").strip())
+                    break
+                except Exception:
+                    continue
+
+        sub_r = round(monto_r / (1.0 + (iva_pct_sede / 100.0)), 2) if monto_r > 0 else 0.0
+        iva_r = round(monto_r - sub_r, 2)
+        blq_r = str(row_ef.get("Bloque Actual") or row_ef.get("Ciclo") or row_ef.get("Bloque") or "Ciclo Activo")
+        aff_r = str(row_ef.get("Socio Afiliado") or row_ef.get("Afiliado") or "Directo").strip() or "Directo"
+        f_r = str(row_ef.get("Último Pago") or row_ef.get("Fecha Inicio") or hoy_dt).strip()
+        ref_r = f"CEI-CARTERA-{mat_r}-{idx_r + 1}"
+
+        movimientos.append({
+            "Fecha / Periodo": f_r,
+            "Referencia / Folio": ref_r,
+            "Matrícula": mat_r,
+            "Estudiante": est_r,
+            "Bloque / Ciclo": blq_r,
+            "Subtotal ($ MXN)": sub_r,
+            f"IVA {iva_pct_sede:.0f}% ($ MXN)": iva_r,
+            "Total ($ MXN)": round(monto_r, 2),
+            "Canal": "Cobranza Institucional CEI",
+            "Estatus": stat_norm,
+            "Socio Afiliado": aff_r,
+            "Comisión ($ MXN)": round(com_r, 2),
+            "Huella SHA-256": hashlib.sha256(f"{ref_r}|{est_r}|{monto_r:.2f}".encode("utf-8")).hexdigest()[:16] + "...",
+        })
+
+    # 4. KPIs Globales de Tesorería (combinando histórico auditado + online en vivo)
+    ing_hist_ef = float(ef_global.get("ingresos_cobrados_hist") or 0.0)
+    com_hist_ef = float(ef_global.get("comisiones_generadas_hist") or 0.0)
+    ing_online_extra = sum(
+        m["Total ($ MXN)"] for m in movimientos
+        if m["Canal"].startswith("Pasarela") and m["Estatus"] == "Pagado / Conciliado"
     )
+    ing_total_vivo = round(ing_hist_ef + ing_online_extra, 2)
+    iva_total_vivo = round(ing_total_vivo - (ing_total_vivo / (1.0 + (iva_pct_sede / 100.0))), 2) if ing_total_vivo > 0 else 0.0
+    neto_vivo = round(ing_total_vivo - com_hist_ef, 2)
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("💵 Ingresos Cobrados (Rango)", f"${ingresos_cobrados:,.2f} MXN", f"Hoy: ${cobrado_hoy:,.2f} MXN")
-    k2.metric("🏦 Flujo Neto Instituto", f"${flujo_neto_cei:,.2f} MXN", f"Ops. conciliadas: {len(df_pagados)}")
-    k3.metric("🧾 IVA Trasladado (16%)", f"${iva_recaudado:,.2f} MXN", "Desglose fiscal")
-    k4.metric("🤝 Comisiones Afiliados", f"${comisiones_tot:,.2f} MXN", "Devengadas en rango")
+    k1.metric("💵 Ingreso Bruto Recaudado", f"${ing_total_vivo:,.2f} MXN", f"Online hoy: ${ing_online_extra:,.2f} MXN")
+    k2.metric("🏦 Flujo Neto Operativo CEI", f"${neto_vivo:,.2f} MXN", f"Tasa cobranza: {ef_global.get('tasa_cobranza_pct', 0.0)}%")
+    k3.metric(f"🧾 IVA Trasladado ({iva_pct_sede:.0f}%)", f"${iva_total_vivo:,.2f} MXN", "Desglose fiscal")
+    k4.metric("🤝 Comisiones Afiliados", f"${com_hist_ef:,.2f} MXN", f"Al corriente: {int(ef_global.get('conteo_al_corriente') or 0)} alumnos")
 
     st.divider()
-    st.markdown("#### 📜 Libro Mayor de Pagos y Transacciones Conciliadas")
+    st.markdown("#### 📜 Libro Mayor de Pagos, Cartera y Transacciones en Tiempo Real")
+
+    df_mov = pd.DataFrame(movimientos)
+    if not df_mov.empty:
+        if busq_tes:
+            mask_t = (
+                df_mov["Estudiante"].astype(str).str.lower().str.contains(busq_tes, na=False)
+                | df_mov["Matrícula"].astype(str).str.lower().str.contains(busq_tes, na=False)
+                | df_mov["Referencia / Folio"].astype(str).str.lower().str.contains(busq_tes, na=False)
+            )
+            df_mov = df_mov[mask_t]
+        if fil_est != "Todos":
+            df_mov = df_mov[df_mov["Estatus"] == fil_est]
+        if fil_canal != "Todos los Canales":
+            df_mov = df_mov[df_mov["Canal"] == fil_canal]
+
     if df_mov.empty:
-        st.info("ℹ️ No se registran pagos o transacciones en el rango de fechas y estatus seleccionados.")
+        st.info("ℹ️ No hay registros que coincidan con el filtro seleccionado.")
     else:
         st.dataframe(df_mov, width="stretch", hide_index=True)
         csv_tes = df_mov.to_csv(index=False).encode("utf-8-sig")
         st.download_button(
             label="📥 Exportar Reporte Contable de Tesorería (CSV / Excel)",
             data=csv_tes,
-            file_name=f"Tesoreria_Pagos_CEI_{f_desde}_{f_hasta}.csv",
+            file_name=f"Tesoreria_Pagos_CEI_{hoy_dt}.csv",
             mime="text/csv",
             type="primary",
             width="stretch",
