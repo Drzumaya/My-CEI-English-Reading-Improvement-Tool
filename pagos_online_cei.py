@@ -532,21 +532,18 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
                     est_raw = str(r[10] or "INICIADA").upper()
                     est_norm = "Pagado / Conciliado" if "PAGADO" in est_raw else "Pendiente en Tiempo"
                     tot_on = round(float(r[8] or 0.0), 2)
-                    iva_on = round(float(r[6] or 0.0), 2)
-                    if iva_on == 0.0 and tot_on > 0:
-                        iva_on = round(tot_on - (tot_on / (1.0 + (iva_pct_sede / 100.0))), 2)
-                    base_on = round(tot_on - iva_on - float(r[7] or 0.0), 2)
+                    sub_on = round(tot_on / (1.0 + (iva_pct_sede / 100.0)), 2) if tot_on > 0 else 0.0
+                    iva_on = round(tot_on - sub_on, 2)
 
                     movimientos.append({
                         "Fecha / Periodo": dt_cr.strftime("%Y-%m-%d %H:%M"),
                         "Referencia / Folio": str(r[0] or ""),
                         "Matrícula": str(r[3] or "S/M"),
                         "Estudiante": str(r[2] or ""),
-                        "Bloque / Ciclo": f"Bloque {int(r[4] or 1)}/9",
-                        "Subtotal ($ MXN)": base_on,
+                        "Total IVA Incluido ($ MXN)": tot_on,
+                        "Subtotal ($ MXN)": sub_on,
                         f"IVA {iva_pct_sede:.0f}% ($ MXN)": iva_on,
-                        "Total ($ MXN)": tot_on,
-                        "Canal": "Pasarela en Línea (Tarjeta/SPEI/OXXO)",
+                        "Canal": f"Pasarela en Línea (Bloque {int(r[4] or 1)}/9)",
                         "Estatus": est_norm,
                         "Socio Afiliado": str(r[11] or "Directo"),
                         "Comisión ($ MXN)": round(float(r[12] or 0.0), 2),
@@ -598,19 +595,10 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
                         pass
             return 0.0
 
-        tot_r = _parse_money_col(("Total Pagado", "Total ($)", "Pagado", "Monto Total", "Saldo", "Importe", "Mensualidad"))
-        sub_r = _parse_money_col(("Subtotal", "Base"))
-        iva_r = _parse_money_col(("IVA",))
-        com_r = _parse_money_col(("Comisión", "Comision"))
-
-        # Reconciliación matemática exacta: Subtotal + IVA = Total
-        if tot_r > 0 and sub_r == 0.0 and iva_r == 0.0:
-            sub_r = round(tot_r / (1.0 + (iva_pct_sede / 100.0)), 2)
-            iva_r = round(tot_r - sub_r, 2)
-        elif sub_r > 0 and iva_r > 0:
-            tot_r = round(sub_r + iva_r, 2)
-        elif tot_r > 0 and sub_r > 0 and iva_r == 0.0:
-            iva_r = round(max(0.0, tot_r - sub_r), 2)
+        tot_r = round(_parse_money_col(("Total Pagado", "Total ($)", "Pagado", "Monto Total", "Saldo", "Importe", "Mensualidad")), 2)
+        sub_r = round(tot_r / (1.0 + (iva_pct_sede / 100.0)), 2) if tot_r > 0 else 0.0
+        iva_r = round(tot_r - sub_r, 2)
+        com_r = round(_parse_money_col(("Comisión", "Comision")), 2)
 
         blq_r = str(row_ef.get("Bloque Actual") or row_ef.get("Ciclo") or row_ef.get("Bloque") or "Ciclo Activo")
         aff_r = str(row_ef.get("Socio Afiliado") or row_ef.get("Afiliado") or "Directo").strip() or "Directo"
@@ -622,17 +610,15 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
             "Referencia / Folio": ref_r,
             "Matrícula": mat_r,
             "Estudiante": est_r,
-            "Bloque / Ciclo": blq_r,
-            "Subtotal ($ MXN)": round(sub_r, 2),
-            f"IVA {iva_pct_sede:.0f}% ($ MXN)": round(iva_r, 2),
-            "Total ($ MXN)": round(tot_r, 2),
-            "Canal": "Cobranza Institucional CEI",
+            "Total IVA Incluido ($ MXN)": tot_r,
+            "Subtotal ($ MXN)": sub_r,
+            f"IVA {iva_pct_sede:.0f}% ($ MXN)": iva_r,
+            "Canal": f"Cobranza Institucional CEI ({blq_r})",
             "Estatus": stat_norm,
             "Socio Afiliado": aff_r,
-            "Comisión ($ MXN)": round(com_r, 2),
+            "Comisión ($ MXN)": com_r,
             "Huella SHA-256": hashlib.sha256(f"{ref_r}|{est_r}|{tot_r:.2f}".encode("utf-8")).hexdigest()[:16] + "...",
         })
-
     # 4. KPIs Globales de Tesorería (combinando histórico auditado + online en vivo)
     ing_hist_ef = float(ef_global.get("ingresos_cobrados_hist") or 0.0)
     com_hist_ef = float(ef_global.get("comisiones_generadas_hist") or 0.0)
