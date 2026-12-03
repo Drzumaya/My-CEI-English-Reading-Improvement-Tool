@@ -202,13 +202,17 @@ def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
     es_moderador: bool = False,
-    altura_px: int = 620,
+    altura_px: int = 660,
 ):
-    """Inyecta el motor de videollamadas HD WebRTC de ZUMI con cámara, audio, chat y compartir pantalla."""
+    """
+    Motor WebRTC HD de ZUMI con permisos explícitos de cámara/micrófono/pantalla,
+    servidor abierto sin pantalla negra y barra completa de controles estilo Zoom.
+    """
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
     user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
     sala_esc = html_lib.escape(sala_clean, quote=True)
     badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
+    direct_hd_url = f"https://ffmuc.net{sala_clean}#userInfo.displayName=%22{html_lib.escape(nombre_participante)}%22"
 
     zumi_html = f"""<!DOCTYPE html>
 <html lang="es">
@@ -217,64 +221,116 @@ def _render_sala_webrtc_zumi(
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #f8fafc; }}
-  .zumi-bar {{
-    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
-    background: linear-gradient(90deg, #1a2a44 0%, #1d4ed8 100%);
-    padding: 10px 16px; border-bottom: 2px solid #38bdf8;
+  body {{
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #0b1120; color: #f8fafc; display: flex; flex-direction: column; height: {altura_px}px;
   }}
-  .zumi-brand {{ font-weight: 800; font-size: 15px; letter-spacing: 0.4px; display: flex; align-items: center; gap: 8px; }}
+  .zumi-top {{
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    background: linear-gradient(90deg, #0f172a 0%, #1d4ed8 100%);
+    padding: 9px 16px; border-bottom: 2px solid #38bdf8;
+  }}
+  .zumi-brand {{ font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 8px; }}
   .zumi-pill {{ background: rgba(255,255,255,0.16); padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; }}
-  #zumi-container {{ width: 100%; height: {altura_px - 48}px; background: #0b1120; }}
+  #zumi-stage {{ flex: 1; width: 100%; background: #090d16; position: relative; overflow: hidden; }}
+  .zumi-dock {{
+    display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px;
+    background: #111827; padding: 10px 12px; border-top: 1px solid #1e293b;
+  }}
+  .zbtn {{
+    border: 1px solid #334155; background: #1e293b; color: #f8fafc;
+    border-radius: 10px; padding: 7px 13px; font-size: 12px; font-weight: 700;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s;
+  }}
+  .zbtn:hover {{ background: #2563eb; border-color: #60a5fa; transform: translateY(-1px); }}
+  .zbtn.active-warn {{ background: #dc2626; border-color: #f87171; }}
+  .zbtn.end-call {{ background: #b91c1c; border-color: #ef4444; }}
+  .zbtn.end-call:hover {{ background: #991b1b; }}
+  .zlink {{
+    text-decoration: none; background: #0f766e; border: 1px solid #14b8a6; color: #fff;
+    border-radius: 10px; padding: 7px 13px; font-size: 12px; font-weight: 700;
+  }}
 </style>
 </head>
 <body>
-  <div class="zumi-bar">
+  <div class="zumi-top">
     <div class="zumi-brand">
       <span>📹 ZUMI — AULA VIRTUAL EN VIVO CEI</span>
       <span class="zumi-pill">Sala: {sala_esc}</span>
     </div>
     <div style="display:flex; gap:8px; align-items:center;">
       <span class="zumi-pill">{badge_rol}: {user_esc}</span>
-      <span class="zumi-pill" style="background:#16a34a;">🔒 Cifrado HD</span>
+      <span class="zumi-pill" style="background:#16a34a;">🔒 WebRTC HD</span>
     </div>
   </div>
-  <div id="zumi-container"></div>
-  <script src="https://jit.si"></script>
+
+  <div id="zumi-stage"></div>
+
+  <div class="zumi-dock">
+    <button type="button" class="zbtn" id="btnMic" onclick="zumiCmd('toggleAudio')">🎙️ Silenciar / Audio</button>
+    <button type="button" class="zbtn" id="btnCam" onclick="zumiCmd('toggleVideo')">📷 Cámara On/Off</button>
+    <button type="button" class="zbtn" onclick="zumiCmd('toggleShareScreen')">🖥️ Compartir Pantalla</button>
+    <button type="button" class="zbtn" onclick="zumiCmd('toggleRaiseHand')">✋ Levantar Mano</button>
+    <button type="button" class="zbtn" onclick="zumiCmd('toggleChat')">💬 Chat en Vivo</button>
+    <button type="button" class="zbtn" onclick="zumiCmd('toggleTileView')">⊞ Vista Galería</button>
+    <a class="zlink" href="{direct_hd_url}" target="_blank" rel="noopener noreferrer">↗ Abrir Pantalla Completa HD</a>
+    <button type="button" class="zbtn end-call" onclick="zumiCmd('hangup')">📴 Colgar</button>
+  </div>
+
+  <script src="https://ffmuc.netexternal_api.js"></script>
   <script>
-    const domain = 'meet.jit.si';
-    const options = {{
-      roomName: '{sala_esc}',
-      width: '100%',
-      height: '100%',
-      parentNode: document.querySelector('#zumi-container'),
-      lang: 'es',
-      userInfo: {{
-        displayName: '{user_esc}'
-      }},
-      configOverwrite: {{
-        startWithAudioMuted: {str(not es_moderador).lower()},
-        startWithVideoMuted: false,
-        prejoinPageEnabled: false,
-        disableDeepLinking: true,
-        enableWelcomePage: false
-      }},
-      interfaceConfigOverwrite: {{
-        SHOW_JITSI_WATERMARK: false,
-        SHOW_WATERMARK_FOR_GUESTS: false,
-        APP_NAME: 'ZUMI — Career English Institute',
-        DEFAULT_REMOTE_DISPLAY_NAME: 'Estudiante CEI',
-        TOOLBAR_BUTTONS: [
-          'microphone', 'camera', 'desktop', 'chat', 'raisehand',
-          'participants-pane', 'tileview', 'fullscreen', 'settings', 'hangup'
-        ]
+    let zumiApi = null;
+    try {{
+      const domain = 'meet.ffmuc.net';
+      const options = {{
+        roomName: '{sala_esc}',
+        width: '100%',
+        height: '100%',
+        parentNode: document.querySelector('#zumi-stage'),
+        lang: 'es',
+        userInfo: {{
+          displayName: '{user_esc}'
+        }},
+        configOverwrite: {{
+          startWithAudioMuted: {str(not es_moderador).lower()},
+          startWithVideoMuted: false,
+          prejoinPageEnabled: false,
+          disableDeepLinking: true,
+          enableWelcomePage: false
+        }},
+        interfaceConfigOverwrite: {{
+          SHOW_JITSI_WATERMARK: false,
+          SHOW_WATERMARK_FOR_GUESTS: false,
+          APP_NAME: 'ZUMI — Career English Institute',
+          TOOLBAR_BUTTONS: [
+            'microphone', 'camera', 'desktop', 'chat', 'raisehand',
+            'participants-pane', 'tileview', 'fullscreen', 'settings', 'hangup'
+          ]
+        }}
+      }};
+      zumiApi = new JitsiMeetExternalAPI(domain, options);
+      const innerIframe = document.querySelector('#zumi-stage iframe');
+      if (innerIframe) {{
+        innerIframe.setAttribute('allow', 'camera *; microphone *; display-capture *; fullscreen *; autoplay *; clipboard-write *');
       }}
-    }};
-    const api = new JitsiMeetExternalAPI(domain, options);
+    }} catch (err) {{
+      document.getElementById('zumi-stage').innerHTML =
+        '<div style="padding:30px;text-align:center;color:#e2e8f0;">' +
+        '<h3>📹 Aula Virtual ZUMI Lista</h3>' +
+        '<p style="margin:10px 0;">Si tu navegador bloqueó la cámara integrada, pulsa el botón verde <b>↗ Abrir Pantalla Completa HD</b> abajo.</p>' +
+        '</div>';
+    }}
+
+    function zumiCmd(command) {{
+      if (zumiApi) {{
+        try {{ zumiApi.executeCommand(command); }} catch (e) {{}}
+      }}
+    }}
   </script>
 </body>
 </html>"""
-    components.html(zumi_html, height=altura_px, scrolling=False)
+    components.html(zumi_html, height=altura_px + 6, scrolling=False)
+
 
 
 def render_centro_zumi_cei(
@@ -420,7 +476,7 @@ def render_centro_zumi_cei(
             codigo_sala=sala_en_curso,
             nombre_participante=usuario_actual,
             es_moderador=puede_crear_sala,
-            altura_px=640,
+            altura_px=680,
         )
 
     if puede_crear_sala:
@@ -447,7 +503,15 @@ def render_centro_zumi_cei(
                             for ra in cur_a.fetchall()
                         ]
                         if rows_a:
-                            st.dataframe(pd.DataFrame(rows_a), width="stretch", hide_index=True)
+                            df_za = pd.DataFrame(rows_a)
+                            st.dataframe(df_za, width="stretch", hide_index=True)
+                            st.download_button(
+                                label="📥 Exportar Asistencias ZUMI (CSV)",
+                                data=df_za.to_csv(index=False).encode("utf-8-sig"),
+                                file_name=f"Asistencias_ZUMI_CEI_{ahora_son.date()}.csv",
+                                mime="text/csv",
+                                key="btn_dl_zumi_asist_csv",
+                            )
                         else:
                             st.info("Aún no hay registros de ingreso en ZUMI.")
                 except Exception:
@@ -457,3 +521,4 @@ def render_centro_zumi_cei(
                         conn_a.close()
                     except Exception:
                         pass
+
