@@ -367,7 +367,7 @@ def render_boton_pago_inteligente_cei(
 ):
     """
     Despliega automáticamente el aviso de semana de pago / vencimiento junto con el botón
-    de acción inmediata '💳 PAGAR BLOQUE X AHORA' conectado a pasarela en línea.
+    de acción inmediata '💳 PAGAR BLOQUE X EN LÍNEA' conectado a pasarela o transferencia.
     """
     if not isinstance(fin_estado, dict):
         return
@@ -376,14 +376,22 @@ def render_boton_pago_inteligente_cei(
     bloqueado_atraso = not bool(fin_estado.get("descarga_permitida", True))
     dias_retraso = int(fin_estado.get("dias_retraso") or 0)
     ciclo_cobrar = int(fin_estado.get("ciclo_a_cobrar") or 1)
-    mensualidad_base = float(fin_estado.get("mensualidad") or 1500.0)
-    recargo_aplicable = float(fin_estado.get("recargo_tardio") or 0.0) if (dias_retraso > 0 or bloqueado_atraso) else 0.0
+    mensualidad_base = float(fin_estado.get("mensualidad_base") or fin_estado.get("mensualidad") or 1500.0)
+    recargo_aplicable = (
+        float(fin_estado.get("recargo_tardio") or 0.0)
+        if (dias_retraso > 0 or bloqueado_atraso)
+        else 0.0
+    )
     aplicar_iva = bool(fin_estado.get("aplicar_iva", False))
-    iva_calc = round((mensualidad_base + recargo_aplicable) * 0.16, 2) if aplicar_iva else 0.0
-    total_pagar = round(mensualidad_base + recargo_aplicable + iva_calc, 2)
+    tasa_iva_pct = float(fin_estado.get("tasa_iva_pct") or 16.0) if aplicar_iva else 0.0
+    iva_calc = round((mensualidad_base + recargo_aplicable) * (tasa_iva_pct / 100.0), 2) if aplicar_iva else 0.0
+    total_pagar = round(
+        float(fin_estado.get("total_a_pagar") or (mensualidad_base + recargo_aplicable + iva_calc)),
+        2,
+    )
     matricula_st = str(fin_estado.get("matricula") or "CEI-EST").strip()
-    afiliado_st = str(fin_estado.get("socio_afiliado") or "").strip()
-    pct_com_st = float(fin_estado.get("pct_comision") or 0.0)
+    afiliado_st = str(fin_estado.get("afiliado_usuario") or fin_estado.get("socio_afiliado") or "").strip()
+    pct_com_st = float(fin_estado.get("porcentaje_comision") or fin_estado.get("pct_comision") or 0.0)
 
     if not (en_semana_pago or bloqueado_atraso or dias_retraso > 0):
         return
@@ -393,7 +401,9 @@ def render_boton_pago_inteligente_cei(
             st.error(
                 f"🚨 **AVISO DE PAGO VENCIDO — Bloque {ciclo_cobrar}/9 ({dias_retraso} días de retraso):** "
                 f"Monto actualizado a liquidar: **`${total_pagar:,.2f} MXN`** "
-                f"(Base `${mensualidad_base:,.2f}` + Recargo `${recargo_aplicable:,.2f}`)."
+                f"(Base `${mensualidad_base:,.2f}` + Recargo `${recargo_aplicable:,.2f}`"
+                + (f" + IVA {tasa_iva_pct:.0f}% `${iva_calc:,.2f}`" if aplicar_iva else "")
+                + ")."
             )
         else:
             st.warning(
@@ -421,6 +431,7 @@ def render_boton_pago_inteligente_cei(
                         pct_comision=pct_com_st,
                     )
                     st.session_state[f"{key_prefix}_last_checkout"] = res_chk
+                    st.rerun()
 
         with c_p2:
             if st.button(
@@ -448,12 +459,11 @@ def render_boton_pago_inteligente_cei(
                 )
             elif chk_res.get("modo_respaldo"):
                 st.info(
-                    f"🏦 **Pago por Transferencia Bancaria Directa CEI (`{chk_res['referencia']}`):**\n"
-                    f"- **Monto exacto:** `${chk_res['monto_total']:,.2f} MXN`\n"
-                    f"- **Concepto / Referencia:** `{chk_res['referencia']}`\n"
-                    f"- Una vez realizada la transferencia, pulsa **📎 Subir Comprobante de Transferencia** para acreditarlo."
+                    f"🏦 **Orden de Pago / Transferencia Bancaria CEI (`{chk_res['referencia']}`):**\n"
+                    f"- **Monto exacto a liquidar:** `${chk_res['monto_total']:,.2f} MXN`\n"
+                    f"- **Concepto / Referencia única:** `{chk_res['referencia']}`\n"
+                    f"- Una vez realizada tu transferencia o depósito, adjunta tu comprobante en **💳 Mis Pagos (9 Bloques)** para validación inmediata."
                 )
-
 
 def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False):
     """
