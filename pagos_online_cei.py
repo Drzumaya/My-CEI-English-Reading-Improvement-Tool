@@ -522,6 +522,7 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
             key="sb_treasury_channel_fil",
         )
 
+
     movimientos = []
 
     # 2. Cargar operaciones de pasarela en línea (cei_transacciones_online)
@@ -780,8 +781,10 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
             df_mov = df_mov[mask_t]
         if fil_est != "Todos":
             df_mov = df_mov[df_mov["Estatus"] == fil_est]
-        if fil_canal != "Todos los Canales":
-            df_mov = df_mov[df_mov["Canal"] == fil_canal]
+        if fil_canal == "Pasarela en Línea (Tarjeta/SPEI/OXXO)":
+            df_mov = df_mov[df_mov["Canal"].astype(str).str.contains("Pasarela", na=False)]
+        elif fil_canal == "Cobranza Institucional CEI":
+            df_mov = df_mov[df_mov["Canal"].astype(str).str.contains("Cobranza", na=False)]
 
     if df_mov.empty:
         st.info("ℹ️ No hay registros que coincidan con el filtro seleccionado.")
