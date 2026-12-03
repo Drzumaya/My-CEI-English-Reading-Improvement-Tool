@@ -571,10 +571,22 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
     for idx_r, row_ef in enumerate(ef_global.get("rows") or []):
         if not isinstance(row_ef, dict):
             continue
-        mat_r = str(row_ef.get("ID / Matrícula") or row_ef.get("Matricula") or "S/M").strip()
-        est_r = str(row_ef.get("Estudiante") or row_ef.get("Usuario") or "").strip()
+
+        mat_r = "S/M"
+        est_r = ""
+        for k_c, v_c in row_ef.items():
+            kl_c = str(k_c).lower().strip()
+            sv_c = str(v_c or "").strip()
+            if not sv_c:
+                continue
+            if "matr" in kl_c or kl_c in ("id", "id / matrícula"):
+                mat_r = sv_c
+            elif any(w in kl_c for w in ("estudiante", "alumno", "usuario", "nombre", "student")) and not est_r:
+                est_r = sv_c
+
         if not est_r:
-            continue
+            est_r = f"Alumno #{idx_r + 1}"
+
         stat_ef = str(row_ef.get("Estatus Financiero") or row_ef.get("Estatus") or "").strip()
         if "Pagado" in stat_ef or "Corriente" in stat_ef:
             stat_norm = "Pagado / Conciliado"
