@@ -6038,6 +6038,21 @@ if not (es_admin_o_staff or solo_docente or es_socio_afiliado):
         es_alumno_rvoe_prepa = False
 
 if not tiene_leccion_activa:
+    # Desplegar automáticamente el aviso y botón de PAGAR EN LÍNEA si el estudiante está en semana de pago o mora
+    if not es_admin_o_staff and not es_socio_afiliado and not solo_docente and not bool(is_owner):
+        try:
+            usr_al_inicio = str(st.session_state.get("current_user") or usuario or "").strip()
+            if usr_al_inicio:
+                fin_inicio_al = evaluar_estado_financiero_alumno(usr_al_inicio) or {}
+                from pagos_online_cei import render_boton_pago_inteligente_cei
+                render_boton_pago_inteligente_cei(
+                    usuario_estudiante=usr_al_inicio,
+                    fin_estado=fin_inicio_al,
+                    key_prefix="home_no_lesson_pay",
+                )
+        except Exception:
+            pass
+
     if en_vista_portal:
         if puede_ver_panel_educativo:
             if st.button(
@@ -6080,7 +6095,7 @@ if not tiene_leccion_activa:
                         st.session_state["active_stage_5"] = "PORTAL"
                         st.session_state["show_lesson_creator"] = False
                         st.session_state["creator_missing_fields"] = []
-                        st.session_state["active_student_workspace"] = "🏛️ Mi Preparatoria RVOE"
+                        st.session_state["active_student_workspace"] = "🏛️ Mi Preparatoria RVOE (SEC Sonora / SEP)"
                         st.rerun()
 
             col_dest_portal = c_init3 if c_init3 is not None else c_init2
@@ -6136,6 +6151,7 @@ if not tiene_leccion_activa:
                         st.rerun()
                 with c_edu_sep:
                     st.caption("Crea una lección nueva con IA o selecciona abajo una lección guardada por Folio para abrirla.")
+
 
 # Si un Docente abrió MI PORTAL DOCENTE CEI (o entró desde la App Móvil Docentes), renderizarlo directamente
 portal_q_param = str(st.query_params.get("portal") or "").strip().lower()
