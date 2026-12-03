@@ -5766,11 +5766,25 @@ try:
     )
 except Exception:
     pass
+
+try:
+    from asistencia_automatica_cei import registrar_latido_permanencia_cei
+    registrar_latido_permanencia_cei(u_login_hdr)
+except Exception:
+    pass
+
+try:
+    from pagos_online_cei import verificar_y_conciliar_retorno_stripe
+    verificar_y_conciliar_retorno_stripe(u_login_hdr)
+except Exception:
+    pass
+
 reg_padron_hdr = next(
     (r for r in (load_padron_records() or [])
      if str(r.get("Usuario") or "").strip().lower() == u_login_hdr.lower()),
     {}
 )
+
 
 mat_hdr_mostrar = str(reg_padron_hdr.get("Matricula") or reg_padron_hdr.get("ID") or "").strip()
 nom_hdr_mostrar = str(
@@ -8004,6 +8018,17 @@ if st.session_state.get("active_student_workspace"):
                 ])
                 st.dataframe(df_sp9, width="stretch", hide_index=True)
 
+            try:
+                from pagos_online_cei import render_boton_pago_inteligente_cei
+                fin_sp_online = evaluar_estado_financiero_alumno(alumno_actual_ws) or {}
+                render_boton_pago_inteligente_cei(
+                    usuario_estudiante=alumno_actual_ws,
+                    fin_estado=fin_sp_online,
+                    key_prefix="ws_pagos_9b_smart",
+                )
+            except Exception:
+                pass
+
         elif vista_est_sel == "📊 Mis Calificaciones y Boletín":
             st.subheader(f"📊 Mis Calificaciones y Boletín Oficial — {alumno_actual_ws}")
             gb_data = fetch_student_gradebook_pg(alumno_actual_ws) or {}
@@ -8063,9 +8088,17 @@ if st.session_state.get("active_student_workspace"):
                     st.caption(f"🛡️ Timbrado: `{folio_bol_str}` | {fin_al.get('mensaje_estado', 'Al corriente')}")
                 else:
                     st.error(f"🔒 Descarga pausada por atraso de {d_ret} días en Bloque {fin_al.get('ciclo_a_cobrar', 1)}.")
-                    if st.button("💳 Ir a Subir Comprobante", type="primary", width="stretch", key="ws_est_go_pay"):
-                        st.session_state["active_student_workspace"] = "💳 Mis Pagos (9 Bloques)"
-                        st.rerun()
+                    try:
+                        from pagos_online_cei import render_boton_pago_inteligente_cei
+                        render_boton_pago_inteligente_cei(
+                            usuario_estudiante=alumno_actual_ws,
+                            fin_estado=fin_al,
+                            key_prefix="ws_bol_unlock_pay",
+                        )
+                    except Exception:
+                        if st.button("💳 Ir a Subir Comprobante", type="primary", width="stretch", key="ws_est_go_pay"):
+                            st.session_state["active_student_workspace"] = "💳 Mis Pagos (9 Bloques)"
+                            st.rerun()
 
             all_recs_gb = gb_data.get("records") or []
             if topico_sel_ws == "Vista General":
