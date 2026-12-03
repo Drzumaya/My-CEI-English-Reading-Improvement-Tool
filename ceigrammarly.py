@@ -8027,6 +8027,13 @@ if st.session_state.get("active_student_workspace"):
                 f"(Promedio `{info_cat_bol.get('promedio_por_criterio', 0.0)}` lecciones por criterio gramatical en nivel **{info_cat_bol.get('nivel', niv_gb)}**)"
             )
 
+            # Visor Reactivo en Tiempo Real (4 Habilidades + Meta Aprobatoria sin descargar PDF)
+            render_visor_calificacion_tiempo_real_cei(
+                usuario_actual=alumno_actual_ws,
+                puntaje_minimo_aprobatorio=70.0,
+                compacto_en_leccion=False,
+            )
+
             topic_summary_list = gb_data.get("topic_summary") or []
             lista_topicos_disp = ["Vista General"] + [t.get("Grammar Topic", "General") for t in topic_summary_list if t.get("Grammar Topic")]
             col_f_top, col_f_pdf = st.columns([2.1, 1.4])
@@ -8085,8 +8092,6 @@ if st.session_state.get("active_student_workspace"):
                 render_boletin_asistencia_automatica_cei(usuario_estudiante=alumno_actual_ws)
             except Exception:
                 pass
-
-
 # ==============================================================================
 # PARTE 14E — SECCIÓN 3 DE 3 (FINAL): MIS LECCIONES, AUDIOS Y CIERRE FOCUS MODE
 # ==============================================================================
