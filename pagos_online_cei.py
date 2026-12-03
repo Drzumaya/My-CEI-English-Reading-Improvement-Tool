@@ -777,4 +777,238 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
         )
 
 
-   
+def ensure_dispersiones_comisiones_schema():
+    """Crea la tabla inmutable cei_dispersiones_comisiones para auditoría fiscal y contable del Owner."""
+    conn = _open_fin_pg()
+    if not conn:
+        return False
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS cei_dispersiones_comisiones (
+                        id SERIAL PRIMARY KEY,
+                        folio_poliza TEXT UNIQUE NOT NULL,
+                        socio_afiliado TEXT NOT NULL,
+                        monto_dispersado_mxn NUMERIC(12, 2) NOT NULL,
+                        metodo_dispersion TEXT DEFAULT 'Transferencia SPEI / Dispersión Directa Owner',
+                        ejecutado_por TEXT NOT NULL,
+                        notas_fiscales TEXT DEFAULT '',
+                        huella_sha256 TEXT NOT NULL,
+                        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                    );
+                """)
+        return True
+    except Exception:
+        return False
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def ejecutar_dispersion_comision_owner(
+    socio_afiliado: str,
+    monto_mxn: float,
+    ejecutado_por: str,
+    metodo_disp: str = "Transferencia SPEI / Dispersión Directa Owner",
+) -> tuple[bool, str]:
+    """Ejecuta y sella criptográficamente (SHA-256) una póliza de dispersión de comisiones para el Owner."""
+    ensure_dispersiones_comisiones_schema()
+    soc_clean = str(socio_afiliado or "").strip()
+    monto_val = round(float(monto_mxn or 0.0), 2)
+    if not soc_clean or soc_clean.lower() in ("directo", "sin afiliado", "ninguno") or monto_val <= 0:
+        return False, "No hay saldo pendiente válido para dispersar a este socio afiliado."
+
+    ahora_son = datetime.now(ZoneInfo("America/Hermosillo"))
+    folio_pol = f"DISP-CEI-{ahora_son.strftime('%Y%m%d%H%M%S')}-{abs(hash(soc_clean)) % 1000:03d}"
+    huella = hashlib.sha256(
+        f"{folio_pol}|{soc_clean}|{monto_val:.2f}|{ejecutado_por}|CEI-OWNER-DISP".encode("utf-8")
+    ).hexdigest()
+
+    conn = _open_fin_pg()
+    if not conn:
+        return False, "Sin conexión activa a PostgreSQL."
+
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO cei_dispersiones_comisiones (
+                        folio_poliza, socio_afiliado, monto_dispersado_mxn,
+                        metodo_dispersion, ejecutado_por, notas_fiscales, huella_sha256
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s);
+                """, (
+                    folio_pol,
+                    soc_clean,
+                    monto_val,
+                    metodo_disp,
+                    ejecutado_por,
+                    f"Liquidación de comisiones devengadas corte {ahora_son.strftime('%Y-%m-%d %H:%M')} Sonora",
+                    huella,
+                ))
+        return True, f"✅ Póliza **{folio_pol}** ejecutada por **`${monto_val:,.2f} MXN`** para **{soc_clean}** (SHA-256: `{huella[:16]}...`)."
+    except Exception as e_d:
+        return False, f"Error al registrar póliza de dispersión: {e_d}"
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def render_panel_dispersion_owner_cei(
+    movimientos: list[dict],
+    usuario_actual: str,
+    is_owner: bool = False,
+):
+    """
+    Módulo Exclusivo del Owner: Estado de Cuenta por Socio Afiliado, Dispersión en 1 Clic
+    con disminución inmediata del pasivo pendiente e Historial de Pólizas Selladas SHA-256.
+    """
+    ensure_dispersiones_comisiones_schema()
+    st.divider()
+    st.markdown("### 👑 Centro de Dispersión de Comisiones a Socios Afiliados (Control Exclusivo Owner)")
+
+    if not is_owner:
+        st.info("🔒 La ejecución de dispersiones de comisiones está reservada exclusivamente al perfil **Owner**.")
+        return
+
+    # 1. Agrupar comisiones devengadas por Socio Afiliado desde los movimientos conciliados
+    devengado_por_socio: dict[str, float] = {}
+    alumnos_por_socio: dict[str, set] = {}
+    for m in movimientos:
+        soc = str(m.get("Socio Afiliado") or "Directo").strip()
+        if not soc or soc.lower() in ("directo", "sin afiliado", "ninguno"):
+            continue
+        com_m = float(m.get("Comisión ($ MXN)") or 0.0)
+        devengado_por_socio[soc] = round(devengado_por_socio.get(soc, 0.0) + com_m, 2)
+        alumnos_por_socio.setdefault(soc, set()).add(str(m.get("Estudiante") or ""))
+
+    # 2. Consultar dispersiones ya ejecutadas en PostgreSQL
+    dispersado_por_socio: dict[str, float] = {}
+    historial_polizas = []
+    conn = _open_fin_pg()
+    if conn:
+        try:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT folio_poliza, socio_afiliado, monto_dispersado_mxn,
+                           metodo_dispersion, ejecutado_por, huella_sha256, created_at
+                    FROM cei_dispersiones_comisiones
+                    ORDER BY id DESC;
+                """)
+                for r in cur.fetchall():
+                    soc_db = str(r[1] or "").strip()
+                    m_db = round(float(r[2] or 0.0), 2)
+                    dispersado_por_socio[soc_db] = round(dispersado_por_socio.get(soc_db, 0.0) + m_db, 2)
+                    dt_p = r[6].astimezone(ZoneInfo("America/Hermosillo")) if r[6] else datetime.now(ZoneInfo("America/Hermosillo"))
+                    historial_polizas.append({
+                        "Fecha y Hora": dt_p.strftime("%Y-%m-%d %H:%M:%S"),
+                        "Folio Póliza": str(r[0] or ""),
+                        "Socio Afiliado": soc_db,
+                        "Monto Dispersado ($ MXN)": m_db,
+                        "Método": str(r[3] or ""),
+                        "Autorizado Por": str(r[4] or ""),
+                        "Sello SHA-256": str(r[5] or "")[:16] + "...",
+                    })
+        except Exception:
+            pass
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    todos_socios = sorted(set(devengado_por_socio.keys()) | set(dispersado_por_socio.keys()))
+    if not todos_socios:
+        st.info("ℹ️ Aún no hay socios afiliados con comisiones generadas.")
+        return
+
+    filas_estado_socios = []
+    total_devengado_global = 0.0
+    total_dispersado_global = 0.0
+    total_pendiente_global = 0.0
+
+    for soc in todos_socios:
+        dev = round(devengado_por_socio.get(soc, 0.0), 2)
+        disp = round(dispersado_por_socio.get(soc, 0.0), 2)
+        pend = round(max(0.0, dev - disp), 2)
+        total_devengado_global += dev
+        total_dispersado_global += disp
+        total_pendiente_global += pend
+        filas_estado_socios.append({
+            "Socio Afiliado": soc,
+            "Alumnos Referidos": len(alumnos_por_socio.get(soc, set())),
+            "Devengado Total ($ MXN)": dev,
+            "Ya Dispersado ($ MXN)": disp,
+            "Saldo Pendiente por Pagar ($ MXN)": pend,
+            "Estatus": "✅ Liquidado ($0.00)" if pend <= 0.0 else "🟡 Pendiente de Dispersión",
+        })
+
+    c_d1, c_d2, c_d3 = st.columns(3)
+    c_d1.metric("📈 Comisiones Devengadas Totales", f"${total_devengado_global:,.2f} MXN")
+    c_d2.metric("✅ Comisiones Ya Dispersadas", f"${total_dispersado_global:,.2f} MXN")
+    c_d3.metric(
+        "⏳ Pasivo Pendiente por Dispersar",
+        f"${total_pendiente_global:,.2f} MXN",
+        "Disminuye al instante al dispersar",
+    )
+
+    st.dataframe(pd.DataFrame(filas_estado_socios), width="stretch", hide_index=True)
+
+    # 3. Panel de Dispersión en Un Solo Clic
+    socios_con_saldo = [f for f in filas_estado_socios if f["Saldo Pendiente por Pagar ($ MXN)"] > 0]
+    if socios_con_saldo:
+        st.markdown("#### ⚡ Ejecutar Dispersión en Un Solo Clic")
+        for idx_s, item_s in enumerate(socios_con_saldo):
+            soc_nom = item_s["Socio Afiliado"]
+            saldo_p = item_s["Saldo Pendiente por Pagar ($ MXN)"]
+            col_s1, col_s2, col_s3 = st.columns([1.8, 1.2, 1.4])
+            with col_s1:
+                st.write(f"🤝 **{soc_nom}** — Saldo pendiente: **`${saldo_p:,.2f} MXN`**")
+            with col_s2:
+                metodo_sel = st.selectbox(
+                    "Canal:",
+                    ["SPEI Bancario", "Transferencia Directa", "Efectivo / Caja"],
+                    index=0,
+                    label_visibility="collapsed",
+                    key=f"sb_disp_met_{idx_s}_{soc_nom}",
+                )
+            with col_s3:
+                if st.button(
+                    f"💸 Dispersar ${saldo_p:,.2f} MXN",
+                    type="primary",
+                    width="stretch",
+                    key=f"btn_disp_1click_{idx_s}_{soc_nom}",
+                ):
+                    ok_d, msg_d = ejecutar_dispersion_comision_owner(
+                        socio_afiliado=soc_nom,
+                        monto_mxn=saldo_p,
+                        ejecutado_por=usuario_actual,
+                        metodo_disp=metodo_sel,
+                    )
+                    if ok_d:
+                        st.cache_data.clear()
+                        st.success(msg_d)
+                        st.rerun()
+                    else:
+                        st.error(msg_d)
+    else:
+        st.success("🏆 Todos los socios afiliados están liquidados al 100% (`$0.00 MXN` de pasivo pendiente).")
+
+    if historial_polizas:
+        with st.expander(f"📜 Historial de Pólizas de Dispersión Ejecutadas ({len(historial_polizas)})", expanded=False):
+            df_pol = pd.DataFrame(historial_polizas)
+            st.dataframe(df_pol, width="stretch", hide_index=True)
+            fecha_hoy_str = str(datetime.now(ZoneInfo("America/Hermosillo")).date())
+            st.download_button(
+                label="📥 Descargar Pólizas de Dispersión Fiscal (CSV)",
+                data=df_pol.to_csv(index=False).encode("utf-8-sig"),
+                file_name=f"Polizas_Dispersion_CEI_{fecha_hoy_str}.csv",
+                mime="text/csv",
+                key="btn_dl_polizas_disp_csv",
+            )
+
