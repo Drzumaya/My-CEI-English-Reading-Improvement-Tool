@@ -11613,6 +11613,35 @@ if has_lesson_now and stage_5_now != "PORTAL":
 # PARTE 16 — BLOQUE 2-A: VENTANA MAESTRA 2 (VIDEO ACTIVO + CRONÓMETRO 25%)
 # ==============================================================================
     elif stage_5_now == "VIEWING":
+        if "show_my_score_drawer" not in st.session_state:
+            st.session_state["show_my_score_drawer"] = False
+
+        c_vw_hdr1, c_vw_hdr2 = st.columns([2.4, 1.2])
+        with c_vw_hdr1:
+            st.subheader("🎬 2. VIEWING, LISTENING & WRITING (45%)")
+        with c_vw_hdr2:
+            st.write("")
+            lbl_my_score_vw = (
+                "✖️ Cerrar MY SCORE"
+                if st.session_state.get("show_my_score_drawer")
+                else "🏆 MY SCORE"
+            )
+            if st.button(
+                lbl_my_score_vw,
+                type="primary",
+                width="stretch",
+                key="btn_toggle_my_score_drawer_viewing"
+            ):
+                st.session_state["show_my_score_drawer"] = not st.session_state.get("show_my_score_drawer", False)
+                st.rerun()
+
+        if st.session_state.get("show_my_score_drawer"):
+            render_visor_calificacion_tiempo_real_cei(
+                usuario_actual=str(st.session_state.get("current_user") or usuario).strip(),
+                puntaje_minimo_aprobatorio=70.0,
+                compacto_en_leccion=False,
+            )
+
         from video_rubric_evaluator import render_criterios_video_plegable, render_rubrica_video_plegable
 
         vid_stage = st.session_state.get("current_lesson_video") or {}
