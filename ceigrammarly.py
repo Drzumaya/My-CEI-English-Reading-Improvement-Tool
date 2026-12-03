@@ -7345,6 +7345,14 @@ tiene_acceso_admin_portal = bool(
     or can("Ver_Visor_Pagos")
 )
 
+# Apertura directa si el usuario entra por enlace de invitación ZUMI (?zumi_sala=...)
+if str(st.query_params.get("zumi_sala") or "").strip():
+    st.session_state["active_stage_5"] = "PORTAL"
+    if tiene_acceso_admin_portal:
+        st.session_state["active_admin_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+    else:
+        st.session_state["active_student_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+
 if is_owner:
     try:
         from respaldo_cei import verificar_y_disparar_respaldo_automatico_owner
@@ -7381,6 +7389,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
             ]
         elif is_faculty_desktop and not es_admin_o_staff and not is_owner:
             opciones_p_adm = [
+                "📹 ZUMI (Videollamada en Vivo)",
                 "📋 Pase de Lista y Asistencia",
                 "🧑‍🏫 Plantilla y Portal Docente",
                 "📚 Ver Lecciones Creadas",
@@ -7388,6 +7397,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
             ]
         else:
             opciones_p_adm = [
+                "📹 ZUMI (Videollamada en Vivo)",
                 "💳 Cobranza Mensual e IVA",
                 "💰 Visor de Pagos y Tesorería",
                 "📊 Estados Financieros",
@@ -7415,11 +7425,13 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                 "🔄 Autoactualización de Librerías"
             ])
 
-        idx_def_adm = (
-            opciones_p_adm.index("🤝 Alta de Socios Afiliados")
-            if (not is_owner and not es_socio_afiliado and can("Editar_Terminos_Afiliacion") and "🤝 Alta de Socios Afiliados" in opciones_p_adm)
-            else 0
-        )
+        if st.session_state.get("active_admin_workspace") in opciones_p_adm:
+            idx_def_adm = opciones_p_adm.index(st.session_state["active_admin_workspace"])
+        elif not is_owner and not es_socio_afiliado and can("Editar_Terminos_Afiliacion") and "🤝 Alta de Socios Afiliados" in opciones_p_adm:
+            idx_def_adm = opciones_p_adm.index("🤝 Alta de Socios Afiliados")
+        else:
+            idx_def_adm = 0
+
         col_mod_sel, col_mod_back = st.columns([2.5, 1.3])
         with col_mod_sel:
             sel_adm = st.selectbox(
@@ -7443,6 +7455,16 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                     key="btn_global_close_admin_back_lesson",
                     on_click=_cerrar_panel_y_volver_leccion
                 )
+
+        if st.session_state.get("active_admin_workspace") == "📹 ZUMI (Videollamada en Vivo)":
+            from zumi_videollamadas_cei import render_centro_zumi_cei
+            render_centro_zumi_cei(
+                usuario_actual=usr_portal_act,
+                rol_actual=str(st.session_state.get("user_role") or "Docente"),
+                is_owner=is_owner,
+                es_docente_o_admin=True,
+            )
+            st.stop()
 
         if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
             from pagos_online_cei import render_visor_tesoreria_pagos_cei
@@ -7493,6 +7515,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
             es_prepa_rvoe_est = False
 
         opciones_p_est = [
+            "📹 ZUMI (Videollamada en Vivo)",
             "💳 Mis Pagos (9 Bloques)",
             "📅 Mi Asistencia y Puntualidad",
             "📊 Mis Calificaciones y Boletín",
@@ -7503,9 +7526,19 @@ if st.session_state.get("active_stage_5") == "PORTAL":
         if es_prepa_rvoe_est:
             opciones_p_est.insert(0, "🏛️ Mi Preparatoria RVOE (SEC Sonora / SEP)")
 
+        idx_est_def = (
+            opciones_p_est.index(st.session_state["active_student_workspace"])
+            if st.session_state.get("active_student_workspace") in opciones_p_est
+            else 0
+        )
         col_est_sel, col_est_back = st.columns([2.5, 1.3])
         with col_est_sel:
-            sel_est = st.selectbox("Seleccionar herramienta estudiantil:", opciones_p_est, key="sb_stage5_est_mod")
+            sel_est = st.selectbox(
+                "Seleccionar herramienta estudiantil:",
+                opciones_p_est,
+                index=idx_est_def,
+                key="sb_stage5_est_mod"
+            )
             if st.session_state.get("active_stage_5") == "PORTAL":
                 st.session_state["active_student_workspace"] = sel_est
         with col_est_back:
@@ -7518,6 +7551,16 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                     key="btn_global_close_est_back_lesson",
                     on_click=_cerrar_panel_y_volver_leccion
                 )
+
+        if st.session_state.get("active_student_workspace") == "📹 ZUMI (Videollamada en Vivo)":
+            from zumi_videollamadas_cei import render_centro_zumi_cei
+            render_centro_zumi_cei(
+                usuario_actual=usr_portal_act,
+                rol_actual="Estudiante",
+                is_owner=False,
+                es_docente_o_admin=False,
+            )
+            st.stop()
 
         if st.session_state.get("active_student_workspace") == "🏛️ Mi Preparatoria RVOE (SEC Sonora / SEP)":
             from control_escolar_rvoe import render_portal_estudiante_prepa_rvoe
