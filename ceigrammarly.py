@@ -10133,7 +10133,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                             st.cache_data.clear()
                             st.rerun()
 
-                with tab_ind:
+                               with tab_ind:
                     padron_fin = load_padron_records() or []
                     estudiantes_fin = [r for r in padron_fin if str(r.get("Rol", "")).lower() in ["estudiante", "student", "alumno"]]
                     afiliados_fin = [str(r.get("Usuario", "")).strip() for r in padron_fin if str(r.get("Rol", "")).lower() in ["socio afiliado", "afiliado", "affiliate", "socio"]]
@@ -10151,7 +10151,30 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                             nueva_fecha_ini = st.date_input("🎓 Fecha de Inicio de Clases:", value=estado_f.get("fecha_inicio"), disabled=not puede_editar_inicio, key="inp_f_ini")
                             nuevo_tel_wa = st.text_input("📱 WhatsApp del Estudiante:", value=str(estado_f.get("telefono_whatsapp") or ""), key="inp_tel_wa")
                             nueva_mensualidad = st.number_input("Mensualidad Base ($):", min_value=0.0, value=float(estado_f.get("mensualidad_base") or 0.0), step=100.0, disabled=not puede_editar_inicio, key="inp_m_base")
-                            nuevo_aplicar_iva = st.checkbox("Aplicar +16% de IVA sobre subtotal", value=bool(estado_f.get("aplicar_iva")), disabled=not puede_gestionar_iva, key="chk_iva_al")
+
+                            c_iva1, c_iva2 = st.columns([1.15, 1.35])
+                            with c_iva1:
+                                nuevo_aplicar_iva = st.checkbox(
+                                    "Aplicar IVA sobre subtotal",
+                                    value=bool(estado_f.get("aplicar_iva")),
+                                    disabled=not puede_gestionar_iva,
+                                    key=f"chk_iva_al_{est_objetivo}"
+                                )
+                            tasa_iva_guardada = float(estado_f.get("tasa_iva_pct") or 16.0)
+                            idx_tasa_def = 1 if abs(tasa_iva_guardada - 8.0) < 0.1 else 0
+                            with c_iva2:
+                                sel_tasa_iva_lbl = st.selectbox(
+                                    "Ubicación / Tasa IVA:",
+                                    [
+                                        "16% — General (Interior del País)",
+                                        "8% — Franja Fronteriza (Agua Prieta / Norte)",
+                                    ],
+                                    index=idx_tasa_def,
+                                    disabled=(not puede_gestionar_iva or not nuevo_aplicar_iva),
+                                    key=f"sb_tasa_iva_al_{est_objetivo}"
+                                )
+                            tasa_iva_elegida = 8.0 if sel_tasa_iva_lbl.startswith("8%") else 16.0
+
                             opciones_aff = ["Sin Afiliado"] + afiliados_fin
                             aff_curr = str(estado_f.get("afiliado_usuario") or "").strip()
                             idx_aff = opciones_aff.index(aff_curr) if aff_curr in opciones_aff else 0
@@ -10162,7 +10185,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                             ajuste_lbl_f = str(estado_f.get("ajuste_label") or "")
                             ajuste_vivo = 0.0 if not reglas_inc_act else (round(nueva_mensualidad * 0.05, 2) if "Recargo" in ajuste_lbl_f else round(-nueva_mensualidad * 0.07, 2))
                             subtotal_vivo = round(nueva_mensualidad + ajuste_vivo, 2)
-                            iva_vivo = round(subtotal_vivo * 0.16, 2) if nuevo_aplicar_iva else 0.0
+                            iva_vivo = round(subtotal_vivo * (tasa_iva_elegida / 100.0), 2) if nuevo_aplicar_iva else 0.0
                             total_vivo = round(subtotal_vivo + iva_vivo, 2)
 
                             if st.button("💾 Guardar Configuración", type="primary", key="btn_save_fin"):
@@ -10171,9 +10194,30 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                     est_objetivo, nueva_fecha_ini, nueva_mensualidad, nuevo_aplicar_iva,
                                     aff_s, nuevo_pct_com, fecha_inscripcion_val=nueva_fecha_ins, telefono_whatsapp_val=nuevo_tel_wa
                                 ):
+                                    conn_tasa = _open_legal_pg_conn()
+                                    if conn_tasa:
+                                        try:
+                                            with conn_tasa:
+                                                with conn_tasa.cursor() as cur_ts:
+                                                    cur_ts.execute("""
+                                                        ALTER TABLE users_padron
+                                                        ADD COLUMN IF NOT EXISTS tasa_iva_pct NUMERIC(5, 2) DEFAULT 16.00;
+                                                    """)
+                                                    cur_ts.execute("""
+                                                        UPDATE users_padron
+                                                        SET tasa_iva_pct = %s
+                                                        WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s));
+                                                    """, (tasa_iva_elegida if nuevo_aplicar_iva else 0.0, est_objetivo))
+                                        finally:
+                                            try:
+                                                conn_tasa.close()
+                                            except Exception:
+                                                pass
                                     st.cache_data.clear()
-                                    st.success(f"✅ Guardado. Total: ${total_vivo:,.2f} MXN")
+                                    etq_iva_ok = f" (IVA {tasa_iva_elegida:.0f}%)" if nuevo_aplicar_iva else " (Sin IVA)"
+                                    st.success(f"✅ Guardado{etq_iva_ok}. Total: ${total_vivo:,.2f} MXN")
                                     st.rerun()
+
 
                         with metrics_placeholder:
                             f1, f2, f3, f4 = st.columns(4)
