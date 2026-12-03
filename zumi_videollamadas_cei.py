@@ -237,6 +237,7 @@ def _render_sala_webrtc_zumi(
         f"&userInfo.displayName=%22{encoded_user}%22"
     )
 
+
     zumi_html = f"""<!DOCTYPE html>
 <html lang="es">
 <head>
