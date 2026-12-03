@@ -5827,6 +5827,32 @@ with col_logout:
         st.query_params.clear()
         st.rerun()
 
+    st.markdown(
+        """
+        <style>
+        div[data-testid="stButton"] button[kind="primary"][data-testid="stBaseButton-primary"] {
+            background-color: #1d4ed8 !important;
+            border-color: #1e40af !important;
+            color: #ffffff !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    if st.button(
+        "📹 ZUMI",
+        type="primary",
+        width="stretch",
+        key="btn_top_header_zumi_blue",
+        help="Abrir ZUMI — Plataforma Oficial de Videollamadas CEI",
+    ):
+        st.session_state["active_stage_5"] = "PORTAL"
+        st.session_state["show_lesson_creator"] = False
+        st.session_state["creator_missing_fields"] = []
+        st.session_state["active_admin_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+        st.session_state["active_student_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+        st.rerun()
+
     if puede_ver_qr_hdr:
         mostrar_qr_hdr_now = st.toggle(
             "📲 QR Apps",
