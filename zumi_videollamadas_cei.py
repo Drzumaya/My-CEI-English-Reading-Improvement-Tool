@@ -205,8 +205,8 @@ def _render_sala_webrtc_zumi(
     altura_px: int = 680,
 ):
     """
-    Motor WebRTC HD directo de ZUMI con iframe nativo habilitado para cámara, micrófono
-    y compartir pantalla, más barra de controles activa estilo Zoom.
+    Motor WebRTC HD directo de ZUMI con controles nativos internos de Audio/Cámara/Pantalla/Chat
+    y barra inferior de herramientas de aula 100% activas (Pizarra, Copiar Link, Reconectar, Maximizar).
     """
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
     user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
@@ -214,6 +214,15 @@ def _render_sala_webrtc_zumi(
     badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
     mute_flag = "false" if es_moderador else "true"
     encoded_user = html_lib.escape(nombre_participante.replace('"', ""), quote=True)
+
+    base_app = "https://streamlit.app"
+    try:
+        u_s = str(st.secrets.get("APP_BASE_URL") or "").strip().rstrip("/")
+        if u_s.startswith("http"):
+            base_app = u_s
+    except Exception:
+        pass
+    invite_url_esc = html_lib.escape(f"{base_app}/?zumi_sala={sala_clean}", quote=True)
 
     iframe_src = (
         f"https://ffmuc.net{sala_clean}"
@@ -247,7 +256,7 @@ def _render_sala_webrtc_zumi(
   .zumi-main {{ flex: 1; display: flex; width: 100%; background: #090d16; overflow: hidden; }}
   #zumi-iframe {{ flex: 1; width: 100%; height: 100%; border: none; }}
   #zumi-board {{
-    width: 310px; background: #1e293b; border-left: 2px solid #38bdf8; padding: 12px;
+    width: 320px; background: #1e293b; border-left: 2px solid #38bdf8; padding: 12px;
     display: none; flex-direction: column; gap: 8px;
   }}
   #zumi-board textarea {{
@@ -255,9 +264,11 @@ def _render_sala_webrtc_zumi(
     border-radius: 8px; padding: 10px; font-size: 13px; resize: none;
   }}
   .zumi-dock {{
-    display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px;
-    background: #111827; padding: 10px 12px; border-top: 1px solid #1e293b;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    background: #111827; padding: 10px 14px; border-top: 1px solid #1e293b;
   }}
+  .zumi-hint {{ font-size: 11px; color: #94a3b8; font-weight: 600; }}
+  .zumi-actions {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }}
   .zbtn {{
     border: 1px solid #334155; background: #1e293b; color: #f8fafc;
     border-radius: 10px; padding: 7px 13px; font-size: 12px; font-weight: 700;
@@ -294,34 +305,22 @@ def _render_sala_webrtc_zumi(
     <div id="zumi-board">
       <div style="font-weight:800;font-size:13px;color:#38bdf8;">📝 Pizarra y Vocabulario en Vivo</div>
       <textarea id="zumiNotes" placeholder="Escribe aquí vocabulario, ejemplos gramaticales o notas de la clase..."></textarea>
-      <button type="button" class="zbtn" onclick="copyNotes()">📋 Copiar Notas</button>
+      <button type="button" class="zbtn" id="btnCopyNotes" onclick="copyNotes()">📋 Copiar Notas</button>
     </div>
   </div>
 
   <div class="zumi-dock">
-    <button type="button" class="zbtn" onclick="sendJitsiCmd('toggleAudio')">🎙️ Audio</button>
-    <button type="button" class="zbtn" onclick="sendJitsiCmd('toggleVideo')">📷 Cámara</button>
-    <button type="button" class="zbtn" onclick="sendJitsiCmd('toggleShareScreen')">🖥️ Compartir Pantalla</button>
-    <button type="button" class="zbtn" onclick="sendJitsiCmd('toggleRaiseHand')">✋ Mano</button>
-    <button type="button" class="zbtn" onclick="sendJitsiCmd('toggleChat')">💬 Chat</button>
-    <button type="button" class="zbtn" onclick="sendJitsiCmd('toggleTileView')">⊞ Galería</button>
-    <button type="button" class="zbtn" id="btnBoard" onclick="toggleBoard()">📝 Pizarra</button>
-    <button type="button" class="zbtn" onclick="goFullScreen()">⛶ Maximizar</button>
-    <a class="zlink" href="{iframe_src}" target="_blank" rel="noopener noreferrer">↗ Abrir Pantalla Completa HD</a>
+    <span class="zumi-hint">💡 Usa los controles internos del video para 🎙️ Audio, 📷 Cámara, 🖥️ Pantalla y 💬 Chat</span>
+    <div class="zumi-actions">
+      <button type="button" class="zbtn" id="btnBoard" onclick="toggleBoard()">📝 Pizarra</button>
+      <button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Copiar Invitación</button>
+      <button type="button" class="zbtn" onclick="reloadStream()">🔄 Reconectar</button>
+      <button type="button" class="zbtn" onclick="goFullScreen()">⛶ Maximizar</button>
+      <a class="zlink" href="{iframe_src}" target="_blank" rel="noopener noreferrer">↗ Pantalla Completa HD</a>
+    </div>
   </div>
 
   <script>
-    function sendJitsiCmd(cmdName) {{
-      const frame = document.getElementById('zumi-iframe');
-      if (!frame || !frame.contentWindow) return;
-      try {{
-        frame.contentWindow.postMessage(JSON.stringify({{
-          type: 'command',
-          name: cmdName
-        }}), '*');
-      }} catch (e) {{}}
-    }}
-
     function toggleBoard() {{
       const b = document.getElementById('zumi-board');
       const btn = document.getElementById('btnBoard');
@@ -332,9 +331,26 @@ def _render_sala_webrtc_zumi(
 
     function copyNotes() {{
       const txt = document.getElementById('zumiNotes').value;
+      const btn = document.getElementById('btnCopyNotes');
       if (navigator.clipboard && txt) {{
         navigator.clipboard.writeText(txt);
+        btn.innerText = '✅ ¡Notas Copiadas!';
+        setTimeout(() => {{ btn.innerText = '📋 Copiar Notas'; }}, 2000);
       }}
+    }}
+
+    function copyInvite() {{
+      const btn = document.getElementById('btnInvite');
+      if (navigator.clipboard) {{
+        navigator.clipboard.writeText('{invite_url_esc}');
+        btn.innerText = '✅ ¡Enlace Copiado!';
+        setTimeout(() => {{ btn.innerText = '🔗 Copiar Invitación'; }}, 2200);
+      }}
+    }}
+
+    function reloadStream() {{
+      const frame = document.getElementById('zumi-iframe');
+      if (frame) frame.src = frame.src;
     }}
 
     function goFullScreen() {{
