@@ -202,17 +202,29 @@ def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
     es_moderador: bool = False,
-    altura_px: int = 660,
+    altura_px: int = 680,
 ):
     """
-    Motor WebRTC HD de ZUMI con permisos explícitos de cámara/micrófono/pantalla,
-    servidor abierto sin pantalla negra y barra completa de controles estilo Zoom.
+    Motor WebRTC HD directo de ZUMI con iframe nativo habilitado para cámara, micrófono
+    y compartir pantalla, más barra de controles activa estilo Zoom.
     """
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
     user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
     sala_esc = html_lib.escape(sala_clean, quote=True)
     badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
-    direct_hd_url = f"https://ffmuc.net{sala_clean}#userInfo.displayName=%22{html_lib.escape(nombre_participante)}%22"
+    mute_flag = "false" if es_moderador else "true"
+    encoded_user = html_lib.escape(nombre_participante.replace('"', ""), quote=True)
+
+    iframe_src = (
+        f"https://ffmuc.net{sala_clean}"
+        f"#config.prejoinPageEnabled=false"
+        f"&config.startWithAudioMuted={mute_flag}"
+        f"&config.startWithVideoMuted=false"
+        f"&config.disableDeepLinking=true"
+        f"&interfaceConfig.SHOW_JITSI_WATERMARK=false"
+        f"&interfaceConfig.SHOW_WATERMARK_FOR_GUESTS=false"
+        f"&userInfo.displayName=%22{encoded_user}%22"
+    )
 
     zumi_html = f"""<!DOCTYPE html>
 <html lang="es">
@@ -232,7 +244,16 @@ def _render_sala_webrtc_zumi(
   }}
   .zumi-brand {{ font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 8px; }}
   .zumi-pill {{ background: rgba(255,255,255,0.16); padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; }}
-  #zumi-stage {{ flex: 1; width: 100%; background: #090d16; position: relative; overflow: hidden; }}
+  .zumi-main {{ flex: 1; display: flex; width: 100%; background: #090d16; overflow: hidden; }}
+  #zumi-iframe {{ flex: 1; width: 100%; height: 100%; border: none; }}
+  #zumi-board {{
+    width: 310px; background: #1e293b; border-left: 2px solid #38bdf8; padding: 12px;
+    display: none; flex-direction: column; gap: 8px;
+  }}
+  #zumi-board textarea {{
+    flex: 1; width: 100%; background: #0f172a; color: #f8fafc; border: 1px solid #475569;
+    border-radius: 8px; padding: 10px; font-size: 13px; resize: none;
+  }}
   .zumi-dock {{
     display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px;
     background: #111827; padding: 10px 12px; border-top: 1px solid #1e293b;
@@ -243,13 +264,12 @@ def _render_sala_webrtc_zumi(
     cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s;
   }}
   .zbtn:hover {{ background: #2563eb; border-color: #60a5fa; transform: translateY(-1px); }}
-  .zbtn.active-warn {{ background: #dc2626; border-color: #f87171; }}
-  .zbtn.end-call {{ background: #b91c1c; border-color: #ef4444; }}
-  .zbtn.end-call:hover {{ background: #991b1b; }}
+  .zbtn.on {{ background: #1d4ed8; border-color: #60a5fa; }}
   .zlink {{
     text-decoration: none; background: #0f766e; border: 1px solid #14b8a6; color: #fff;
     border-radius: 10px; padding: 7px 13px; font-size: 12px; font-weight: 700;
   }}
+  .zlink:hover {{ background: #0d9488; }}
 </style>
 </head>
 <body>
@@ -264,73 +284,68 @@ def _render_sala_webrtc_zumi(
     </div>
   </div>
 
-  <div id="zumi-stage"></div>
-
-  <div class="zumi-dock">
-    <button type="button" class="zbtn" id="btnMic" onclick="zumiCmd('toggleAudio')">🎙️ Silenciar / Audio</button>
-    <button type="button" class="zbtn" id="btnCam" onclick="zumiCmd('toggleVideo')">📷 Cámara On/Off</button>
-    <button type="button" class="zbtn" onclick="zumiCmd('toggleShareScreen')">🖥️ Compartir Pantalla</button>
-    <button type="button" class="zbtn" onclick="zumiCmd('toggleRaiseHand')">✋ Levantar Mano</button>
-    <button type="button" class="zbtn" onclick="zumiCmd('toggleChat')">💬 Chat en Vivo</button>
-    <button type="button" class="zbtn" onclick="zumiCmd('toggleTileView')">⊞ Vista Galería</button>
-    <a class="zlink" href="{direct_hd_url}" target="_blank" rel="noopener noreferrer">↗ Abrir Pantalla Completa HD</a>
-    <button type="button" class="zbtn end-call" onclick="zumiCmd('hangup')">📴 Colgar</button>
+  <div class="zumi-main">
+    <iframe
+      id="zumi-iframe"
+      src="{iframe_src}"
+      allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; clipboard-write *"
+      allowfullscreen="true">
+    </iframe>
+    <div id="zumi-board">
+      <div style="font-weight:800;font-size:13px;color:#38bdf8;">📝 Pizarra y Vocabulario en Vivo</div>
+      <textarea id="zumiNotes" placeholder="Escribe aquí vocabulario, ejemplos gramaticales o notas de la clase..."></textarea>
+      <button type="button" class="zbtn" onclick="copyNotes()">📋 Copiar Notas</button>
+    </div>
   </div>
 
-  <script src="https://ffmuc.netexternal_api.js"></script>
+  <div class="zumi-dock">
+    <button type="button" class="zbtn" onclick="sendJitsiCmd('toggleAudio')">🎙️ Audio</button>
+    <button type="button" class="zbtn" onclick="sendJitsiCmd('toggleVideo')">📷 Cámara</button>
+    <button type="button" class="zbtn" onclick="sendJitsiCmd('toggleShareScreen')">🖥️ Compartir Pantalla</button>
+    <button type="button" class="zbtn" onclick="sendJitsiCmd('toggleRaiseHand')">✋ Mano</button>
+    <button type="button" class="zbtn" onclick="sendJitsiCmd('toggleChat')">💬 Chat</button>
+    <button type="button" class="zbtn" onclick="sendJitsiCmd('toggleTileView')">⊞ Galería</button>
+    <button type="button" class="zbtn" id="btnBoard" onclick="toggleBoard()">📝 Pizarra</button>
+    <button type="button" class="zbtn" onclick="goFullScreen()">⛶ Maximizar</button>
+    <a class="zlink" href="{iframe_src}" target="_blank" rel="noopener noreferrer">↗ Abrir Pantalla Completa HD</a>
+  </div>
+
   <script>
-    let zumiApi = null;
-    try {{
-      const domain = 'meet.ffmuc.net';
-      const options = {{
-        roomName: '{sala_esc}',
-        width: '100%',
-        height: '100%',
-        parentNode: document.querySelector('#zumi-stage'),
-        lang: 'es',
-        userInfo: {{
-          displayName: '{user_esc}'
-        }},
-        configOverwrite: {{
-          startWithAudioMuted: {str(not es_moderador).lower()},
-          startWithVideoMuted: false,
-          prejoinPageEnabled: false,
-          disableDeepLinking: true,
-          enableWelcomePage: false
-        }},
-        interfaceConfigOverwrite: {{
-          SHOW_JITSI_WATERMARK: false,
-          SHOW_WATERMARK_FOR_GUESTS: false,
-          APP_NAME: 'ZUMI — Career English Institute',
-          TOOLBAR_BUTTONS: [
-            'microphone', 'camera', 'desktop', 'chat', 'raisehand',
-            'participants-pane', 'tileview', 'fullscreen', 'settings', 'hangup'
-          ]
-        }}
-      }};
-      zumiApi = new JitsiMeetExternalAPI(domain, options);
-      const innerIframe = document.querySelector('#zumi-stage iframe');
-      if (innerIframe) {{
-        innerIframe.setAttribute('allow', 'camera *; microphone *; display-capture *; fullscreen *; autoplay *; clipboard-write *');
-      }}
-    }} catch (err) {{
-      document.getElementById('zumi-stage').innerHTML =
-        '<div style="padding:30px;text-align:center;color:#e2e8f0;">' +
-        '<h3>📹 Aula Virtual ZUMI Lista</h3>' +
-        '<p style="margin:10px 0;">Si tu navegador bloqueó la cámara integrada, pulsa el botón verde <b>↗ Abrir Pantalla Completa HD</b> abajo.</p>' +
-        '</div>';
+    function sendJitsiCmd(cmdName) {{
+      const frame = document.getElementById('zumi-iframe');
+      if (!frame || !frame.contentWindow) return;
+      try {{
+        frame.contentWindow.postMessage(JSON.stringify({{
+          type: 'command',
+          name: cmdName
+        }}), '*');
+      }} catch (e) {{}}
     }}
 
-    function zumiCmd(command) {{
-      if (zumiApi) {{
-        try {{ zumiApi.executeCommand(command); }} catch (e) {{}}
+    function toggleBoard() {{
+      const b = document.getElementById('zumi-board');
+      const btn = document.getElementById('btnBoard');
+      const isOpen = (b.style.display === 'flex');
+      b.style.display = isOpen ? 'none' : 'flex';
+      btn.classList.toggle('on', !isOpen);
+    }}
+
+    function copyNotes() {{
+      const txt = document.getElementById('zumiNotes').value;
+      if (navigator.clipboard && txt) {{
+        navigator.clipboard.writeText(txt);
       }}
+    }}
+
+    function goFullScreen() {{
+      const el = document.getElementById('zumi-iframe');
+      if (el.requestFullscreen) el.requestFullscreen();
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
     }}
   </script>
 </body>
 </html>"""
     components.html(zumi_html, height=altura_px + 6, scrolling=False)
-
 
 
 
