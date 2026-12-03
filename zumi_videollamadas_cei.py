@@ -9,7 +9,7 @@ import re
 import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
-
+import urllib.parse
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
@@ -205,15 +205,15 @@ def _render_sala_webrtc_zumi(
     altura_px: int = 680,
 ):
     """
-    Motor WebRTC HD directo de ZUMI con controles internos siempre visibles
-    y barra inferior de herramientas 100% funcionales.
+    Motor WebRTC HD nativo de ZUMI (sin bloqueo X-Frame-Options) con cámara, micrófono,
+    compartir pantalla, pizarra lateral y barra inferior 100% visible y funcional.
     """
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
+    room_id_vdo = re.sub(r"[^a-zA-Z0-9]", "", sala_clean)[:28] or "CEIZUMIGENERAL"
     user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
     sala_esc = html_lib.escape(sala_clean, quote=True)
     badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
-    mute_flag = "false" if es_moderador else "true"
-    encoded_user = html_lib.escape(nombre_participante.replace('"', ""), quote=True)
+    label_url = urllib.parse.quote(str(nombre_participante or "Participante CEI")[:24])
 
     base_app = "https://streamlit.app"
     try:
@@ -224,19 +224,14 @@ def _render_sala_webrtc_zumi(
         pass
     invite_url_esc = html_lib.escape(f"{base_app}/?zumi_sala={sala_clean}", quote=True)
 
+    # Motor WebRTC P2P abierto (permite embed cross-origin sin pantalla negra)
+    mute_param = "" if es_moderador else "&mute"
     iframe_src = (
-        f"https://ffmuc.net{sala_clean}"
-        f"#config.prejoinPageEnabled=false"
-        f"&config.startWithAudioMuted={mute_flag}"
-        f"&config.startWithVideoMuted=false"
-        f"&config.disableDeepLinking=true"
-        f"&config.toolbarConfig.alwaysVisible=true"
-        f"&interfaceConfig.TOOLBAR_ALWAYS_VISIBLE=true"
-        f"&interfaceConfig.SHOW_JITSI_WATERMARK=false"
-        f"&interfaceConfig.SHOW_WATERMARK_FOR_GUESTS=false"
-        f"&userInfo.displayName=%22{encoded_user}%22"
+        f"https://vdo.ninja{room_id_vdo}"
+        f"&label={label_url}"
+        f"&webcam&autostart&cleanish{mute_param}"
     )
-
+    external_hd_url = f"https://vdo.ninja{room_id_vdo}&label={label_url}&webcam"
 
     zumi_html = f"""<!DOCTYPE html>
 <html lang="es">
@@ -245,41 +240,48 @@ def _render_sala_webrtc_zumi(
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-  body {{
+  html, body {{
+    width: 100%; height: 100%; overflow: hidden;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background: #0b1120; color: #f8fafc; display: flex; flex-direction: column; height: {altura_px}px;
+    background: #0b1120; color: #f8fafc;
+    display: flex; flex-direction: column;
   }}
   .zumi-top {{
-    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    flex-shrink: 0;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;
     background: linear-gradient(90deg, #0f172a 0%, #1d4ed8 100%);
     padding: 8px 14px; border-bottom: 2px solid #38bdf8;
   }}
   .zumi-brand {{ font-weight: 800; font-size: 13px; display: flex; align-items: center; gap: 8px; }}
   .zumi-pill {{ background: rgba(255,255,255,0.16); padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; }}
-  .zumi-main {{ flex: 1; display: flex; width: 100%; background: #090d16; overflow: hidden; }}
-  #zumi-iframe {{ flex: 1; width: 100%; height: 100%; border: none; }}
+  .zumi-main {{
+    flex: 1 1 auto; min-height: 0; display: flex; width: 100%; background: #090d16; overflow: hidden;
+  }}
+  #zumi-iframe {{ flex: 1 1 auto; width: 100%; height: 100%; border: none; }}
   #zumi-board {{
-    width: 310px; background: #1e293b; border-left: 2px solid #38bdf8; padding: 12px;
+    width: 300px; flex-shrink: 0; background: #1e293b; border-left: 2px solid #38bdf8; padding: 10px;
     display: none; flex-direction: column; gap: 8px;
   }}
   #zumi-board textarea {{
     flex: 1; width: 100%; background: #0f172a; color: #f8fafc; border: 1px solid #475569;
-    border-radius: 8px; padding: 10px; font-size: 13px; resize: none;
+    border-radius: 8px; padding: 8px; font-size: 13px; resize: none;
   }}
   .zumi-dock {{
+    flex-shrink: 0; min-height: 54px;
     display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px;
-    background: #111827; padding: 9px 12px; border-top: 1px solid #1e293b;
+    background: #111827; padding: 8px 12px; border-top: 2px solid #1e293b;
   }}
   .zbtn {{
     border: 1px solid #334155; background: #1e293b; color: #f8fafc;
-    border-radius: 10px; padding: 7px 13px; font-size: 12px; font-weight: 700;
-    cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s;
+    border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 700;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
   }}
   .zbtn:hover {{ background: #2563eb; border-color: #60a5fa; }}
   .zbtn.on {{ background: #1d4ed8; border-color: #60a5fa; }}
   .zlink {{
     text-decoration: none; background: #0f766e; border: 1px solid #14b8a6; color: #fff;
-    border-radius: 10px; padding: 7px 13px; font-size: 12px; font-weight: 700;
+    border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 700;
+    display: inline-flex; align-items: center; gap: 5px;
   }}
   .zlink:hover {{ background: #0d9488; }}
 </style>
@@ -292,7 +294,7 @@ def _render_sala_webrtc_zumi(
     </div>
     <div style="display:flex; gap:8px; align-items:center;">
       <span class="zumi-pill">{badge_rol}: {user_esc}</span>
-      <span class="zumi-pill" style="background:#16a34a;">🔒 WebRTC HD</span>
+      <span class="zumi-pill" style="background:#16a34a;">🔒 WebRTC P2P HD</span>
     </div>
   </div>
 
@@ -315,7 +317,7 @@ def _render_sala_webrtc_zumi(
     <button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Copiar Invitación</button>
     <button type="button" class="zbtn" onclick="reloadStream()">🔄 Reconectar</button>
     <button type="button" class="zbtn" onclick="goFullScreen()">⛶ Maximizar</button>
-    <a class="zlink" href="{iframe_src}" target="_blank" rel="noopener noreferrer">↗ Pantalla Completa HD</a>
+    <a class="zlink" href="{external_hd_url}" target="_blank" rel="noopener noreferrer">↗ Abrir en Ventana HD</a>
   </div>
 
   <script>
@@ -359,7 +361,7 @@ def _render_sala_webrtc_zumi(
   </script>
 </body>
 </html>"""
-    components.html(zumi_html, height=altura_px + 6, scrolling=False)
+    components.html(zumi_html, height=altura_px, scrolling=False)
 
 
 
