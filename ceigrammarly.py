@@ -10986,6 +10986,107 @@ if generar_btn or pending_payload:
             except Exception as e:
                 st.error(f"⚠️ Error al generar lección: {e}")
 
+def render_visor_calificacion_tiempo_real_cei(
+    usuario_actual: str,
+    puntaje_minimo_aprobatorio: float = 70.0,
+    compacto_en_leccion: bool = True,
+):
+    """
+    Visor Reactivo en Tiempo Real de Calificación Ponderada (Reading 30%, Speaking 25%, Viewing 25%, Writing 20%)
+    sin necesidad de descargar el PDF. Calcula puntos obtenidos, faltantes para aprobar y estatus en vivo.
+    """
+    # 1. Calcular Reading (30%) desde quiz_score en sesión
+    pts_reading = 0.0
+    comp_reading = False
+    q_sc = str(st.session_state.get("quiz_score") or "").strip()
+    if "/" in q_sc:
+        try:
+            num_s, den_s = q_sc.split("/", 1)
+            den_v = float(den_s)
+            if den_v > 0:
+                pts_reading = round((float(num_s) / den_v) * 30.0, 2)
+                comp_reading = True
+        except Exception:
+            pass
+
+    # 2. Calcular Speaking (25%) desde speaking_eval_result en sesión
+    pts_speaking = 0.0
+    comp_speaking = False
+    spk_res = st.session_state.get("speaking_eval_result")
+    if isinstance(spk_res, dict):
+        raw_spk = spk_res.get("overall_score") or spk_res.get("score") or spk_res.get("calificacion") or 0
+        try:
+            val_spk = float(raw_spk)
+            if val_spk > 0:
+                pts_speaking = round((val_spk / 100.0) * 25.0, 2) if val_spk > 25.0 else round(val_spk, 2)
+                comp_speaking = True
+        except Exception:
+            pass
+
+    # 3. Calcular Viewing (25%) desde video_score_100 en sesión
+    pts_viewing = 0.0
+    comp_viewing = False
+    try:
+        vid_100 = float(st.session_state.get("video_score_100") or 0.0)
+        if vid_100 > 0:
+            pts_viewing = round((vid_100 / 100.0) * 25.0, 2)
+            comp_viewing = True
+    except Exception:
+        pass
+
+    # 4. Calcular Writing / APA 7 (20%) desde summary_score_100 en sesión
+    pts_writing = 0.0
+    comp_writing = False
+    try:
+        sum_100 = float(st.session_state.get("summary_score_100") or 0.0)
+        if sum_100 > 0:
+            pts_writing = round((sum_100 / 100.0) * 20.0, 2)
+            comp_writing = True
+    except Exception:
+        pass
+
+    # Estado Reactivo Consolidado de la Lección Activa
+    modulos_reactivos = [
+        {"id": "reading-30", "titulo": "📖 Reading & Quiz (30%)", "obtenido": pts_reading, "maximo": 30.0, "completada": comp_reading},
+        {"id": "speaking-25", "titulo": "🎙️ Speaking Oral (25%)", "obtenido": pts_speaking, "maximo": 25.0, "completada": comp_speaking},
+        {"id": "viewing-25", "titulo": "🎬 Viewing Video (25%)", "obtenido": pts_viewing, "maximo": 25.0, "completada": comp_viewing},
+        {"id": "writing-20", "titulo": "✍️ Writing APA 7 (20%)", "obtenido": pts_writing, "maximo": 20.0, "completada": comp_writing},
+    ]
+
+    total_obtenido = round(sum(m["obtenido"] for m in modulos_reactivos), 2)
+    total_maximo = round(sum(m["maximo"] for m in modulos_reactivos), 2)
+    puntos_faltantes = round(max(0.0, puntaje_minimo_aprobatorio - total_obtenido), 2)
+    aprobado_ahora = total_obtenido >= puntaje_minimo_aprobatorio
+    estatus_str = "🏆 Aprobado" if aprobado_ahora else f"⏳ En progreso (Faltan {puntos_faltantes:.1f} pts)"
+
+    # Consultar promedio histórico en vivo del estudiante
+    gb_vivo = fetch_student_gradebook_pg(usuario_actual) or {}
+    prom_general_vivo = float(gb_vivo.get("overall_avg") or 0.0)
+    folio_act = str(st.session_state.get("current_folio") or "Lección Actual").strip()
+
+    with st.container(border=True):
+        c_rt1, c_rt2, c_rt3, c_rt4 = st.columns([1.2, 1.2, 1.3, 1.3])
+        c_rt1.metric("⚡ Calificación en Vivo", f"{total_obtenido:.1f} / {total_maximo:.0f} pts", estatus_str)
+        c_rt2.metric("🎯 Meta Aprobatoria", f"{puntaje_minimo_aprobatorio:.0f} pts", "Cumplida ✅" if aprobado_ahora else f"-{puntos_faltantes:.1f} pts")
+        c_rt3.metric("📊 Promedio General CEFR", f"{prom_general_vivo:.1f}%", str(gb_vivo.get("nivel_cefr") or "B1"))
+        c_rt4.metric("🔖 Folio Evaluado", folio_act, f"{sum(1 for m in modulos_reactivos if m['completada'])}/4 habilidades")
+
+        st.progress(min(1.0, max(0.0, total_obtenido / 100.0)))
+
+        if not compacto_en_leccion:
+            df_rt = pd.DataFrame([
+                {
+                    "Habilidad Evaluada": m["titulo"],
+                    "Puntos Obtenidos": f"{m['obtenido']:.2f}",
+                    "Puntos Máximos": f"{m['maximo']:.0f}",
+                    "Estado": "✅ Completada" if m["completada"] else "⏳ Pendiente",
+                }
+                for m in modulos_reactivos
+            ])
+            st.dataframe(df_rt, width="stretch", hide_index=True)
+
+
+
 # ==============================================================================
 # PARTE 16 — BLOQUE 1-A: VENTANA MAESTRA 1 (READING 30% + TAMAÑO DE LETRA + QUIZ)
 # ==============================================================================
@@ -11084,6 +11185,11 @@ def _ensure_spanish_study_dictionary(payload_est: dict) -> dict:
 
 
 if has_lesson_now and stage_5_now != "PORTAL":
+    render_visor_calificacion_tiempo_real_cei(
+        usuario_actual=str(st.session_state.get("current_user") or usuario).strip(),
+        puntaje_minimo_aprobatorio=70.0,
+        compacto_en_leccion=True,
+    )
     if stage_5_now == "READING":
         hdr_r1, hdr_r2, hdr_r3 = st.columns([2.1, 1.0, 1.35])
         with hdr_r1:
@@ -11099,6 +11205,7 @@ if has_lesson_now and stage_5_now != "PORTAL":
                     if "study_p" in st.query_params:
                         del st.query_params["study_p"]
                 st.rerun()
+
         with hdr_r3:
             spk_open = bool(st.session_state.get("split_speaking_open"))
             lbl_btn_3 = "✖️ Cerrar Grabadora (3)" if spk_open else "🎙️ 3. ALPHABETICAL & SPEAKING (25%)"
