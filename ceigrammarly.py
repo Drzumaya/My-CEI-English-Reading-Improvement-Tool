@@ -11190,11 +11190,6 @@ def _ensure_spanish_study_dictionary(payload_est: dict) -> dict:
 
 
 if has_lesson_now and stage_5_now != "PORTAL":
-    render_visor_calificacion_tiempo_real_cei(
-        usuario_actual=str(st.session_state.get("current_user") or usuario).strip(),
-        puntaje_minimo_aprobatorio=70.0,
-        compacto_en_leccion=True,
-    )
     if stage_5_now == "READING":
         hdr_r1, hdr_r2, hdr_r3 = st.columns([2.1, 1.0, 1.35])
         with hdr_r1:
@@ -11210,7 +11205,6 @@ if has_lesson_now and stage_5_now != "PORTAL":
                     if "study_p" in st.query_params:
                         del st.query_params["study_p"]
                 st.rerun()
-
         with hdr_r3:
             spk_open = bool(st.session_state.get("split_speaking_open"))
             lbl_btn_3 = "✖️ Cerrar Grabadora (3)" if spk_open else "🎙️ 3. ALPHABETICAL & SPEAKING (25%)"
@@ -11266,6 +11260,7 @@ if has_lesson_now and stage_5_now != "PORTAL":
                 )
 
             font_px = font_options_map[sel_font_lbl]
+
 
             st.markdown(
                 f"""
