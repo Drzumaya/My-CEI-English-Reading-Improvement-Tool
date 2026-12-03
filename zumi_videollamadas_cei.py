@@ -205,8 +205,8 @@ def _render_sala_webrtc_zumi(
     altura_px: int = 680,
 ):
     """
-    Motor WebRTC HD directo de ZUMI con controles nativos internos de Audio/Cámara/Pantalla/Chat
-    y barra inferior de herramientas de aula 100% activas (Pizarra, Copiar Link, Reconectar, Maximizar).
+    Motor WebRTC HD directo de ZUMI con controles internos siempre visibles
+    y barra inferior de herramientas 100% funcionales.
     """
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
     user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
@@ -230,6 +230,8 @@ def _render_sala_webrtc_zumi(
         f"&config.startWithAudioMuted={mute_flag}"
         f"&config.startWithVideoMuted=false"
         f"&config.disableDeepLinking=true"
+        f"&config.toolbarConfig.alwaysVisible=true"
+        f"&interfaceConfig.TOOLBAR_ALWAYS_VISIBLE=true"
         f"&interfaceConfig.SHOW_JITSI_WATERMARK=false"
         f"&interfaceConfig.SHOW_WATERMARK_FOR_GUESTS=false"
         f"&userInfo.displayName=%22{encoded_user}%22"
@@ -249,14 +251,14 @@ def _render_sala_webrtc_zumi(
   .zumi-top {{
     display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
     background: linear-gradient(90deg, #0f172a 0%, #1d4ed8 100%);
-    padding: 9px 16px; border-bottom: 2px solid #38bdf8;
+    padding: 8px 14px; border-bottom: 2px solid #38bdf8;
   }}
-  .zumi-brand {{ font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 8px; }}
+  .zumi-brand {{ font-weight: 800; font-size: 13px; display: flex; align-items: center; gap: 8px; }}
   .zumi-pill {{ background: rgba(255,255,255,0.16); padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; }}
   .zumi-main {{ flex: 1; display: flex; width: 100%; background: #090d16; overflow: hidden; }}
   #zumi-iframe {{ flex: 1; width: 100%; height: 100%; border: none; }}
   #zumi-board {{
-    width: 320px; background: #1e293b; border-left: 2px solid #38bdf8; padding: 12px;
+    width: 310px; background: #1e293b; border-left: 2px solid #38bdf8; padding: 12px;
     display: none; flex-direction: column; gap: 8px;
   }}
   #zumi-board textarea {{
@@ -264,17 +266,15 @@ def _render_sala_webrtc_zumi(
     border-radius: 8px; padding: 10px; font-size: 13px; resize: none;
   }}
   .zumi-dock {{
-    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
-    background: #111827; padding: 10px 14px; border-top: 1px solid #1e293b;
+    display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px;
+    background: #111827; padding: 9px 12px; border-top: 1px solid #1e293b;
   }}
-  .zumi-hint {{ font-size: 11px; color: #94a3b8; font-weight: 600; }}
-  .zumi-actions {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }}
   .zbtn {{
     border: 1px solid #334155; background: #1e293b; color: #f8fafc;
     border-radius: 10px; padding: 7px 13px; font-size: 12px; font-weight: 700;
     cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s;
   }}
-  .zbtn:hover {{ background: #2563eb; border-color: #60a5fa; transform: translateY(-1px); }}
+  .zbtn:hover {{ background: #2563eb; border-color: #60a5fa; }}
   .zbtn.on {{ background: #1d4ed8; border-color: #60a5fa; }}
   .zlink {{
     text-decoration: none; background: #0f766e; border: 1px solid #14b8a6; color: #fff;
@@ -310,14 +310,11 @@ def _render_sala_webrtc_zumi(
   </div>
 
   <div class="zumi-dock">
-    <span class="zumi-hint">💡 Usa los controles internos del video para 🎙️ Audio, 📷 Cámara, 🖥️ Pantalla y 💬 Chat</span>
-    <div class="zumi-actions">
-      <button type="button" class="zbtn" id="btnBoard" onclick="toggleBoard()">📝 Pizarra</button>
-      <button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Copiar Invitación</button>
-      <button type="button" class="zbtn" onclick="reloadStream()">🔄 Reconectar</button>
-      <button type="button" class="zbtn" onclick="goFullScreen()">⛶ Maximizar</button>
-      <a class="zlink" href="{iframe_src}" target="_blank" rel="noopener noreferrer">↗ Pantalla Completa HD</a>
-    </div>
+    <button type="button" class="zbtn" id="btnBoard" onclick="toggleBoard()">📝 Pizarra</button>
+    <button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Copiar Invitación</button>
+    <button type="button" class="zbtn" onclick="reloadStream()">🔄 Reconectar</button>
+    <button type="button" class="zbtn" onclick="goFullScreen()">⛶ Maximizar</button>
+    <a class="zlink" href="{iframe_src}" target="_blank" rel="noopener noreferrer">↗ Pantalla Completa HD</a>
   </div>
 
   <script>
