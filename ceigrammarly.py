@@ -11231,7 +11231,10 @@ if has_lesson_now and stage_5_now != "PORTAL":
                 "Grande (22 px)": 22,
                 "Extra Grande (26 px)": 26
             }
-            cf_1, cf_2 = st.columns([1.5, 2.3])
+            if "show_my_score_drawer" not in st.session_state:
+                st.session_state["show_my_score_drawer"] = False
+
+            cf_1, cf_2 = st.columns([2.2, 1.3])
             with cf_1:
                 sel_font_lbl = st.selectbox(
                     "🔠 Tamaño de letra:",
@@ -11239,6 +11242,29 @@ if has_lesson_now and stage_5_now != "PORTAL":
                     index=0,
                     key="sb_lesson_font_size"
                 )
+            with cf_2:
+                st.write("")
+                lbl_my_score = (
+                    "✖️ Cerrar MY SCORE"
+                    if st.session_state.get("show_my_score_drawer")
+                    else "🏆 MY SCORE"
+                )
+                if st.button(
+                    lbl_my_score,
+                    type="primary",
+                    width="stretch",
+                    key="btn_toggle_my_score_drawer"
+                ):
+                    st.session_state["show_my_score_drawer"] = not st.session_state.get("show_my_score_drawer", False)
+                    st.rerun()
+
+            if st.session_state.get("show_my_score_drawer"):
+                render_visor_calificacion_tiempo_real_cei(
+                    usuario_actual=str(st.session_state.get("current_user") or usuario).strip(),
+                    puntaje_minimo_aprobatorio=70.0,
+                    compacto_en_leccion=False,
+                )
+
             font_px = font_options_map[sel_font_lbl]
 
             st.markdown(
