@@ -770,6 +770,57 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
     st.divider()
     st.markdown("#### 📜 Libro Mayor de Pagos, Cartera y Transacciones en Tiempo Real")
 
+    # Si ef_global no cargó vía sys.modules, invocar importación directa como respaldo
+    if not movimientos:
+        try:
+            import ceigrammarly as _cg_ef
+            fn_ef_dir = getattr(_cg_ef, "generar_estado_financiero_global_pg", None)
+            if callable(fn_ef_dir):
+                ef_dir = fn_ef_dir() or {}
+                for idx_r, row_ef in enumerate(ef_dir.get("rows") or []):
+                    if not isinstance(row_ef, dict):
+                        continue
+                    mat_r = str(row_ef.get("ID / Matrícula") or row_ef.get("Matricula") or "S/M").strip()
+                    est_r = str(row_ef.get("Estudiante") or row_ef.get("Usuario") or f"Alumno #{idx_r + 1}").strip()
+                    stat_ef = str(row_ef.get("Estatus Financiero") or row_ef.get("Estatus") or "").strip()
+                    stat_norm = (
+                        "Pagado / Conciliado"
+                        if ("Pagado" in stat_ef or "Corriente" in stat_ef)
+                        else ("Moratorio / Vencido" if ("Moratorio" in stat_ef or "Vencid" in stat_ef) else "Pendiente en Tiempo")
+                    )
+                    base_r = 0.0
+                    com_r = 0.0
+                    for kc, rv in row_ef.items():
+                        kl = str(kc).lower()
+                        cn = re.sub(r"[^0-9.\-]", "", str(rv or "").replace(",", ""))
+                        try:
+                            vf = float(cn) if cn else 0.0
+                            if "comisi" in kl:
+                                com_r = max(com_r, vf)
+                            elif any(w in kl for w in ("mensualidad", "base", "subtotal", "monto", "total", "pagado", "saldo")) and vf > 0 and base_r == 0.0:
+                                base_r = vf
+                        except Exception:
+                            pass
+                    iva_r = round(base_r * (iva_pct_sede / 100.0), 2)
+                    tot_r = round(base_r + iva_r, 2)
+                    ref_r = f"CEI-CARTERA-{mat_r}-{idx_r + 1}"
+                    movimientos.append({
+                        "Fecha / Periodo": str(row_ef.get("Último Pago") or hoy_dt),
+                        "Referencia / Folio": ref_r,
+                        "Matrícula": mat_r,
+                        "Estudiante": est_r,
+                        "Base Ciclo ($ MXN)": base_r,
+                        f"IVA {iva_pct_sede:.0f}% ($ MXN)": iva_r,
+                        "Total IVA Incluido ($ MXN)": tot_r,
+                        "Canal": f"Cobranza Institucional CEI ({row_ef.get('Bloque Actual') or 'Ciclo Activo'})",
+                        "Estatus": stat_norm,
+                        "Socio Afiliado": str(row_ef.get("Socio Afiliado") or "Directo"),
+                        "Comisión ($ MXN)": com_r,
+                        "Huella SHA-256": hashlib.sha256(f"{ref_r}|{est_r}|{tot_r:.2f}".encode("utf-8")).hexdigest()[:16] + "...",
+                    })
+        except Exception:
+            pass
+
     df_mov = pd.DataFrame(movimientos)
     if not df_mov.empty:
         if busq_tes:
@@ -787,7 +838,13 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
             df_mov = df_mov[df_mov["Canal"].astype(str).str.contains("Cobranza", na=False)]
 
     if df_mov.empty:
-        st.info("ℹ️ No hay registros que coincidan con el filtro seleccionado.")
+        if fil_canal == "Pasarela en Línea (Tarjeta/SPEI/OXXO)":
+            st.info(
+                "ℹ️ Aún no hay transacciones registradas por **Pasarela en Línea (Stripe / SPEI / OXXO)**. "
+                "Selecciona **Todos los Canales** o **Cobranza Institucional CEI** para visualizar los pagos acreditados en el sistema."
+            )
+        else:
+            st.info("ℹ️ No hay registros que coincidan con el filtro seleccionado.")
     else:
         st.dataframe(df_mov, width="stretch", hide_index=True)
         csv_tes = df_mov.to_csv(index=False).encode("utf-8-sig")
@@ -800,6 +857,7 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
             width="stretch",
             key="btn_dl_treasury_csv",
         )
+
 
 
 def ensure_dispersiones_comisiones_schema():
