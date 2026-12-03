@@ -6,6 +6,7 @@
 import hashlib
 import json
 import os
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -575,34 +576,48 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
         else:
             stat_norm = "Pendiente en Tiempo"
 
-        # Extraer monto numérico desde las columnas de ef_global
+        # Extracción dinámica de montos y comisiones desde cualquier columna numérica de row_ef
         monto_r = 0.0
-        for k_val in ("Total Pagado ($)", "Pagado Hist. ($)", "Mensualidad ($)", "Monto ($)", "Saldo ($)", "Importe ($)"):
-            raw_v = row_ef.get(k_val)
-            if raw_v is not None:
-                try:
-                    num_clean = float(str(raw_v).replace("$", "").replace(",", "").replace("MXN", "").strip())
-                    if num_clean > 0:
-                        monto_r = num_clean
-                        break
-                except Exception:
-                    continue
-
         com_r = 0.0
-        for k_c in ("Comisión Afiliado ($)", "Comision ($)", "Comisión ($)"):
-            raw_c = row_ef.get(k_c)
-            if raw_c is not None:
+        blq_r = "Ciclo Activo"
+        aff_r = "Directo"
+        f_r = str(hoy_dt)
+
+        for k_col, raw_v in row_ef.items():
+            kl = str(k_col).lower().strip()
+            s_val = str(raw_v or "").strip()
+            if not s_val:
+                continue
+
+            if "bloque" in kl or "ciclo" in kl:
+                blq_r = s_val
+            elif "afiliad" in kl or "socio" in kl:
+                aff_r = s_val or "Directo"
+            elif "fecha" in kl or "pago" in kl and any(ch in s_val for ch in ("-", "/")) and "$" not in s_val:
+                f_r = s_val
+
+            # Parsear valor monetario si contiene '$' o pertenece a columnas de monto/mensualidad/comisión
+            es_col_comision = "comisi" in kl
+            es_col_dinero = (
+                "$" in s_val
+                or any(w in kl for w in ("pagado", "cobrado", "mensualidad", "monto", "total", "importe", "saldo", "adeudo"))
+            )
+            if es_col_comision or es_col_dinero:
+                cleaned_num = re.sub(r"[^0-9.\-]", "", s_val.replace(",", ""))
                 try:
-                    com_r = float(str(raw_c).replace("$", "").replace(",", "").replace("MXN", "").strip())
-                    break
+                    val_f = float(cleaned_num) if cleaned_num else 0.0
+                    if es_col_comision:
+                        com_r = max(com_r, val_f)
+                    elif val_f > 0 and "id" not in kl and "matr" not in kl and "día" not in kl and "dia" not in kl:
+                        if any(p in kl for p in ("pagado", "cobrado", "total")) and val_f > 0:
+                            monto_r = val_f
+                        elif monto_r == 0.0:
+                            monto_r = val_f
                 except Exception:
-                    continue
+                    pass
 
         sub_r = round(monto_r / (1.0 + (iva_pct_sede / 100.0)), 2) if monto_r > 0 else 0.0
         iva_r = round(monto_r - sub_r, 2)
-        blq_r = str(row_ef.get("Bloque Actual") or row_ef.get("Ciclo") or row_ef.get("Bloque") or "Ciclo Activo")
-        aff_r = str(row_ef.get("Socio Afiliado") or row_ef.get("Afiliado") or "Directo").strip() or "Directo"
-        f_r = str(row_ef.get("Último Pago") or row_ef.get("Fecha Inicio") or hoy_dt).strip()
         ref_r = f"CEI-CARTERA-{mat_r}-{idx_r + 1}"
 
         movimientos.append({
