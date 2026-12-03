@@ -576,48 +576,45 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
         else:
             stat_norm = "Pendiente en Tiempo"
 
-        # Extracción dinámica de montos y comisiones desde cualquier columna numérica de row_ef
-        monto_r = 0.0
-        com_r = 0.0
-        blq_r = "Ciclo Activo"
-        aff_r = "Directo"
-        f_r = str(hoy_dt)
+        def _parse_money_col(keys_candidates: tuple) -> float:
+            for kc in keys_candidates:
+                if kc in row_ef and row_ef[kc] is not None:
+                    c_num = re.sub(r"[^0-9.\-]", "", str(row_ef[kc]).replace(",", ""))
+                    try:
+                        v_n = float(c_num) if c_num else 0.0
+                        if v_n != 0.0:
+                            return v_n
+                    except Exception:
+                        pass
+            for k_col, raw_v in row_ef.items():
+                kl = str(k_col).lower().strip()
+                if any(cand.lower() in kl for cand in keys_candidates) and raw_v is not None:
+                    c_num = re.sub(r"[^0-9.\-]", "", str(raw_v).replace(",", ""))
+                    try:
+                        v_n = float(c_num) if c_num else 0.0
+                        if v_n != 0.0:
+                            return v_n
+                    except Exception:
+                        pass
+            return 0.0
 
-        for k_col, raw_v in row_ef.items():
-            kl = str(k_col).lower().strip()
-            s_val = str(raw_v or "").strip()
-            if not s_val:
-                continue
+        tot_r = _parse_money_col(("Total Pagado", "Total ($)", "Pagado", "Monto Total", "Saldo", "Importe", "Mensualidad"))
+        sub_r = _parse_money_col(("Subtotal", "Base"))
+        iva_r = _parse_money_col(("IVA",))
+        com_r = _parse_money_col(("Comisión", "Comision"))
 
-            if "bloque" in kl or "ciclo" in kl:
-                blq_r = s_val
-            elif "afiliad" in kl or "socio" in kl:
-                aff_r = s_val or "Directo"
-            elif "fecha" in kl or "pago" in kl and any(ch in s_val for ch in ("-", "/")) and "$" not in s_val:
-                f_r = s_val
+        # Reconciliación matemática exacta: Subtotal + IVA = Total
+        if tot_r > 0 and sub_r == 0.0 and iva_r == 0.0:
+            sub_r = round(tot_r / (1.0 + (iva_pct_sede / 100.0)), 2)
+            iva_r = round(tot_r - sub_r, 2)
+        elif sub_r > 0 and iva_r > 0:
+            tot_r = round(sub_r + iva_r, 2)
+        elif tot_r > 0 and sub_r > 0 and iva_r == 0.0:
+            iva_r = round(max(0.0, tot_r - sub_r), 2)
 
-            # Parsear valor monetario si contiene '$' o pertenece a columnas de monto/mensualidad/comisión
-            es_col_comision = "comisi" in kl
-            es_col_dinero = (
-                "$" in s_val
-                or any(w in kl for w in ("pagado", "cobrado", "mensualidad", "monto", "total", "importe", "saldo", "adeudo"))
-            )
-            if es_col_comision or es_col_dinero:
-                cleaned_num = re.sub(r"[^0-9.\-]", "", s_val.replace(",", ""))
-                try:
-                    val_f = float(cleaned_num) if cleaned_num else 0.0
-                    if es_col_comision:
-                        com_r = max(com_r, val_f)
-                    elif val_f > 0 and "id" not in kl and "matr" not in kl and "día" not in kl and "dia" not in kl:
-                        if any(p in kl for p in ("pagado", "cobrado", "total")) and val_f > 0:
-                            monto_r = val_f
-                        elif monto_r == 0.0:
-                            monto_r = val_f
-                except Exception:
-                    pass
-
-        sub_r = round(monto_r / (1.0 + (iva_pct_sede / 100.0)), 2) if monto_r > 0 else 0.0
-        iva_r = round(monto_r - sub_r, 2)
+        blq_r = str(row_ef.get("Bloque Actual") or row_ef.get("Ciclo") or row_ef.get("Bloque") or "Ciclo Activo")
+        aff_r = str(row_ef.get("Socio Afiliado") or row_ef.get("Afiliado") or "Directo").strip() or "Directo"
+        f_r = str(row_ef.get("Último Pago") or row_ef.get("Fecha Pago") or row_ef.get("Fecha Inicio") or hoy_dt).strip()
         ref_r = f"CEI-CARTERA-{mat_r}-{idx_r + 1}"
 
         movimientos.append({
@@ -626,14 +623,14 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
             "Matrícula": mat_r,
             "Estudiante": est_r,
             "Bloque / Ciclo": blq_r,
-            "Subtotal ($ MXN)": sub_r,
-            f"IVA {iva_pct_sede:.0f}% ($ MXN)": iva_r,
-            "Total ($ MXN)": round(monto_r, 2),
+            "Subtotal ($ MXN)": round(sub_r, 2),
+            f"IVA {iva_pct_sede:.0f}% ($ MXN)": round(iva_r, 2),
+            "Total ($ MXN)": round(tot_r, 2),
             "Canal": "Cobranza Institucional CEI",
             "Estatus": stat_norm,
             "Socio Afiliado": aff_r,
             "Comisión ($ MXN)": round(com_r, 2),
-            "Huella SHA-256": hashlib.sha256(f"{ref_r}|{est_r}|{monto_r:.2f}".encode("utf-8")).hexdigest()[:16] + "...",
+            "Huella SHA-256": hashlib.sha256(f"{ref_r}|{est_r}|{tot_r:.2f}".encode("utf-8")).hexdigest()[:16] + "...",
         })
 
     # 4. KPIs Globales de Tesorería (combinando histórico auditado + online en vivo)
