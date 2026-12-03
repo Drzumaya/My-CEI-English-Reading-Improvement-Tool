@@ -494,6 +494,12 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
             key="sb_treasury_status_fil",
         )
 
+    ver_todo_historial = st.checkbox(
+        "📊 Mostrar todo el historial de pagos registrados (sin restricción de fechas)",
+        value=True,
+        key="chk_treasury_all_history",
+    )
+
     movimientos = []
     try:
         with conn.cursor() as cur:
@@ -504,11 +510,12 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
                        metodo_pago, estatus_pasarela, socio_afiliado, comision_afiliado_mxn,
                        huella_sha256, created_at, conciliado_at
                 FROM cei_transacciones_online
-                WHERE DATE(created_at AT TIME ZONE 'America/Hermosillo') BETWEEN %s AND %s
                 ORDER BY id DESC;
-            """, (f_desde, f_hasta))
+            """)
             for r in cur.fetchall():
                 dt_cr = r[14].astimezone(ZoneInfo("America/Hermosillo")) if r[14] else ahora_son
+                if not ver_todo_historial and not (f_desde <= dt_cr.date() <= f_hasta):
+                    continue
                 est_raw = str(r[10] or "INICIADA").upper()
                 est_norm = "Pagado / Conciliado" if "PAGADO" in est_raw else "Pendiente / Iniciada"
                 movimientos.append({
@@ -528,26 +535,43 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
                     "Huella SHA-256": str(r[13] or "")[:16] + "...",
                 })
 
-            # 2. Leer también pagos acreditados en historial financiero institucional (si existe tabla de pagos/cobranza)
+            # 2. Leer TODAS las tablas de pagos / cobranza / ingresos financieros del sistema
             cur.execute("""
                 SELECT table_name
                 FROM information_schema.tables
                 WHERE table_schema = 'public'
-                  AND (table_name ILIKE '%pagos%' OR table_name ILIKE '%cobranza%')
+                  AND (
+                      table_name ILIKE '%pago%'
+                      OR table_name ILIKE '%cobranza%'
+                      OR table_name ILIKE '%finance%'
+                      OR table_name ILIKE '%billing%'
+                  )
                   AND table_name <> 'cei_transacciones_online';
             """)
             tablas_pagos_inst = [rt[0] for rt in cur.fetchall()]
             refs_ya_en_online = {m["Referencia"] for m in movimientos}
 
             for tbl_p in tablas_pagos_inst:
-                cur.execute(f'SELECT * FROM "{tbl_p}" ORDER BY 1 DESC LIMIT 500;')
+                cur.execute(f'SELECT * FROM "{tbl_p}" ORDER BY 1 DESC LIMIT 1000;')
                 cols_p = [d.name.lower() for d in (cur.description or [])]
                 for rp in cur.fetchall():
                     rd = dict(zip(cols_p, rp))
-                    ref_p = str(rd.get("folio") or rd.get("referencia") or f"CAJA-{tbl_p}-{rd.get('id', '')}").strip()
+                    ref_p = str(
+                        rd.get("folio")
+                        or rd.get("folio_recibo")
+                        or rd.get("referencia")
+                        or f"REC-{tbl_p.upper()}-{rd.get('id', '')}"
+                    ).strip()
                     if ref_p in refs_ya_en_online:
                         continue
-                    f_raw = rd.get("fecha_pago") or rd.get("fecha") or rd.get("created_at")
+
+                    f_raw = (
+                        rd.get("fecha_pago")
+                        or rd.get("fecha_registro")
+                        or rd.get("fecha")
+                        or rd.get("paid_at")
+                        or rd.get("created_at")
+                    )
                     d_mov = None
                     if isinstance(f_raw, datetime):
                         d_mov = f_raw.astimezone(ZoneInfo("America/Hermosillo")).date()
@@ -563,32 +587,56 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
                     else:
                         f_str_disp = str(hoy_dt)
 
-                    if d_mov and not (f_desde <= d_mov <= f_hasta):
+                    if not ver_todo_historial and d_mov and not (f_desde <= d_mov <= f_hasta):
                         continue
 
-                    m_tot = float(rd.get("monto_total") or rd.get("monto") or rd.get("importe") or 0.0)
+                    m_tot = 0.0
+                    for k_m in ("monto_total", "monto_pagado", "total_pagado", "monto", "importe", "total", "mensualidad"):
+                        if rd.get(k_m) is not None:
+                            try:
+                                v_m = float(rd.get(k_m))
+                                if v_m > 0:
+                                    m_tot = v_m
+                                    break
+                            except Exception:
+                                continue
                     if m_tot <= 0:
                         continue
+
                     m_base = float(rd.get("monto_base") or rd.get("subtotal") or m_tot)
-                    m_iva = float(rd.get("iva") or 0.0)
-                    m_rec = float(rd.get("recargo") or 0.0)
-                    m_com = float(rd.get("comision_afiliado") or rd.get("comision") or 0.0)
-                    usr_p = str(rd.get("usuario") or rd.get("student_user") or rd.get("alumno") or "").strip()
+                    m_iva = float(rd.get("iva") or rd.get("monto_iva") or 0.0)
+                    m_rec = float(rd.get("recargo") or rd.get("monto_recargo") or 0.0)
+                    m_com = float(rd.get("comision_afiliado") or rd.get("monto_comision") or rd.get("comision") or 0.0)
+                    usr_p = str(
+                        rd.get("usuario")
+                        or rd.get("student_user")
+                        or rd.get("usuario_estudiante")
+                        or rd.get("alumno")
+                        or rd.get("estudiante")
+                        or ""
+                    ).strip()
                     if not usr_p:
                         continue
+
+                    est_raw_inst = str(rd.get("estatus") or rd.get("estado") or "Pagado").strip().lower()
+                    est_final_inst = (
+                        "Pendiente / Iniciada"
+                        if any(x in est_raw_inst for x in ("pend", "revis", "espera"))
+                        else "Pagado / Conciliado"
+                    )
 
                     movimientos.append({
                         "Fecha y Hora (Sonora)": f_str_disp,
                         "Referencia": ref_p,
                         "Matrícula": str(rd.get("matricula") or "S/M"),
                         "Estudiante": usr_p,
-                        "Bloque": f"Bloque {rd.get('bloque') or rd.get('ciclo') or 1}/9",
+                        "Bloque": f"Bloque {rd.get('bloque') or rd.get('bloque_num') or rd.get('ciclo') or 1}/9",
                         "Base ($ MXN)": round(m_base, 2),
                         "IVA ($ MXN)": round(m_iva, 2),
                         "Recargo ($ MXN)": round(m_rec, 2),
                         "Total ($ MXN)": round(m_tot, 2),
-                        "Canal / Método": f"🏛️ Caja / Transferencia ({rd.get('metodo_pago') or 'Acreditado'})",
-                        "Estatus": "Pagado / Conciliado",
+                        "Canal / Método": f"🏛️ Institucional ({rd.get('metodo_pago') or rd.get('metodo') or 'Acreditado'})",
+                        "Estatus": est_final_inst,
                         "Socio Afiliado": str(rd.get("socio_afiliado") or rd.get("afiliado") or "Directo"),
                         "Comisión Afiliado ($ MXN)": round(m_com, 2),
                         "Huella SHA-256": hashlib.sha256(ref_p.encode("utf-8")).hexdigest()[:16] + "...",
@@ -600,6 +648,7 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
             conn.close()
         except Exception:
             pass
+
 
     df_mov = pd.DataFrame(movimientos)
     if not df_mov.empty and fil_est != "Todos":
