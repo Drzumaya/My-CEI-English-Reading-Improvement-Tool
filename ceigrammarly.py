@@ -10133,7 +10133,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                             st.cache_data.clear()
                             st.rerun()
 
-                               with tab_ind:
+                with tab_ind:
                     padron_fin = load_padron_records() or []
                     estudiantes_fin = [r for r in padron_fin if str(r.get("Rol", "")).lower() in ["estudiante", "student", "alumno"]]
                     afiliados_fin = [str(r.get("Usuario", "")).strip() for r in padron_fin if str(r.get("Rol", "")).lower() in ["socio afiliado", "afiliado", "affiliate", "socio"]]
