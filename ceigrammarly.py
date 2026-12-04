@@ -5928,8 +5928,7 @@ with col_logout:
             qa_bytes_hdr = buf_qh.getvalue()
             qh_b64 = base64.b64encode(qa_bytes_hdr).decode("utf-8")
 
-            components.html(
-                f"""
+            qr_modal_html = f"""
                 <div style="text-align:center; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:6px; font-family:-apple-system, BlinkMacSystemFont, sans-serif;">
                     <img src="data:image/png;base64,{qh_b64}"
                          title="Doble clic para proyectar QR"
@@ -5960,21 +5959,25 @@ with col_logout:
                     pDoc.body.appendChild(m);
                 }}
                 </script>
-                """,
-                height=138
-            )
+            """
+            if hasattr(st, "iframe"):
+                st.iframe(qr_modal_html, height=138)
+            else:
+                components.html(qr_modal_html, height=138)
+
             st.link_button(
                 "📲 Página de Descarga",
                 url=url_install_hdr,
                 type="primary",
                 width="stretch"
             )
-            st.link_button(
-                f"📥 {apk_fname_hdr}",
-                url=url_apk_hdr,
-                type="secondary",
-                width="stretch"
-            )
+            if url_apk_hdr.startswith("http"):
+                st.link_button(
+                    f"📥 {apk_fname_hdr}",
+                    url=url_apk_hdr,
+                    type="secondary",
+                    width="stretch"
+                )
             st.download_button(
                 "⬇️ PNG",
                 data=qa_bytes_hdr,
@@ -5983,7 +5986,6 @@ with col_logout:
                 width="stretch",
                 key="btn_dl_hdr_qr_app"
             )
-
 
 es_docente_rol = (curr_r_clean in ["teacher", "docente"]) or can("Ver_Portal_Docente")
 es_admin_o_staff = is_owner or can("Ver_Panel_Admin") or (curr_r_clean in ["admin", "administrador", "propietario", "owner"])
