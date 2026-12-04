@@ -22,22 +22,33 @@ except Exception:
 
 
 def _get_zumi_urls_from_secrets() -> tuple[str, str]:
-    """Lee las URLs oficiales de ZUMI (Web y APK) desde st.secrets con respaldo seguro."""
+    """Lee las URLs oficiales de ZUMI (Web y APK) desde cualquier nivel de st.secrets con respaldo completo."""
     web_url = "https://streamlit.app"
     apk_url = "https://github.com"
+
+    flat_s = {}
+    def _scan_s(obj):
+        if hasattr(obj, "items"):
+            for k, v in obj.items():
+                if isinstance(v, (str, int, float)):
+                    flat_s[str(k).strip().upper()] = str(v).strip()
+                _scan_s(v)
+
     try:
-        s_web = str(st.secrets.get("ZUMI_APP_URL") or "").strip().rstrip("/")
-        if s_web.startswith("http"):
-            web_url = s_web
+        _scan_s(st.secrets)
     except Exception:
         pass
-    try:
-        s_apk = str(st.secrets.get("ZUMI_APK_URL") or "").strip()
-        if s_apk.startswith("http"):
-            apk_url = s_apk
-    except Exception:
-        pass
+
+    s_web = flat_s.get("ZUMI_APP_URL", "").rstrip("/")
+    if s_web.startswith("http") and "videollamadaceizumi" in s_web:
+        web_url = s_web
+
+    s_apk = flat_s.get("ZUMI_APK_URL", "")
+    if s_apk.startswith("http") and s_apk.endswith(".apk"):
+        apk_url = s_apk
+
     return web_url, apk_url
+
 
 
 def _open_zumi_pg():
