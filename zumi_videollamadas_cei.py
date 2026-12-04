@@ -7,9 +7,10 @@ import hashlib
 import html as html_lib
 import re
 import sys
+import urllib.parse
 from datetime import datetime
 from zoneinfo import ZoneInfo
-import urllib.parse
+
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
