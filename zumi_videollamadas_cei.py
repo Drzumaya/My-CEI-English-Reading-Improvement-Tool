@@ -704,19 +704,53 @@ def render_centro_zumi_cei(
 # ARRANQUE DIRECTO DE ZUMI (ESTÁNDAR INSTITUCIONAL ZERO-TRUST Y SALA DE ESPERA)
 # ==============================================================================
 def _autenticar_participante_zumi_pg(identificador: str, clave: str) -> dict | None:
-    """Valida credenciales contra users_padron en PostgreSQL y devuelve perfil oficial CEI."""
+    """Valida credenciales contra Owner Secrets y users_padron (clave_hash) en PostgreSQL."""
     id_clean = str(identificador or "").strip()
     pw_clean = str(clave or "").strip()
     if not id_clean or not pw_clean:
         return None
 
+    # 1. Validación directa del Owner desde st.secrets
+    try:
+        ow_u = str(st.secrets.get("OWNER_USER") or st.secrets.get("owner_user") or "").strip()
+        ow_p = str(st.secrets.get("OWNER_PASSWORD") or st.secrets.get("owner_password") or "").strip()
+        if ow_u and ow_p and id_clean.lower() == ow_u.lower() and pw_clean == ow_p:
+            return {
+                "usuario": ow_u,
+                "nombre_completo": str(st.secrets.get("OWNER_NAME") or ow_u).strip(),
+                "matricula": "OWNER-CEI",
+                "rol": "Owner / Dirección General",
+                "is_owner": True,
+                "es_docente_o_admin": True,
+            }
+    except Exception:
+        pass
+
+    # 2. Conexión directa a PostgreSQL (URL o parámetros PG_HOST/PG_USER/PG_PASSWORD)
     conn = _open_zumi_pg()
+    if not conn and psycopg is not None:
+        try:
+            pg_h = str(st.secrets.get("PG_HOST") or "").strip()
+            pg_p = int(st.secrets.get("PG_PORT") or 6543)
+            pg_d = str(st.secrets.get("PG_DBNAME") or "postgres").strip()
+            pg_u = str(st.secrets.get("PG_USER") or "").strip()
+            pg_w = str(st.secrets.get("PG_PASSWORD") or "").strip()
+            if pg_h and pg_u and pg_w:
+                conn = psycopg.connect(
+                    host=pg_h, port=pg_p, dbname=pg_d, user=pg_u, password=pg_w,
+                    sslmode="require", connect_timeout=8
+                )
+        except Exception:
+            conn = None
+
     if not conn:
+        st.warning("⚠️ Sin enlace activo con la base de datos institucional. Revisa PG_HOST / DATABASE_URL en Secrets.")
         return None
+
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT usuario, password, rol, matricula, nombre_completo
+                SELECT usuario, clave_hash, rol, COALESCE(matricula, ''), COALESCE(estatus, 'Activo'), COALESCE(nivel_cefr, 'B1')
                 FROM users_padron
                 WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
                    OR LOWER(TRIM(COALESCE(matricula, ''))) = LOWER(TRIM(%s))
@@ -725,29 +759,46 @@ def _autenticar_participante_zumi_pg(identificador: str, clave: str) -> dict | N
             row = cur.fetchone()
             if not row:
                 return None
-            usr_db = str(row[0] or "").strip()
-            pw_db = str(row[1] or "").strip()
-            rol_db = str(row[2] or "Estudiante").strip()
-            mat_db = str(row[3] or "").strip()
-            nom_db = str(row[4] or usr_db).strip()
 
-            # Validación directa o por hash SHA-256 si la clave está cifrada
-            pw_hash = hashlib.sha256(pw_clean.encode("utf-8")).hexdigest()
-            if pw_clean == pw_db or pw_hash == pw_db:
+            u_db = str(row[0] or "").strip()
+            val_pw = str(row[1] or "").strip()
+            rol_db = str(row[2] or "Estudiante").strip()
+            m_db = str(row[3] or "").strip()
+            est_db = str(row[4] or "Activo").strip().lower()
+            niv_db = str(row[5] or "B1").strip()
+
+            if est_db != "activo":
+                st.warning("⛔ Tu cuenta estudiantil se encuentra actualmente Inactiva. Contacta a Administración CEI.")
+                return None
+
+            pw_sha = hashlib.sha256(pw_clean.encode("utf-8")).hexdigest()
+            pw_ok = (pw_clean == val_pw or pw_sha == val_pw)
+            if not pw_ok and "$" in val_pw:
+                try:
+                    from werkzeug.security import check_password_hash
+                    pw_ok = check_password_hash(val_pw, pw_clean)
+                except Exception:
+                    parts_s = val_pw.split("$")
+                    if len(parts_s) == 2:
+                        pw_ok = (hashlib.sha256((parts_s[0] + pw_clean).encode("utf-8")).hexdigest() == parts_s[1])
+
+            if pw_ok:
                 rol_low = rol_db.lower()
                 es_owner_z = ("owner" in rol_low or "propietario" in rol_low)
                 es_doc_z = es_owner_z or any(
                     k in rol_low for k in ("docente", "teacher", "profesor", "admin", "staff", "coordinador")
                 )
                 return {
-                    "usuario": usr_db,
-                    "nombre_completo": nom_db,
-                    "matricula": mat_db,
+                    "usuario": u_db,
+                    "nombre_completo": u_db,
+                    "matricula": m_db,
+                    "nivel_cefr": niv_db,
                     "rol": "Owner / Dirección" if es_owner_z else ("Docente / Anfitrión" if es_doc_z else "Estudiante"),
                     "is_owner": es_owner_z,
                     "es_docente_o_admin": es_doc_z,
                 }
-    except Exception:
+    except Exception as e_auth:
+        st.error(f"Error en verificación de identidad: {e_auth}")
         return None
     finally:
         try:
@@ -755,7 +806,6 @@ def _autenticar_participante_zumi_pg(identificador: str, clave: str) -> dict | N
         except Exception:
             pass
     return None
-
 
 if not st.session_state.get("authenticated"):
     try:
