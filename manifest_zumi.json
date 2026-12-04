@@ -8,7 +8,9 @@
   "start_url": "/My-CEI-English-Reading-Improvement-Tool/zumi_app.html",
   "scope": "/My-CEI-English-Reading-Improvement-Tool/",
   "scope_extensions": [
-    { "origin": "https://streamlit.app" }
+    { "origin": "https://streamlit.app" },
+    { "origin": "https://ffmuc.net" },
+    { "origin": "https://vdo.ninja" }
   ],
   "display": "standalone",
   "display_override": ["tabbed", "window-controls-overlay", "standalone", "minimal-ui"],
@@ -55,6 +57,32 @@
   "note_taking": {
     "new_note_url": "/My-CEI-English-Reading-Improvement-Tool/zumi_app.html?note=new"
   },
+  "widgets": [
+    {
+      "name": "ZUMI Aula en Vivo",
+      "short_name": "ZUMI CEI",
+      "description": "Acceso rápido a clases en vivo de Career English Institute",
+      "tag": "zumi-live-widget",
+      "ms_ac_template": "/My-CEI-English-Reading-Improvement-Tool/zumi_app.html",
+      "data": "/My-CEI-English-Reading-Improvement-Tool/manifest_zumi.json",
+      "type": "application/json",
+      "screenshots": [
+        {
+          "src": "./static/android-launchericon-512-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "label": "Widget Aula Virtual ZUMI"
+        }
+      ],
+      "icons": [
+        {
+          "src": "./static/android-launchericon-192-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
   "icons": [
     {
       "src": "./static/android-launchericon-192-192.png",
