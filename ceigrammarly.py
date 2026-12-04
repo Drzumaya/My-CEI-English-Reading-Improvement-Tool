@@ -5827,6 +5827,36 @@ with col_logout:
         st.query_params.clear()
         st.rerun()
 
+    modo_edicion_owner = False
+    if is_owner:
+        modo_edicion_owner = st.toggle(
+            "🛠️ Modo Edición",
+            value=False,
+            key="tgl_owner_manage_app_mode",
+            help="Muestra u oculta el botón 'Manage app' de Streamlit Cloud exclusivamente para el Owner",
+        )
+
+if not (is_owner and modo_edicion_owner):
+    st.markdown(
+        """
+        <style>
+        #MainMenu { visibility: hidden !important; }
+        footer { visibility: hidden !important; display: none !important; }
+        [data-testid="stToolbar"] { visibility: hidden !important; display: none !important; }
+        [data-testid="stDecoration"] { display: none !important; }
+        .stAppDeployButton { display: none !important; }
+        div[class*="manageApp"],
+        button[title="Manage app"],
+        a[href*="share.streamlit.io"] {
+            display: none !important;
+            visibility: hidden !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
     st.markdown(
         """
         <style>
