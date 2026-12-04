@@ -241,6 +241,7 @@ def _render_sala_webrtc_zumi(
     external_hd_url = f"https://vdo.ninja{room_id_vdo}&label={label_url}&webcam&autostart"
 
 
+
     zumi_html = f"""<!DOCTYPE html>
 <html lang="es">
 <head>
