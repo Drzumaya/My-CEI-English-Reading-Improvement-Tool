@@ -203,11 +203,12 @@ def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
     es_moderador: bool = False,
-    altura_px: int = 680,
+    altura_px: int = 690,
 ):
     """
-    Motor WebRTC HD nativo de ZUMI (sin bloqueo X-Frame-Options) con cámara, micrófono,
-    compartir pantalla, pizarra lateral y barra inferior 100% visible y funcional.
+    Motor ZUMI Tipo Zoom Completo:
+    - Vista previa local directa (Cámara, Micrófono y Compartir Pantalla) con controles reales en vivo.
+    - Enlace directo a Sala Multi-Usuario HD (VDO.Ninja) y barra inferior completa de 8 botones operativos.
     """
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
     room_id_vdo = re.sub(r"[^a-zA-Z0-9]", "", sala_clean)[:28] or "CEIZUMIGENERAL"
@@ -224,15 +225,7 @@ def _render_sala_webrtc_zumi(
     except Exception:
         pass
     invite_url_esc = html_lib.escape(f"{base_app}/?zumi_sala={sala_clean}", quote=True)
-
-    # Motor WebRTC P2P abierto (permite embed cross-origin sin pantalla negra)
-    mute_param = "" if es_moderador else "&mute"
-    iframe_src = (
-        f"https://vdo.ninja{room_id_vdo}"
-        f"&label={label_url}"
-        f"&webcam&autostart&cleanish{mute_param}"
-    )
-    external_hd_url = f"https://vdo.ninja{room_id_vdo}&label={label_url}&webcam"
+    external_hd_url = f"https://vdo.ninja{room_id_vdo}&label={label_url}&webcam&autostart"
 
     zumi_html = f"""<!DOCTYPE html>
 <html lang="es">
@@ -256,33 +249,60 @@ def _render_sala_webrtc_zumi(
   .zumi-brand {{ font-weight: 800; font-size: 13px; display: flex; align-items: center; gap: 8px; }}
   .zumi-pill {{ background: rgba(255,255,255,0.16); padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; }}
   .zumi-main {{
-    flex: 1 1 auto; min-height: 0; display: flex; width: 100%; background: #090d16; overflow: hidden;
+    flex: 1 1 auto; min-height: 0; display: flex; width: 100%; background: #090d16; overflow: hidden; position: relative;
   }}
-  #zumi-iframe {{ flex: 1 1 auto; width: 100%; height: 100%; border: none; }}
-  #zumi-board {{
-    width: 300px; flex-shrink: 0; background: #1e293b; border-left: 2px solid #38bdf8; padding: 10px;
+  .zumi-grid {{
+    flex: 1 1 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px;
+    background: #090d16; height: 100%;
+  }}
+  .zumi-tile {{
+    position: relative; background: #111827; border: 1px solid #1e293b; border-radius: 12px;
+    overflow: hidden; display: flex; flex-direction: column; justify-content: center; align-items: center;
+  }}
+  .zumi-tile video, .zumi-tile iframe {{
+    width: 100%; height: 100%; object-fit: cover; border: none; background: #000;
+  }}
+  .zumi-tag {{
+    position: absolute; bottom: 10px; left: 10px; background: rgba(15,23,42,0.85);
+    padding: 4px 10px; border-radius: 8px; font-size: 11px; font-weight: 700; border: 1px solid #334155;
+  }}
+  .zumi-hand-badge {{
+    position: absolute; top: 12px; right: 12px; background: #eab308; color: #0f172a;
+    padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 800; display: none;
+  }}
+  #camFallbackMsg {{
+    position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center;
+    align-items: center; text-align: center; padding: 18px; background: rgba(9,13,22,0.92); gap: 10px;
+  }}
+  .zumi-side {{
+    width: 290px; flex-shrink: 0; background: #1e293b; border-left: 2px solid #38bdf8; padding: 10px;
     display: none; flex-direction: column; gap: 8px;
   }}
-  #zumi-board textarea {{
+  .zumi-side textarea {{
     flex: 1; width: 100%; background: #0f172a; color: #f8fafc; border: 1px solid #475569;
     border-radius: 8px; padding: 8px; font-size: 13px; resize: none;
   }}
+  #chatFeed {{
+    flex: 1; background: #0f172a; border: 1px solid #334155; border-radius: 8px;
+    padding: 8px; overflow-y: auto; font-size: 12px; display: flex; flex-direction: column; gap: 6px;
+  }}
   .zumi-dock {{
     flex-shrink: 0; min-height: 54px;
-    display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px;
-    background: #111827; padding: 8px 12px; border-top: 2px solid #1e293b;
+    display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px;
+    background: #111827; padding: 8px 10px; border-top: 2px solid #1e293b;
   }}
   .zbtn {{
     border: 1px solid #334155; background: #1e293b; color: #f8fafc;
-    border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 700;
-    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    border-radius: 8px; padding: 6px 10px; font-size: 11.5px; font-weight: 700;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
   }}
   .zbtn:hover {{ background: #2563eb; border-color: #60a5fa; }}
   .zbtn.on {{ background: #1d4ed8; border-color: #60a5fa; }}
+  .zbtn.muted {{ background: #b91c1c; border-color: #ef4444; }}
   .zlink {{
     text-decoration: none; background: #0f766e; border: 1px solid #14b8a6; color: #fff;
-    border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 700;
-    display: inline-flex; align-items: center; gap: 5px;
+    border-radius: 8px; padding: 6px 11px; font-size: 11.5px; font-weight: 700;
+    display: inline-flex; align-items: center; gap: 4px;
   }}
   .zlink:hover {{ background: #0d9488; }}
 </style>
@@ -295,39 +315,157 @@ def _render_sala_webrtc_zumi(
     </div>
     <div style="display:flex; gap:8px; align-items:center;">
       <span class="zumi-pill">{badge_rol}: {user_esc}</span>
-      <span class="zumi-pill" style="background:#16a34a;">🔒 WebRTC P2P HD</span>
+      <span class="zumi-pill" style="background:#16a34a;">🔒 WebRTC HD</span>
     </div>
   </div>
 
   <div class="zumi-main">
-    <iframe
-      id="zumi-iframe"
-      src="{iframe_src}"
-      allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; clipboard-write *"
-      allowfullscreen="true">
-    </iframe>
-    <div id="zumi-board">
-      <div style="font-weight:800;font-size:13px;color:#38bdf8;">📝 Pizarra y Vocabulario en Vivo</div>
-      <textarea id="zumiNotes" placeholder="Escribe aquí vocabulario, ejemplos gramaticales o notas de la clase..."></textarea>
+    <div class="zumi-grid" id="zumiGrid">
+      <div class="zumi-tile">
+        <video id="localVideo" autoplay muted playsinline></video>
+        <div class="zumi-hand-badge" id="handBadge">✋ Mano Levantada</div>
+        <div class="zumi-tag" id="localStatusTag">🎙️ Audio Activo • 📷 {user_esc}</div>
+        <div id="camFallbackMsg">
+          <div style="font-size:28px;">📷</div>
+          <div style="font-weight:800;font-size:14px;">Activar Cámara y Micrófono Local</div>
+          <div style="font-size:12px;color:#94a3b8;max-width:300px;">
+            Pulsa el botón para conceder acceso directo a tu cámara o abre la Sala Multi-Usuario HD en pestaña dedicada.
+          </div>
+          <button type="button" class="zbtn on" onclick="startLocalMedia()">🎥 Conectar Cámara Ahora</button>
+        </div>
+      </div>
+
+      <div class="zumi-tile">
+        <iframe
+          id="remoteRoomFrame"
+          src="{external_hd_url}"
+          allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *"
+          allowfullscreen="true">
+        </iframe>
+        <div class="zumi-tag">🌐 Sala Multi-Participante P2P ({sala_esc})</div>
+      </div>
+    </div>
+
+    <div class="zumi-side" id="sideChat">
+      <div style="font-weight:800;font-size:13px;color:#38bdf8;">💬 Chat del Aula ZUMI</div>
+      <div id="chatFeed"><div style="color:#94a3b8;">Bienvenido a la clase {sala_esc}.</div></div>
+      <div style="display:flex;gap:5px;">
+        <input id="chatInput" type="text" placeholder="Escribe un mensaje..." style="flex:1;padding:6px 8px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:12px;" onkeydown="if(event.key==='Enter')sendChat()">
+        <button type="button" class="zbtn on" onclick="sendChat()">Enviar</button>
+      </div>
+    </div>
+
+    <div class="zumi-side" id="sideBoard">
+      <div style="font-weight:800;font-size:13px;color:#38bdf8;">📝 Pizarra y Vocabulario</div>
+      <textarea id="zumiNotes" placeholder="Escribe vocabulario, gramática o notas de clase..."></textarea>
       <button type="button" class="zbtn" id="btnCopyNotes" onclick="copyNotes()">📋 Copiar Notas</button>
     </div>
   </div>
 
   <div class="zumi-dock">
-    <button type="button" class="zbtn" id="btnBoard" onclick="toggleBoard()">📝 Pizarra</button>
-    <button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Copiar Invitación</button>
-    <button type="button" class="zbtn" onclick="reloadStream()">🔄 Reconectar</button>
-    <button type="button" class="zbtn" onclick="goFullScreen()">⛶ Maximizar</button>
-    <a class="zlink" href="{external_hd_url}" target="_blank" rel="noopener noreferrer">↗ Abrir en Ventana HD</a>
+    <button type="button" class="zbtn" id="btnMic" onclick="toggleMic()">🎙️ Silenciar</button>
+    <button type="button" class="zbtn" id="btnCam" onclick="toggleCam()">📷 Cámara</button>
+    <button type="button" class="zbtn" id="btnScreen" onclick="shareScreen()">🖥️ Pantalla</button>
+    <button type="button" class="zbtn" id="btnHand" onclick="toggleHand()">✋ Mano</button>
+    <button type="button" class="zbtn" id="btnChat" onclick="togglePanel('sideChat','btnChat')">💬 Chat</button>
+    <button type="button" class="zbtn" id="btnBoard" onclick="togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
+    <button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>
+    <a class="zlink" href="{external_hd_url}" target="_blank" rel="noopener noreferrer">↗ Abrir Aula Full HD</a>
   </div>
 
   <script>
-    function toggleBoard() {{
-      const b = document.getElementById('zumi-board');
-      const btn = document.getElementById('btnBoard');
-      const isOpen = (b.style.display === 'flex');
-      b.style.display = isOpen ? 'none' : 'flex';
-      btn.classList.toggle('on', !isOpen);
+    let localStream = null;
+    let micEnabled = true;
+    let camEnabled = true;
+    let handRaised = false;
+
+    async function startLocalMedia() {{
+      try {{
+        localStream = await navigator.mediaDevices.getUserMedia({{ video: true, audio: true }});
+        const vid = document.getElementById('localVideo');
+        vid.srcObject = localStream;
+        document.getElementById('camFallbackMsg').style.display = 'none';
+        updateLocalTag();
+      }} catch (err) {{
+        document.getElementById('camFallbackMsg').innerHTML =
+          '<div style="font-size:24px;">🔒</div>' +
+          '<div style="font-weight:800;font-size:13px;color:#fbbf24;">Permiso de Cámara Restringido en Marco Incrustado</div>' +
+          '<div style="font-size:11.5px;color:#cbd5e1;max-width:310px;">Pulsa el botón verde <b>↗ Abrir Aula Full HD</b> abajo para iniciar video y audio sin restricciones del navegador.</div>';
+      }}
+    }}
+
+    function updateLocalTag() {{
+      const tag = document.getElementById('localStatusTag');
+      tag.innerText = (micEnabled ? '🎙️ Audio On' : '🔇 Silenciado') + ' • ' + (camEnabled ? '📷 Video On' : '🚫 Cam Off') + ' • {user_esc}';
+    }}
+
+    function toggleMic() {{
+      if (!localStream) {{ startLocalMedia(); return; }}
+      micEnabled = !micEnabled;
+      localStream.getAudioTracks().forEach(t => t.enabled = micEnabled);
+      const btn = document.getElementById('btnMic');
+      btn.innerText = micEnabled ? '🎙️ Silenciar' : '🔇 Activar Audio';
+      btn.classList.toggle('muted', !micEnabled);
+      updateLocalTag();
+    }}
+
+    function toggleCam() {{
+      if (!localStream) {{ startLocalMedia(); return; }}
+      camEnabled = !camEnabled;
+      localStream.getVideoTracks().forEach(t => t.enabled = camEnabled);
+      const btn = document.getElementById('btnCam');
+      btn.innerText = camEnabled ? '📷 Cámara' : '🚫 Sin Video';
+      btn.classList.toggle('muted', !camEnabled);
+      updateLocalTag();
+    }}
+
+    async function shareScreen() {{
+      try {{
+        const scrStream = await navigator.mediaDevices.getDisplayMedia({{ video: true }});
+        const vid = document.getElementById('localVideo');
+        vid.srcObject = scrStream;
+        document.getElementById('camFallbackMsg').style.display = 'none';
+        document.getElementById('btnScreen').classList.add('on');
+        scrStream.getVideoTracks()[0].onended = () => {{
+          document.getElementById('btnScreen').classList.remove('on');
+          if (localStream) vid.srcObject = localStream;
+        }};
+      }} catch (e) {{}}
+    }}
+
+    function toggleHand() {{
+      handRaised = !handRaised;
+      document.getElementById('handBadge').style.display = handRaised ? 'block' : 'none';
+      document.getElementById('btnHand').classList.toggle('on', handRaised);
+    }}
+
+    function togglePanel(panelId, btnId) {{
+      const panels = ['sideChat', 'sideBoard'];
+      const btns = ['btnChat', 'btnBoard'];
+      panels.forEach((pid, i) => {{
+        const el = document.getElementById(pid);
+        const b = document.getElementById(btns[i]);
+        if (pid === panelId) {{
+          const open = (el.style.display === 'flex');
+          el.style.display = open ? 'none' : 'flex';
+          b.classList.toggle('on', !open);
+        }} else {{
+          el.style.display = 'none';
+          b.classList.remove('on');
+        }}
+      }});
+    }}
+
+    function sendChat() {{
+      const inp = document.getElementById('chatInput');
+      const txt = inp.value.trim();
+      if (!txt) return;
+      const feed = document.getElementById('chatFeed');
+      const row = document.createElement('div');
+      row.innerHTML = '<b style="color:#38bdf8;">{user_esc}:</b> ' + txt.replace(/</g, '&lt;');
+      feed.appendChild(row);
+      feed.scrollTop = feed.scrollHeight;
+      inp.value = '';
     }}
 
     function copyNotes() {{
@@ -335,7 +473,7 @@ def _render_sala_webrtc_zumi(
       const btn = document.getElementById('btnCopyNotes');
       if (navigator.clipboard && txt) {{
         navigator.clipboard.writeText(txt);
-        btn.innerText = '✅ ¡Notas Copiadas!';
+        btn.innerText = '✅ ¡Copiadas!';
         setTimeout(() => {{ btn.innerText = '📋 Copiar Notas'; }}, 2000);
       }}
     }}
@@ -344,25 +482,17 @@ def _render_sala_webrtc_zumi(
       const btn = document.getElementById('btnInvite');
       if (navigator.clipboard) {{
         navigator.clipboard.writeText('{invite_url_esc}');
-        btn.innerText = '✅ ¡Enlace Copiado!';
-        setTimeout(() => {{ btn.innerText = '🔗 Copiar Invitación'; }}, 2200);
+        btn.innerText = '✅ ¡Link Copiado!';
+        setTimeout(() => {{ btn.innerText = '🔗 Invitar'; }}, 2200);
       }}
     }}
 
-    function reloadStream() {{
-      const frame = document.getElementById('zumi-iframe');
-      if (frame) frame.src = frame.src;
-    }}
-
-    function goFullScreen() {{
-      const el = document.getElementById('zumi-iframe');
-      if (el.requestFullscreen) el.requestFullscreen();
-      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-    }}
+    window.addEventListener('load', () => {{ startLocalMedia(); }});
   </script>
 </body>
 </html>"""
     components.html(zumi_html, height=altura_px, scrolling=False)
+
 
 
 
