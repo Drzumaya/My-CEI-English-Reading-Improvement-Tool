@@ -524,7 +524,10 @@ def _render_sala_webrtc_zumi(
   </script>
 </body>
 </html>"""
-    components.html(zumi_html, height=altura_px, scrolling=False)
+    if hasattr(st, "iframe"):
+        st.iframe(zumi_html, height=altura_px)
+    else:
+        components.html(zumi_html, height=altura_px, scrolling=False)
 
 
 
