@@ -5863,7 +5863,7 @@ with col_logout:
         if mostrar_qr_hdr_now:
             app_qr_choice = st.radio(
                 "App a proyectar:",
-                ["🎓 App General / Alumnos", "👩‍🏫 App Docentes", "🤝 App Socios Afiliados"],
+                ["🎓 App General / Alumnos", "👩‍🏫 App Docentes", "🤝 App Socios Afiliados", "📹 App ZUMI Videollamadas"],
                 horizontal=False,
                 label_visibility="collapsed",
                 key="rad_hdr_qr_app_type"
