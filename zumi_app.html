@@ -9,24 +9,76 @@
   <link rel="apple-touch-icon" href="./static/android-launchericon-192-192.png" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: 100%; height: 100%; overflow: hidden; background: #0b2545; }
-    iframe { width: 100%; height: 100%; border: none; }
+    html, body {
+      width: 100%; height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0b2545; color: #ffffff;
+    }
+    #zumiMainFrame { width: 100%; height: 100%; border: none; display: block; }
+    #installScreen {
+      display: none; min-height: 100vh; padding: 28px 20px;
+      flex-direction: column; justify-content: center; align-items: center; text-align: center;
+      background: linear-gradient(160deg, #0b1120 0%, #1e3a8a 60%, #0284c7 100%);
+    }
+    .card {
+      max-width: 440px; width: 100%; background: rgba(15, 23, 42, 0.88);
+      border: 1px solid #38bdf8; border-radius: 20px; padding: 28px 22px;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.45);
+    }
+    .logo { width: 112px; height: 112px; border-radius: 22px; margin-bottom: 14px; border: 2px solid #38bdf8; }
+    h1 { font-size: 22px; margin-bottom: 6px; }
+    p.sub { font-size: 13px; color: #bae6fd; margin-bottom: 22px; line-height: 1.45; }
+    .btn-apk {
+      display: block; width: 100%; padding: 14px 18px; border-radius: 12px;
+      background: #1d4ed8; color: #ffffff; text-decoration: none;
+      font-weight: 800; font-size: 15px; margin-bottom: 12px; border: 1px solid #60a5fa;
+    }
+    .btn-web {
+      display: block; width: 100%; padding: 12px 18px; border-radius: 12px;
+      background: #0f766e; color: #ffffff; text-decoration: none;
+      font-weight: 700; font-size: 14px; border: 1px solid #14b8a6;
+    }
+    .note { margin-top: 16px; font-size: 11.5px; color: #94a3b8; line-height: 1.4; }
   </style>
 </head>
 <body>
+  <div id="installScreen">
+    <div class="card">
+      <img class="logo" src="./static/android-launchericon-512-512.png" alt="ZUMI CEI" />
+      <h1>📹 ZUMI — Videollamadas CEI</h1>
+      <p class="sub">Plataforma Oficial de Aulas Virtuales HD en Tiempo Real • Career English Institute (Agua Prieta, Sonora)</p>
+      <a id="btnDownloadApk" class="btn-apk" href="#">⬇️ DESCARGAR APP ZUMI ANDROID (.APK)</a>
+      <a id="btnOpenWeb" class="btn-web" href="#">🌐 Abrir Aula Virtual ZUMI en Navegador →</a>
+      <p class="note">En Android: al terminar la descarga, abre el archivo <b>ZUMI_Videollamadas_CEI.apk</b> y selecciona <i>Instalar</i>.</p>
+    </div>
+  </div>
+
   <iframe
     id="zumiMainFrame"
-    src="https://videollamadaceizumi.streamlit.app/"
+    src="https://streamlit.app"
     allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; clipboard-write *"
     allowfullscreen>
   </iframe>
+
   <script>
     if ('serviceWorker' in navigator && window.location.pathname.indexOf('My-CEI-English-Reading-Improvement-Tool') !== -1) {
       navigator.serviceWorker.register('./sw.js').catch(function() {});
     }
-    const qs = window.location.search;
-    if (qs && qs.indexOf('zumi_sala=') !== -1) {
-      document.getElementById('zumiMainFrame').src = 'https://videollamadaceizumi.streamlit.app/' + qs;
+    const params = new URLSearchParams(window.location.search);
+    const isInstall = params.get('install') === '1';
+    const apkParam = params.get('apk');
+    const appParam = params.get('app') || 'https://streamlit.app';
+    const salaParam = params.get('zumi_sala');
+
+    if (isInstall) {
+      document.getElementById('zumiMainFrame').style.display = 'none';
+      document.getElementById('installScreen').style.display = 'flex';
+      const btnApk = document.getElementById('btnDownloadApk');
+      const btnWeb = document.getElementById('btnOpenWeb');
+      btnApk.href = apkParam || 'https://github.com';
+      btnWeb.href = appParam;
+    } else if (salaParam) {
+      document.getElementById('zumiMainFrame').src = appParam.replace(/\/$/, '') + '/?zumi_sala=' + encodeURIComponent(salaParam);
     }
   </script>
 </body>
