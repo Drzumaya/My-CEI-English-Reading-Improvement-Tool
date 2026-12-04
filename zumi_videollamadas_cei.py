@@ -41,7 +41,7 @@ def _get_zumi_urls_from_secrets() -> tuple[str, str]:
 
 
 def _open_zumi_pg():
-    """Reutiliza la conexión PostgreSQL institucional de CEI."""
+    """Reutiliza o abre conexión PostgreSQL institucional desde cualquier nivel de st.secrets."""
     for mod_name, fn_name in (
         ("ceigrammarly", "_open_legal_pg_conn"),
         ("__main__", "_open_legal_pg_conn"),
@@ -62,36 +62,54 @@ def _open_zumi_pg():
     if psycopg is None:
         return None
 
-    candidatos = []
+    flat_secrets = {}
+    urls_candidatas = []
 
-    def _scan(obj):
+    def _flatten(obj):
         if isinstance(obj, str):
             s = obj.strip()
             if s.startswith("postgres://") or s.startswith("postgresql://"):
-                candidatos.append(s)
+                urls_candidatas.append(s)
         elif hasattr(obj, "items"):
-            for _, v in obj.items():
-                _scan(v)
+            for k, v in obj.items():
+                if isinstance(v, (str, int, float)):
+                    flat_secrets[str(k).strip().upper()] = str(v).strip()
+                _flatten(v)
 
     try:
-        _scan(st.secrets)
+        _flatten(st.secrets)
     except Exception:
         pass
 
-    for db_url in dict.fromkeys(candidatos):
-        try:
-            c_str = (
-                db_url
-                if "sslmode=" in db_url
-                else (f"{db_url}&sslmode=require" if "?" in db_url else f"{db_url}?sslmode=require")
-            )
-            return psycopg.connect(c_str, connect_timeout=8)
-        except Exception:
+    pg_h = flat_secrets.get("PG_HOST") or flat_secrets.get("SUPABASE_DB_HOST") or ""
+    pg_p = int(flat_secrets.get("PG_PORT") or 6543)
+    pg_d = flat_secrets.get("PG_DBNAME") or flat_secrets.get("PG_DATABASE") or "postgres"
+    pg_u = flat_secrets.get("PG_USER") or flat_secrets.get("SUPABASE_DB_USER") or ""
+    pg_w = flat_secrets.get("PG_PASSWORD") or flat_secrets.get("SUPABASE_DB_PASSWORD") or ""
+
+    if pg_h and pg_u and pg_w:
+        for ssl_opt in ("require", "prefer"):
             try:
-                return psycopg.connect(db_url, connect_timeout=8)
+                return psycopg.connect(
+                    host=pg_h, port=pg_p, dbname=pg_d, user=pg_u, password=pg_w,
+                    sslmode=ssl_opt, connect_timeout=8
+                )
+            except Exception:
+                continue
+
+    for db_url in dict.fromkeys(urls_candidatas):
+        for ssl_opt in ("require", "prefer", None):
+            try:
+                if ssl_opt and "sslmode=" not in db_url:
+                    sep = "&" if "?" in db_url else "?"
+                    c_str = f"{db_url}{sep}sslmode={ssl_opt}"
+                else:
+                    c_str = db_url
+                return psycopg.connect(c_str, connect_timeout=8)
             except Exception:
                 continue
     return None
+
 
 
 def ensure_zumi_schema():
