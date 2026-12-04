@@ -16,7 +16,7 @@
 <body>
   <iframe
     id="zumiMainFrame"
-    src="https://streamlit.app"
+    src="https://videollamadaceizumi.streamlit.app/"
     allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; clipboard-write *"
     allowfullscreen>
   </iframe>
@@ -26,7 +26,7 @@
     }
     const qs = window.location.search;
     if (qs && qs.indexOf('zumi_sala=') !== -1) {
-      document.getElementById('zumiMainFrame').src = 'https://streamlit.app' + qs;
+      document.getElementById('zumiMainFrame').src = 'https://videollamadaceizumi.streamlit.app/' + qs;
     }
   </script>
 </body>
