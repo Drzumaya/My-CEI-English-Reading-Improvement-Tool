@@ -700,3 +700,54 @@ def render_centro_zumi_cei(
                     except Exception:
                         pass
 
+# ==============================================================================
+# ARRANQUE DIRECTO DE ZUMI (APP INDEPENDIENTE EN STREAMLIT CLOUD)
+# ==============================================================================
+if not st.session_state.get("authenticated"):
+    try:
+        st.set_page_config(
+            page_title="ZUMI — Videollamadas Oficiales CEI",
+            page_icon="📹",
+            layout="wide",
+        )
+    except Exception:
+        pass
+
+    st.markdown(
+        """
+        <div style="background:linear-gradient(90deg,#0f172a 0%,#1d4ed8 100%);padding:16px 22px;border-radius:12px;margin-bottom:16px;border-bottom:3px solid #38bdf8;">
+          <h2 style="color:#ffffff;margin:0;font-size:21px;">🏛️ CAREER ENGLISH INSTITUTE — ZUMI VIDEOLLAMADAS OFICIALES</h2>
+          <p style="color:#bae6fd;margin:4px 0 0 0;font-size:13px;">Aulas Virtuales HD en Tiempo Real • Agua Prieta, Sonora, México</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    c_usr1, c_usr2 = st.columns([2.2, 1.2])
+    with c_usr1:
+        nombre_zumi_directo = st.text_input(
+            "👤 Escribe tu Nombre Completo o Matrícula CEI para entrar al Aula Virtual:",
+            value=str(st.session_state.get("zumi_standalone_user") or ""),
+            placeholder="Ej: Prof. Jacob Zumaya / María López (CEI-2026-014)",
+            key="in_zumi_standalone_user",
+        ).strip()
+    with c_usr2:
+        rol_zumi_directo = st.selectbox(
+            "🏷️ Rol en la Clase:",
+            ["Docente / Anfitrión", "Estudiante"],
+            index=0,
+            key="sb_zumi_standalone_role",
+        )
+
+    if nombre_zumi_directo:
+        st.session_state["zumi_standalone_user"] = nombre_zumi_directo
+        es_doc_zumi = (rol_zumi_directo == "Docente / Anfitrión")
+        render_centro_zumi_cei(
+            usuario_actual=nombre_zumi_directo,
+            rol_actual=rol_zumi_directo,
+            is_owner=es_doc_zumi,
+            es_docente_o_admin=es_doc_zumi,
+        )
+    else:
+        st.info("👆 Ingresa tu nombre o matrícula arriba para activar tu cámara, micrófono y unirte a tu sala de clase **ZUMI**.")
+
