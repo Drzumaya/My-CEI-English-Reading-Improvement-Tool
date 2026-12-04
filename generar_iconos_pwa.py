@@ -207,9 +207,20 @@ def generar_iconos_pwa_cei(
     return archivos_generados
 
 
-def inyectar_manifest_pwa_zumi(zumi_base_url: str = "https://streamlit.app"):
-    """Genera los archivos estáticos si faltan e inyecta <link rel='manifest'> real en el <head>."""
-    base_clean = str(zumi_base_url or "https://streamlit.app").strip().rstrip("/")
+def inyectar_manifest_pwa_zumi(zumi_base_url: str = ""):
+    """Genera los archivos estáticos si faltan e inyecta <link rel='manifest'> usando st.iframe y st.secrets."""
+    try:
+        import streamlit as st
+        sec_url = str(st.secrets.get("ZUMI_APP_URL") or "").strip().rstrip("/")
+    except Exception:
+        st = None
+        sec_url = ""
+
+    base_clean = (
+        str(zumi_base_url or "").strip().rstrip("/")
+        or sec_url
+        or "https://streamlit.app"
+    )
     if not Path("static/manifest.json").exists() or not Path("static/icon-zumi-512.png").exists():
         try:
             generar_iconos_pwa_cei(zumi_base_url=base_clean)
@@ -218,8 +229,7 @@ def inyectar_manifest_pwa_zumi(zumi_base_url: str = "https://streamlit.app"):
 
     manifest_href = f"{base_clean}/app/static/manifest.json"
     icon_192_href = f"{base_clean}/app/static/icon-zumi-192.png"
-    components.html(
-        f"""
+    html_manifest_inject = f"""
         <script>
         (function() {{
           try {{
@@ -242,9 +252,11 @@ def inyectar_manifest_pwa_zumi(zumi_base_url: str = "https://streamlit.app"):
           }} catch (e) {{}}
         }})();
         </script>
-        """,
-        height=0,
-    )
+    """
+    if st is not None and hasattr(st, "iframe"):
+        st.iframe(html_manifest_inject, height=0)
+    else:
+        components.html(html_manifest_inject, height=0)
 
 
 if __name__ == "__main__":
