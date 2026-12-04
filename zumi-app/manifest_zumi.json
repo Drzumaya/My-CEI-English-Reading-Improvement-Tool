@@ -1,0 +1,112 @@
+{
+  "id": "/My-CEI-English-Reading-Improvement-Tool/zumi_app.html",
+  "name": "ZUMI — Videollamadas Oficiales CEI",
+  "short_name": "ZUMI CEI",
+  "description": "Plataforma Oficial de Aulas Virtuales HD en Tiempo Real — Career English Institute (CEI), Agua Prieta, Sonora, México.",
+  "lang": "es-MX",
+  "dir": "ltr",
+  "start_url": "/My-CEI-English-Reading-Improvement-Tool/zumi_app.html",
+  "scope": "/My-CEI-English-Reading-Improvement-Tool/",
+  "scope_extensions": [
+    { "origin": "https://streamlit.app" }
+  ],
+  "display": "standalone",
+  "display_override": ["tabbed", "window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0b2545",
+  "theme_color": "#1d4ed8",
+  "categories": ["education", "communication", "productivity"],
+  "iarc_rating_id": "e84b072d-71b3-4d3e-86ae-31a8ce4e53b7",
+  "prefer_related_applications": false,
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://github.io"
+    }
+  ],
+  "launch_handler": {
+    "client_mode": ["navigate-existing", "auto"]
+  },
+  "protocol_handlers": [
+    {
+      "protocol": "web+ceizumi",
+      "url": "/My-CEI-English-Reading-Improvement-Tool/zumi_app.html?zumi_sala=%s"
+    }
+  ],
+  "share_target": {
+    "action": "/My-CEI-English-Reading-Improvement-Tool/zumi_app.html",
+    "method": "GET",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
+  "file_handlers": [
+    {
+      "action": "/My-CEI-English-Reading-Improvement-Tool/zumi_app.html",
+      "accept": {
+        "application/pdf": [".pdf"],
+        "text/plain": [".txt"]
+      }
+    }
+  ],
+  "note_taking": {
+    "new_note_url": "/My-CEI-English-Reading-Improvement-Tool/zumi_app.html?note=new"
+  },
+  "icons": [
+    {
+      "src": "./static/android-launchericon-192-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./static/android-launchericon-512-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./static/android-launchericon-512-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "./static/android-launchericon-512-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "ZUMI Videollamadas CEI — Vista Móvil"
+    },
+    {
+      "src": "./static/android-launchericon-512-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "ZUMI Videollamadas CEI — Vista Escritorio"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Entrar a Aula Virtual ZUMI",
+      "short_name": "Aula ZUMI",
+      "description": "Acceso directo a videollamadas y clases en vivo CEI",
+      "url": "/My-CEI-English-Reading-Improvement-Tool/zumi_app.html",
+      "icons": [
+        {
+          "src": "./static/android-launchericon-192-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "edge_side_panel": {
+    "preferred_width": 440
+  }
+}
