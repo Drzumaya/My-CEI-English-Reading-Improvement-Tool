@@ -701,53 +701,164 @@ def render_centro_zumi_cei(
                         pass
 
 # ==============================================================================
-# ARRANQUE DIRECTO DE ZUMI (APP INDEPENDIENTE EN STREAMLIT CLOUD)
+# ARRANQUE DIRECTO DE ZUMI (ESTÁNDAR INSTITUCIONAL ZERO-TRUST Y SALA DE ESPERA)
 # ==============================================================================
+def _autenticar_participante_zumi_pg(identificador: str, clave: str) -> dict | None:
+    """Valida credenciales contra users_padron en PostgreSQL y devuelve perfil oficial CEI."""
+    id_clean = str(identificador or "").strip()
+    pw_clean = str(clave or "").strip()
+    if not id_clean or not pw_clean:
+        return None
+
+    conn = _open_zumi_pg()
+    if not conn:
+        return None
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT usuario, password, rol, matricula, nombre_completo
+                FROM users_padron
+                WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
+                   OR LOWER(TRIM(COALESCE(matricula, ''))) = LOWER(TRIM(%s))
+                LIMIT 1;
+            """, (id_clean, id_clean))
+            row = cur.fetchone()
+            if not row:
+                return None
+            usr_db = str(row[0] or "").strip()
+            pw_db = str(row[1] or "").strip()
+            rol_db = str(row[2] or "Estudiante").strip()
+            mat_db = str(row[3] or "").strip()
+            nom_db = str(row[4] or usr_db).strip()
+
+            # Validación directa o por hash SHA-256 si la clave está cifrada
+            pw_hash = hashlib.sha256(pw_clean.encode("utf-8")).hexdigest()
+            if pw_clean == pw_db or pw_hash == pw_db:
+                rol_low = rol_db.lower()
+                es_owner_z = ("owner" in rol_low or "propietario" in rol_low)
+                es_doc_z = es_owner_z or any(
+                    k in rol_low for k in ("docente", "teacher", "profesor", "admin", "staff", "coordinador")
+                )
+                return {
+                    "usuario": usr_db,
+                    "nombre_completo": nom_db,
+                    "matricula": mat_db,
+                    "rol": "Owner / Dirección" if es_owner_z else ("Docente / Anfitrión" if es_doc_z else "Estudiante"),
+                    "is_owner": es_owner_z,
+                    "es_docente_o_admin": es_doc_z,
+                }
+    except Exception:
+        return None
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return None
+
+
 if not st.session_state.get("authenticated"):
     try:
         st.set_page_config(
-            page_title="ZUMI — Videollamadas Oficiales CEI",
+            page_title="ZUMI — Aula Virtual Segura CEI",
             page_icon="📹",
             layout="wide",
         )
     except Exception:
         pass
 
+    ahora_son_z = datetime.now(ZoneInfo("America/Hermosillo"))
     st.markdown(
-        """
-        <div style="background:linear-gradient(90deg,#0f172a 0%,#1d4ed8 100%);padding:16px 22px;border-radius:12px;margin-bottom:16px;border-bottom:3px solid #38bdf8;">
-          <h2 style="color:#ffffff;margin:0;font-size:21px;">🏛️ CAREER ENGLISH INSTITUTE — ZUMI VIDEOLLAMADAS OFICIALES</h2>
-          <p style="color:#bae6fd;margin:4px 0 0 0;font-size:13px;">Aulas Virtuales HD en Tiempo Real • Agua Prieta, Sonora, México</p>
+        f"""
+        <div style="background:linear-gradient(90deg,#0b1120 0%,#1e3a8a 55%,#0284c7 100%);padding:18px 24px;border-radius:14px;margin-bottom:16px;border-bottom:3px solid #38bdf8;box-shadow:0 8px 24px rgba(15,23,42,0.22);">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div>
+              <h2 style="color:#ffffff;margin:0;font-size:21px;letter-spacing:0.3px;">📹 ZUMI — AULA VIRTUAL DE ALTA SEGURIDAD CEI</h2>
+              <p style="color:#bae6fd;margin:4px 0 0 0;font-size:13px;">Career English Institute • Agua Prieta, Sonora • Sincronización Horaria Oficial ({ahora_son_z.strftime('%H:%M hrs UTC-7')})</p>
+            </div>
+            <div style="background:rgba(255,255,255,0.14);padding:6px 14px;border-radius:999px;color:#ffffff;font-size:12px;font-weight:700;">
+              🛡️ Acceso Verificado • Cifrado WebRTC + SHA-256
+            </div>
+          </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    c_usr1, c_usr2 = st.columns([2.2, 1.2])
-    with c_usr1:
-        nombre_zumi_directo = st.text_input(
-            "👤 Escribe tu Nombre Completo o Matrícula CEI para entrar al Aula Virtual:",
-            value=str(st.session_state.get("zumi_standalone_user") or ""),
-            placeholder="Ej: Prof. Jacob Zumaya / María López (CEI-2026-014)",
-            key="in_zumi_standalone_user",
-        ).strip()
-    with c_usr2:
-        rol_zumi_directo = st.selectbox(
-            "🏷️ Rol en la Clase:",
-            ["Docente / Anfitrión", "Estudiante"],
-            index=0,
-            key="sb_zumi_standalone_role",
-        )
+    perfil_zumi_act = st.session_state.get("zumi_verified_profile")
+    if isinstance(perfil_zumi_act, dict) and perfil_zumi_act.get("usuario"):
+        c_top_z1, c_top_z2 = st.columns([3.2, 1.0])
+        with c_top_z1:
+            mat_tag = f" • 🆔 Matrícula: `{perfil_zumi_act['matricula']}`" if perfil_zumi_act.get("matricula") else ""
+            st.success(
+                f"✅ **Sesión Verificada en ZUMI:** **{perfil_zumi_act['nombre_completo']}** "
+                f"(`{perfil_zumi_act['usuario']}`){mat_tag} • 🏷️ **Perfil:** **{perfil_zumi_act['rol']}**"
+            )
+        with c_top_z2:
+            if st.button("🚪 Cerrar Sesión ZUMI", type="secondary", width="stretch", key="btn_zumi_standalone_logout"):
+                st.session_state["zumi_verified_profile"] = None
+                st.session_state["zumi_sala_activa"] = ""
+                st.rerun()
 
-    if nombre_zumi_directo:
-        st.session_state["zumi_standalone_user"] = nombre_zumi_directo
-        es_doc_zumi = (rol_zumi_directo == "Docente / Anfitrión")
         render_centro_zumi_cei(
-            usuario_actual=nombre_zumi_directo,
-            rol_actual=rol_zumi_directo,
-            is_owner=es_doc_zumi,
-            es_docente_o_admin=es_doc_zumi,
+            usuario_actual=perfil_zumi_act["usuario"],
+            rol_actual=perfil_zumi_act["rol"],
+            is_owner=bool(perfil_zumi_act.get("is_owner")),
+            es_docente_o_admin=bool(perfil_zumi_act.get("es_docente_o_admin")),
         )
     else:
-        st.info("👆 Ingresa tu nombre o matrícula arriba para activar tu cámara, micrófono y unirte a tu sala de clase **ZUMI**.")
+        col_gate_l, col_gate_r = st.columns([1.35, 1.15])
+        with col_gate_l:
+            with st.container(border=True):
+                st.markdown("#### 🔐 Acceso Institucional Verificado (Alumnos y Docentes CEI)")
+                st.caption("Ingresa con tu **Usuario o Matrícula** y tu **Contraseña oficial de CEI** para validar tu identidad y registrar tu asistencia automáticamente.")
+                z_user_in = st.text_input(
+                    "👤 Usuario o Matrícula CEI:",
+                    placeholder="Ej: CEI-2026-014 o tu usuario",
+                    key="in_zumi_auth_user",
+                )
+                z_pass_in = st.text_input(
+                    "🔑 Contraseña Institucional:",
+                    type="password",
+                    placeholder="Ingresa tu contraseña CEI",
+                    key="in_zumi_auth_pass",
+                )
+                if st.button("🚀 Verificar Identidad y Entrar al Aula", type="primary", width="stretch", key="btn_zumi_auth_login"):
+                    perfil_ok = _autenticar_participante_zumi_pg(z_user_in, z_pass_in)
+                    if perfil_ok:
+                        st.session_state["zumi_verified_profile"] = perfil_ok
+                        st.rerun()
+                    else:
+                        st.error("❌ Credenciales no reconocidas en el padrón oficial de CEI. Verifica tu usuario/matrícula y contraseña.")
+
+        with col_gate_r:
+            with st.container(border=True):
+                st.markdown("#### 🎟️ Acceso Clase Muestra / Invitado Autorizado")
+                st.caption("Si aún no tienes matrícula y recibiste invitación directa de coordinación académica, ingresa tu nombre y código de pase.")
+                z_guest_nom = st.text_input(
+                    "📝 Nombre Completo del Invitado:",
+                    placeholder="Ej: Carlos Mendoza",
+                    key="in_zumi_guest_nom",
+                ).strip()
+                z_guest_pin = st.text_input(
+                    "🛡️ Código de Pase Académico:",
+                    type="password",
+                    placeholder="Solicítalo a tu asesor CEI",
+                    key="in_zumi_guest_pin",
+                ).strip()
+                pin_valido = str(st.secrets.get("ZUMI_GUEST_PIN") or "CEI2026").strip()
+                if st.button("🎟️ Entrar como Invitado Verificado", type="secondary", width="stretch", key="btn_zumi_guest_enter"):
+                    if len(z_guest_nom) >= 4 and z_guest_pin == pin_valido:
+                        st.session_state["zumi_verified_profile"] = {
+                            "usuario": f"{z_guest_nom} (Invitado)",
+                            "nombre_completo": z_guest_nom,
+                            "matricula": "INV-MUESTRA",
+                            "rol": "Invitado Clase Muestra",
+                            "is_owner": False,
+                            "es_docente_o_admin": False,
+                        }
+                        st.rerun()
+                    else:
+                        st.warning("⚠️ Ingresa tu nombre completo y un Código de Pase Académico válido.")
+
 
