@@ -22,9 +22,9 @@ except Exception:
 
 
 def _get_zumi_urls_from_secrets() -> tuple[str, str]:
-    """Lee las URLs oficiales de ZUMI (Web y APK) desde cualquier nivel de st.secrets con respaldo completo."""
-    web_url = "https://streamlit.app"
-    apk_url = "https://github.com"
+    """Devuelve las URLs oficiales completas de ZUMI (Web y APK) validando que no sean dominios raíz genéricos."""
+    web_default = "https://streamlit.app"
+    apk_default = "https://github.com"
 
     flat_s = {}
     def _scan_s(obj):
@@ -40,12 +40,10 @@ def _get_zumi_urls_from_secrets() -> tuple[str, str]:
         pass
 
     s_web = flat_s.get("ZUMI_APP_URL", "").rstrip("/")
-    if s_web.startswith("http") and "videollamadaceizumi" in s_web:
-        web_url = s_web
+    web_url = s_web if (s_web.startswith("http") and "videollamadaceizumi" in s_web) else web_default
 
     s_apk = flat_s.get("ZUMI_APK_URL", "")
-    if s_apk.startswith("http") and s_apk.endswith(".apk"):
-        apk_url = s_apk
+    apk_url = s_apk if (s_apk.startswith("http") and s_apk.endswith(".apk")) else apk_default
 
     return web_url, apk_url
 
@@ -569,6 +567,55 @@ def render_centro_zumi_cei(
         "Con cámara, micrófono, compartir pantalla, chat y registro automático de asistencia."
     )
 
+    with st.expander("📲 Descargar App Oficial ZUMI para Android (.APK) y Código QR", expanded=False):
+        web_zumi_url, apk_zumi_url = _get_zumi_urls_from_secrets()
+        install_page_zumi = (
+            f"https://github.io"
+            f"&app={urllib.parse.quote(web_zumi_url, safe='')}"
+            f"&apk={urllib.parse.quote(apk_zumi_url, safe='')}"
+        )
+
+        import io
+        import qrcode
+        buf_qz = io.BytesIO()
+        qrcode.make(install_page_zumi).save(buf_qz, format="PNG")
+        qr_zumi_bytes = buf_qz.getvalue()
+
+        c_apk1, c_apk2 = st.columns([2.1, 1.1])
+        with c_apk1:
+            with st.container(border=True):
+                st.markdown("##### 📱 Descarga Directa e Instalación de ZUMI CEI")
+                st.caption("Instala la App oficial de videollamadas en tu celular Android o ábrela en cualquier navegador.")
+                st.link_button(
+                    "⬇️ DESCARGAR APP ZUMI ANDROID (.APK — 3.45 MB)",
+                    url=apk_zumi_url,
+                    type="primary",
+                    width="stretch",
+                )
+                st.link_button(
+                    "📲 Abrir Instalador Oficial ZUMI (Móvil / PC)",
+                    url=install_page_zumi,
+                    type="secondary",
+                    width="stretch",
+                )
+                st.link_button(
+                    "🌐 Abrir Aula Virtual ZUMI Directo en Navegador →",
+                    url=web_zumi_url,
+                    width="stretch",
+                )
+        with c_apk2:
+            with st.container(border=True):
+                st.markdown("##### 📲 QR Oficial ZUMI")
+                st.image(qr_zumi_bytes, width=165, caption="Escanea para instalar ZUMI")
+                st.download_button(
+                    "⬇️ Descargar QR ZUMI (PNG)",
+                    data=qr_zumi_bytes,
+                    file_name="QR_Instalar_App_ZUMI_CEI.png",
+                    mime="image/png",
+                    width="stretch",
+                    key="btn_dl_qr_zumi_png",
+                )
+
     sala_url_param = str(st.query_params.get("zumi_sala") or "").strip()
     if sala_url_param and not st.session_state.get("zumi_sala_activa"):
         st.session_state["zumi_sala_activa"] = sala_url_param
@@ -636,6 +683,7 @@ def render_centro_zumi_cei(
                 conn.close()
             except Exception:
                 pass
+
 
     c_u1, c_u2, c_u3 = st.columns([2.2, 1.0, 1.0])
     opciones_salas = {
