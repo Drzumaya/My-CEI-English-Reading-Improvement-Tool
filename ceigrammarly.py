@@ -5872,10 +5872,18 @@ with col_logout:
             gh_rel_base = "https://" + "github.com/drzumaya/My-CEI-English-Reading-Improvement-Tool/releases/download/v1.0.0/"
 
             if "ZUMI" in app_qr_choice:
-                pub_target = str(st.secrets.get("ZUMI_APP_URL") or "").strip()
-                url_apk_hdr = str(st.secrets.get("ZUMI_APK_URL") or "").strip()
-                if not pub_target or not url_apk_hdr:
-                    st.warning("⚠️ Configura `ZUMI_APP_URL` y `ZUMI_APK_URL` en Streamlit Secrets para proyectar el QR de ZUMI.")
+                raw_zumi_web = str(st.secrets.get("ZUMI_APP_URL") or "").strip()
+                pub_target = (
+                    raw_zumi_web
+                    if (raw_zumi_web.startswith("http") and "videollamadaceizumi" in raw_zumi_web)
+                    else ("https://" + "videollamadaceizumi.streamlit.app/")
+                )
+                raw_apk = str(st.secrets.get("ZUMI_APK_URL") or "").strip()
+                url_apk_hdr = (
+                    raw_apk
+                    if (raw_apk.startswith("http") and raw_apk.endswith(".apk"))
+                    else (gh_rel_base + "ZUMI_Videollamadas_CEI.apk")
+                )
                 url_install_hdr = (
                     f"{base_pages}zumi_app.html?install=1"
                     f"&app={urllib.parse.quote(pub_target, safe='')}"
@@ -5884,6 +5892,7 @@ with col_logout:
                 apk_fname_hdr = "ZUMI_Videollamadas_CEI.apk"
                 qr_png_fname = "QR_Instalar_App_ZUMI_CEI.png"
                 titulo_modal_qr = "📹 Descarga Oficial: ZUMI Videollamadas CEI"
+
             elif "Docentes" in app_qr_choice:
                 pub_target = str(st.secrets.get("PUBLIC_APP_URL") or ("https://" + "myceigrammarly.streamlit.app/")).strip()
                 if "?" not in pub_target:
