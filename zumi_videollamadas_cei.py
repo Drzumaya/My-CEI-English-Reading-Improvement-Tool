@@ -773,7 +773,7 @@ if not st.session_state.get("authenticated"):
         <div style="background:linear-gradient(90deg,#0b1120 0%,#1e3a8a 55%,#0284c7 100%);padding:18px 24px;border-radius:14px;margin-bottom:16px;border-bottom:3px solid #38bdf8;box-shadow:0 8px 24px rgba(15,23,42,0.22);">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
             <div>
-              <h2 style="color:#ffffff;margin:0;font-size:21px;letter-spacing:0.3px;">📹 ZUMI — AULA VIRTUAL DE ALTA SEGURIDAD CEI</h2>
+              <h2 style="color:#ffffff;margin:0;font-size:21px;letter-spacing:0.3px;">📹 ZUMI — AULA VIRTUAL CEI</h2>
               <p style="color:#bae6fd;margin:4px 0 0 0;font-size:13px;">Career English Institute • Agua Prieta, Sonora • Sincronización Horaria Oficial ({ahora_son_z.strftime('%H:%M hrs UTC-7')})</p>
             </div>
             <div style="background:rgba(255,255,255,0.14);padding:6px 14px;border-radius:999px;color:#ffffff;font-size:12px;font-weight:700;">
