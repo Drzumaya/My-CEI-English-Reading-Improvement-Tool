@@ -21,6 +21,25 @@ except Exception:
     psycopg = None
 
 
+def _get_zumi_urls_from_secrets() -> tuple[str, str]:
+    """Lee las URLs oficiales de ZUMI (Web y APK) desde st.secrets con respaldo seguro."""
+    web_url = "https://streamlit.app"
+    apk_url = "https://github.com"
+    try:
+        s_web = str(st.secrets.get("ZUMI_APP_URL") or "").strip().rstrip("/")
+        if s_web.startswith("http"):
+            web_url = s_web
+    except Exception:
+        pass
+    try:
+        s_apk = str(st.secrets.get("ZUMI_APK_URL") or "").strip()
+        if s_apk.startswith("http"):
+            apk_url = s_apk
+    except Exception:
+        pass
+    return web_url, apk_url
+
+
 def _open_zumi_pg():
     """Reutiliza la conexión PostgreSQL institucional de CEI."""
     for mod_name, fn_name in (
@@ -208,7 +227,7 @@ def _render_sala_webrtc_zumi(
     """
     Motor ZUMI Tipo Zoom Completo:
     - Vista previa local directa (Cámara, Micrófono y Compartir Pantalla) con controles reales en vivo.
-    - Enlace directo a Sala Multi-Usuario HD (VDO.Ninja) y barra inferior completa de 8 botones operativos.
+    - Enlace directo a Sala Multi-Usuario HD (VDO.Ninja) leída desde st.secrets y barra de 8 botones operativos.
     """
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
     room_id_vdo = re.sub(r"[^a-zA-Z0-9]", "", sala_clean)[:28] or "CEIZUMIGENERAL"
@@ -217,15 +236,10 @@ def _render_sala_webrtc_zumi(
     badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
     label_url = urllib.parse.quote(str(nombre_participante or "Participante CEI")[:24])
 
-    base_app = "https://streamlit.app"
-    try:
-        u_s = str(st.secrets.get("APP_BASE_URL") or "").strip().rstrip("/")
-        if u_s.startswith("http"):
-            base_app = u_s
-    except Exception:
-        pass
+    base_app, _ = _get_zumi_urls_from_secrets()
     invite_url_esc = html_lib.escape(f"{base_app}/?zumi_sala={sala_clean}", quote=True)
     external_hd_url = f"https://vdo.ninja{room_id_vdo}&label={label_url}&webcam&autostart"
+
 
     zumi_html = f"""<!DOCTYPE html>
 <html lang="es">
