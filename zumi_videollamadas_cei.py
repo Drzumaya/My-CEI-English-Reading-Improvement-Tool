@@ -315,8 +315,8 @@ def _sync_zumi_signals_pg(codigo_sala: str, peer_id: str, nombre: str, is_host: 
 def _obtener_ice_servers_cloudflare() -> list[dict]:
     """Solicita credenciales TURN efímeras (1 TB gratis/mes) a Cloudflare Realtime TURN."""
     base_stun = [
-        {"urls": "stun:https://google.com"},
-        {"urls": "stun:https://cloudflare.com"},
+        {"urls": "stun:" + "https://google.com"},
+        {"urls": "stun:" + "https://cloudflare.com"},
     ]
     key_id = ""
     api_token = ""
@@ -364,6 +364,7 @@ def _obtener_ice_servers_cloudflare() -> list[dict]:
 
 
 
+
 def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
@@ -394,7 +395,7 @@ def _render_sala_webrtc_zumi(
         else ""
     )
 
-    supa_url = "https://supabase.co"
+    supa_url = "https://" + "mdgblcilzpnyptzhtani.supabase.co"
     supa_anon = ""
 
     def _scan_supa_secrets(obj):
