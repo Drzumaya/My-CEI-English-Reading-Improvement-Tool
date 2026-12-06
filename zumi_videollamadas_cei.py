@@ -588,7 +588,7 @@ def _render_sala_webrtc_zumi(
           setPill('🟢 Enlace (' + MY_ID.slice(0, 7) + ') ↑' + txCount + ' ↓' + rxCount, '#16a34a');
         }}
       }} catch (e) {{}}
-    }}
+    }} 
 
     function unlockAudio() {{
       document.querySelectorAll('#videoGrid video').forEach(v => {{
