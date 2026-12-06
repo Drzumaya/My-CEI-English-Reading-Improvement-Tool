@@ -540,37 +540,38 @@ def _render_sala_webrtc_zumi(
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
+    let wsRelay = null;
+
     function startWssChannel() {{
-      if (mqttClient || typeof mqtt === 'undefined') return;
+      if (wsRelay && (wsRelay.readyState === WebSocket.OPEN || wsRelay.readyState === WebSocket.CONNECTING)) return;
       try {{
-        mqttClient = mqtt.connect('wss://' + 'https://hivemq.com', {{
-          clientId: 'zumi_' + MY_ID + '_' + Math.random().toString(36).slice(2, 6),
-          reconnectPeriod: 3000
-        }});
-        mqttClient.on('connect', () => {{
+        const wsUrl = 'wss://' + 'https://piesocket.com' + encodeURIComponent(SALA_ID) + '?api_key=VCXCEuvhGcBDP7XhiJJUDvR1e1D3eiVjgZ9VRiaV&notify_self=0';
+        wsRelay = new WebSocket(wsUrl);
+        wsRelay.onopen = () => {{
           setPill('🟢 Enlace Activo (' + MY_ID.slice(0, 7) + ')', '#16a34a');
-          mqttClient.subscribe(MQTT_TOPIC, () => {{
-            postSignal({{ type: 'join' }});
-          }});
-        }});
-        mqttClient.on('message', async (topic, msgBuf) => {{
+          postSignal({{ type: 'join' }});
+        }};
+        wsRelay.onmessage = async (ev) => {{
           let m = null;
-          try {{ m = JSON.parse(msgBuf.toString()); }} catch (e) {{ return; }}
+          try {{ m = JSON.parse(ev.data); }} catch (e) {{ return; }}
           if (!m || m.from === MY_ID) return;
           if (m.to && m.to !== MY_ID) return;
           await processMsg(m);
-        }});
+        }};
+        wsRelay.onclose = () => {{
+          setTimeout(startWssChannel, 3000);
+        }};
       }} catch (e) {{}}
     }}
 
     async function postSignal(payload) {{
       const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
-      if (mqttClient && mqttClient.connected) {{
-        try {{ mqttClient.publish(MQTT_TOPIC, JSON.stringify(full)); }} catch (e) {{}}
+      if (wsRelay && wsRelay.readyState === WebSocket.OPEN) {{
+        try {{ wsRelay.send(JSON.stringify(full)); }} catch (e) {{}}
       }}
-      if (useWssFallback || !SUPA_KEY) return;
+      if (!SUPA_KEY) return;
       try {{
-        const res = await fetch(SUPA_REST, {{
+        await fetch(SUPA_REST, {{
           method: 'POST',
           headers: {{
             'apikey': SUPA_KEY,
@@ -585,12 +586,9 @@ def _render_sala_webrtc_zumi(
             payload_json: JSON.stringify(full)
           }})
         }});
-        if (!res.ok) {{ useWssFallback = true; startWssChannel(); }}
-      }} catch (e) {{
-        useWssFallback = true;
-        startWssChannel();
-      }}
+      }} catch (e) {{}}
     }}
+
 
     async function pollSignals() {{
       if (useWssFallback || !SUPA_KEY) return;
