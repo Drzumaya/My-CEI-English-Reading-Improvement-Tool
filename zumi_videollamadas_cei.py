@@ -833,7 +833,6 @@ def _render_sala_webrtc_zumi(
       await pollSignals();
       postSignal({{ type: 'join' }});
       setInterval(pollSignals, 800);
-      // En initRoom(), cambia el intervalo de 4000 a 12000:
       setInterval(() => {{ if (Object.keys(pcs).length === 0) postSignal({{ type: 'join' }}); }}, 12000);
 
     }}
