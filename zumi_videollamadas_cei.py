@@ -677,7 +677,15 @@ def _render_sala_webrtc_zumi(
     function togglePanel(pid, bid) {{ ['sideChat', 'sideBoard'].forEach((p, i) => {{ const e = document.getElementById(p), b = document.getElementById(['btnChat', 'btnBoard'][i]); const open = (p === pid && e.style.display !== 'flex'); e.style.display = open ? 'flex' : 'none'; b.classList.toggle('on', open); }}); }}
     function sendChat() {{ const i = document.getElementById('chatInput'), t = i.value.trim(); if (!t) return; addChat(MY_NAME, t); postSignal({{ type: 'chat', text: t }}); i.value = ''; }}
     function copyNotes() {{ const t = document.getElementById('zumiNotes').value; if (navigator.clipboard && t) navigator.clipboard.writeText(t); }}
-    function copyInvite() {{ const b = document.getElementById('btnInvite'); if (navigator.clipboard) {{ navigator.clipboard.writeText('{invite_url_esc}'); b.innerText = '✅ Copiado'; setTimeout(() => b.innerText = '🔗 Invitar', 2000); }} }}
+    function copyInvite() {{
+      if (!IS_HOST) return;
+      const b = document.getElementById('btnInvite');
+      if (b && navigator.clipboard) {{
+        navigator.clipboard.writeText('{invite_url_esc}');
+        b.innerText = '✅ Copiado';
+        setTimeout(() => b.innerText = '🔗 Invitar', 2000);
+      }}
+    }}
 
     function handleScreenBtnClick() {{
       if (activeScreenStream) stopScreenShare();
