@@ -542,29 +542,27 @@ def _render_sala_webrtc_zumi(
 
     const CF_SIGNAL_URL = 'https://' + 'cei-zumi-signal.TU_SUBDOMINIO.workers.dev/?room=' + encodeURIComponent(SALA_ID);
     const seenCfIds = new Set();
-    let rxCount = 0;
-
-    function startWssChannel() {{
-      setPill('🟢 Enlace Activo (' + MY_ID.slice(0, 7) + ')', '#16a34a');
-      postSignal({{ type: 'join' }});
-      pollSignals();
-    }}
+    let txCount = 0;
 
     async function postSignal(payload) {{
       const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
       try {{
-        await fetch(CF_SIGNAL_URL, {{
+        const res = await fetch(CF_SIGNAL_URL, {{
           method: 'POST',
           headers: {{ 'Content-Type': 'application/json' }},
           body: JSON.stringify(full)
         }});
-      }} catch (e) {{}}
+        if (res.ok) txCount++;
+        else setPill('⚠️ Worker POST ' + res.status, '#b91c1c');
+      }} catch (e) {{
+        setPill('⚠️ Error red Worker', '#b91c1c');
+      }}
     }}
 
     async function pollSignals() {{
       try {{
         const res = await fetch(CF_SIGNAL_URL + '&t=' + Date.now());
-        if (!res.ok) return;
+        if (!res.ok) {{ setPill('⚠️ Worker GET ' + res.status, '#b91c1c'); return; }}
         const rows = await res.json();
         for (const m of rows) {{
           if (!m || m.from === MY_ID) continue;
@@ -574,8 +572,12 @@ def _render_sala_webrtc_zumi(
           rxCount++;
           await processMsg(m);
         }}
+        if (Object.keys(pcs).length === 0) {{
+          setPill('🟢 Enlace (' + MY_ID.slice(0, 7) + ') ↑' + txCount + ' ↓' + rxCount, '#16a34a');
+        }}
       }} catch (e) {{}}
     }}
+
 
  
 
