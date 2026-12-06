@@ -22,7 +22,7 @@ try:
     import psycopg
 except Exception:
     psycopg = None
-
+ 
 
 def _get_zumi_urls_from_secrets() -> tuple[str, str]:
     """Devuelve las URLs oficiales completas de ZUMI (Web y APK) validando que no sean dominios raíz genéricos."""
