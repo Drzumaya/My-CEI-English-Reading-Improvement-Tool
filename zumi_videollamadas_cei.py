@@ -941,8 +941,10 @@ def render_centro_zumi_cei(
                 f"🟢 **Conectado al Aula Virtual ZUMI:** `{sala_en_curso}` • "
                 f"Asistencia registrada automáticamente para **{usuario_actual}**."
             )
+        if puede_crear_sala:
             st.code(link_invitacion, language="text")
             st.caption("📲 Copia y envía este enlace por WhatsApp a tus estudiantes para que entren directo a esta clase.")
+
 
         _render_sala_webrtc_zumi(
             codigo_sala=sala_en_curso,
