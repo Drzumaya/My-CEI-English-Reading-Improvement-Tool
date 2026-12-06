@@ -252,7 +252,7 @@ def _render_sala_webrtc_zumi(
     altura_px: int = 690,
 ):
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
-    room_key = re.sub(r"[^a-zA-Z0-9]", "", sala_clean).lower()[:32] or "ceizumigeneral"
+    room_topic = re.sub(r"[^a-zA-Z0-9]", "", sala_clean).lower()[:32] or "ceizumigeneral"
     user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
     sala_esc = html_lib.escape(sala_clean, quote=True)
     badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
@@ -299,7 +299,7 @@ def _render_sala_webrtc_zumi(
     <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:8px;">
       <span>📹 ZUMI CEI</span>
       <span class="zpill">Sala: {sala_esc}</span>
-      <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Conectando...</span>
+      <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Iniciando...</span>
     </div>
     <span class="zpill">{badge_rol}: {user_esc}</span>
   </div>
@@ -325,7 +325,7 @@ def _render_sala_webrtc_zumi(
     <div class="zside" id="sideBoard">
       <div style="font-weight:800;font-size:13px;color:#38bdf8;">📝 Pizarra en Vivo</div>
       <textarea id="zumiNotes" placeholder="Vocabulario o notas..."></textarea>
-      <button type="button" class="zbtn" id="btnCopyNotes" onclick="copyNotes()">📋 Copiar Notas</button>
+      <button type="button" class="zbtn" onclick="copyNotes()">📋 Copiar Notas</button>
     </div>
   </div>
 
@@ -355,35 +355,38 @@ def _render_sala_webrtc_zumi(
     <button type="button" class="zbtn" id="btnChat" onclick="togglePanel('sideChat','btnChat')">💬 Chat</button>
     <button type="button" class="zbtn" id="btnBoard" onclick="togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
     <button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>
-    <button type="button" class="zbtn hangup" id="btnHangup" onclick="hangUp()">📴 Colgar</button>
+    <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
   </div>
 
-
   <script>
-    const ROOM = 'ceizumi26_{room_key}';
+    const TOPIC = 'cei/zumi/v1/{room_topic}';
     const IS_HOST = {is_host_js};
     const MY_NAME = '{user_esc}';
-    const HOST_ID = ROOM + '_host';
-    const MY_ID = IS_HOST ? HOST_ID : (ROOM + '_s_' + Math.random().toString(36).slice(2, 8));
-    let localStream = null, peer = null, micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
-    const calls = {{}}, conns = {{}};
+    const MY_ID = (IS_HOST ? 'host_' : 'stu_') + Math.random().toString(36).slice(2, 9);
+    const ICE_CFG = {{
+      iceServers: [
+        {{ urls: 'stun:https://google.com' }},
+        {{ urls: 'stun:https://google.com' }},
+        {{ urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' }},
+        {{ urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }}
+      ]
+    }};
+
+    let localStream = null, activeScreenStream = null, client = null;
+    let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
+    const pcs = {{}}, peerNames = {{}};
 
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
-    function bcast(o) {{ Object.values(conns).forEach(c => {{ if (c && c.open) try {{ c.send(o); }} catch (e) {{}} }}); }}
+    function pub(msg) {{ if (client && client.connected) client.publish(TOPIC, JSON.stringify(Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, msg))); }}
 
-    function unlockRemoteAudio() {{
+    function unlockAudio() {{
       document.querySelectorAll('#videoGrid video').forEach(v => {{
-        if (v.id !== 'localVideo') {{
-          v.muted = false;
-          v.volume = 1.0;
-          v.play().catch(() => {{}});
-        }}
+        if (v.id !== 'localVideo') {{ v.muted = false; v.volume = 1.0; v.play().catch(() => {{}}); }}
       }});
-      const ab = document.getElementById('audioUnlockBar');
-      if (ab) ab.style.display = 'none';
+      const ab = document.getElementById('audioBtnFloat'); if (ab) ab.style.display = 'none';
     }}
-    document.addEventListener('click', unlockRemoteAudio, {{ passive: true }});
+    document.addEventListener('click', unlockAudio, {{ passive: true }});
 
     function showPulse(pid, txt) {{
       const tile = (pid === MY_ID) ? document.getElementById('localTile') : document.getElementById('tile_' + pid);
@@ -393,7 +396,7 @@ def _render_sala_webrtc_zumi(
       b.innerText = txt; b.style.display = 'block';
       clearTimeout(b._t); b._t = setTimeout(() => b.style.display = 'none', 7000);
     }}
-    function sendPulse(lbl) {{ showPulse(MY_ID, lbl); bcast({{ type: 'pulse', status: lbl }}); }}
+    function sendPulse(lbl) {{ showPulse(MY_ID, lbl); pub({{ type: 'pulse', status: lbl }}); }}
 
     function showCC(s, txt) {{
       let box = document.getElementById('ccBar');
@@ -410,140 +413,194 @@ def _render_sala_webrtc_zumi(
         rec = new SR(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
         rec.onresult = e => {{
           let tr = ''; for (let i = e.resultIndex; i < e.results.length; i++) tr += e.results[i][0].transcript;
-          if (tr.trim()) {{ showCC(MY_NAME, tr.trim()); if (e.results[e.results.length - 1].isFinal) bcast({{ type: 'cc', sender: MY_NAME, text: tr.trim() }}); }}
+          if (tr.trim()) {{ showCC(MY_NAME, tr.trim()); if (e.results[e.results.length - 1].isFinal) pub({{ type: 'cc', text: tr.trim() }}); }}
         }};
         rec.onend = () => {{ if (ccOn) try {{ rec.start(); }} catch (e) {{}} }};
         try {{ rec.start(); }} catch (e) {{}}
       }} else if (rec) try {{ rec.stop(); }} catch (e) {{}}
     }}
 
-    function bindConn(c) {{
-      if (!c) return;
-      conns[c.peer] = c;
-      c.on('open', () => c.send({{ type: 'hello', name: MY_NAME, host: IS_HOST, hand: handOn }}));
-      c.on('data', m => {{
-        if (!m) return;
-        if (m.type === 'hello') {{
-          const tg = document.getElementById('tag_' + c.peer); if (tg) tg.innerText = (m.host ? '🎓 ' : '👤 ') + m.name;
-          const hb = document.getElementById('hand_' + c.peer); if (hb) hb.style.display = m.hand ? 'block' : 'none';
-          if (IS_HOST) c.send({{ type: 'peers', list: Object.keys(calls).filter(x => x !== c.peer) }});
-        }} else if (m.type === 'peers' && Array.isArray(m.list)) {{
-          m.list.forEach(p => {{ if (p !== MY_ID && !calls[p]) callPeer(p); }});
-        }} else if (m.type === 'chat') {{
-          addChat(m.sender, m.text);
-          if (IS_HOST) Object.entries(conns).forEach(([k, x]) => {{ if (k !== c.peer && x && x.open) x.send(m); }});
-        }} else if (m.type === 'hand') {{
-          const hb = document.getElementById('hand_' + c.peer); if (hb) hb.style.display = m.raised ? 'block' : 'none';
-        }} else if (m.type === 'pulse') {{
-          showPulse(c.peer, m.status);
-        }} else if (m.type === 'cc') {{
-          showCC(m.sender, m.text);
-        }}
-      }});
-      c.on('close', () => {{ delete conns[c.peer]; dropTile(c.peer); }});
-    }}
-
-    function addTile(pid, stream, lbl) {{
+    function attachRemoteStream(pid, stream) {{
       let t = document.getElementById('tile_' + pid);
       if (!t) {{
-        t = document.createElement('div'); t.className = 'ztile' + (pid.endsWith('_host') ? ' host' : ''); t.id = 'tile_' + pid;
-        t.onclick = () => {{ unlockRemoteAudio(); t.style.gridColumn = (t.style.gridColumn === '1 / -1') ? '' : '1 / -1'; }};
+        t = document.createElement('div');
+        t.className = 'ztile' + (pid.startsWith('host_') ? ' host' : '');
+        t.id = 'tile_' + pid;
+        t.onclick = () => {{ unlockAudio(); t.style.gridColumn = (t.style.gridColumn === '1 / -1') ? '' : '1 / -1'; }};
+        const lbl = peerNames[pid] || (pid.startsWith('host_') ? '🎓 Docente CEI' : '👤 Estudiante CEI');
         t.innerHTML = '<video id="vid_' + pid + '" autoplay playsinline></video><div class="zhand" id="hand_' + pid + '">✋ Mano</div><div class="ztag" id="tag_' + pid + '">' + lbl + '</div>';
         document.getElementById('videoGrid').appendChild(t);
       }}
       const v = document.getElementById('vid_' + pid);
       if (v) {{
         if (v.srcObject !== stream) v.srcObject = stream;
-        v.muted = false;
-        v.volume = 1.0;
+        v.muted = false; v.volume = 1.0;
         v.play().catch(() => {{
-          let ab = document.getElementById('audioUnlockBar');
+          let ab = document.getElementById('audioBtnFloat');
           if (!ab) {{
-            ab = document.createElement('button');
-            ab.id = 'audioUnlockBar';
-            ab.type = 'button';
-            ab.innerText = '🔊 Toca aquí para activar el sonido de la clase';
-            ab.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);background:#eab308;color:#0f172a;border:none;border-radius:999px;padding:8px 18px;font-weight:800;font-size:12.5px;z-index:110;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,0.45);';
-            ab.onclick = unlockRemoteAudio;
-            document.body.appendChild(ab);
+            ab = document.createElement('button'); ab.id = 'audioBtnFloat'; ab.type = 'button';
+            ab.innerText = '🔊 Toca aquí para escuchar el audio de la clase';
+            ab.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);background:#eab308;color:#0f172a;border:none;border-radius:999px;padding:8px 18px;font-weight:800;font-size:12.5px;z-index:110;cursor:pointer;';
+            ab.onclick = unlockAudio; document.body.appendChild(ab);
           }}
           ab.style.display = 'block';
         }});
       }}
-      setPill('🟢 En Vivo (' + (Object.keys(calls).length + 1) + ')', '#16a34a');
+      setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
     }}
 
-    function dropTile(pid) {{ delete calls[pid]; const t = document.getElementById('tile_' + pid); if (t) t.remove(); setPill('🟢 En Vivo (' + (Object.keys(calls).length + 1) + ')', '#16a34a'); }}
+    function dropRemote(pid) {{
+      if (pcs[pid]) {{ try {{ pcs[pid].close(); }} catch (e) {{}} delete pcs[pid]; }}
+      const t = document.getElementById('tile_' + pid); if (t) t.remove();
+      setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
+    }}
 
-    function callPeer(tid) {{
-      if (!peer || !localStream || tid === MY_ID || calls[tid]) return;
-      const call = peer.call(tid, localStream, {{ metadata: {{ name: MY_NAME }} }});
-      if (call) {{
-        calls[tid] = call;
-        call.on('stream', s => addTile(tid, s, tid.endsWith('_host') ? '🎓 Docente CEI' : '👤 Estudiante CEI'));
-        call.on('close', () => dropTile(tid));
-        call.on('error', () => dropTile(tid));
-      }}
-      bindConn(peer.connect(tid, {{ reliable: true }}));
+    function createPeerConn(remoteId) {{
+      if (pcs[remoteId]) return pcs[remoteId];
+      const pc = new RTCPeerConnection(ICE_CFG);
+      pcs[remoteId] = pc;
+      const sendStream = activeScreenStream || localStream;
+      if (sendStream) sendStream.getTracks().forEach(trk => pc.addTrack(trk, sendStream));
+      pc.onicecandidate = ev => {{ if (ev.candidate) pub({{ type: 'ice', to: remoteId, candidate: ev.candidate }}); }};
+      pc.ontrack = ev => {{ if (ev.streams && ev.streams[0]) attachRemoteStream(remoteId, ev.streams[0]); }};
+      pc.onconnectionstatechange = () => {{
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') dropRemote(remoteId);
+      }};
+      return pc;
+    }}
+
+    async function initiateOffer(remoteId) {{
+      const pc = createPeerConn(remoteId);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      pub({{ type: 'offer', to: remoteId, sdp: offer }});
     }}
 
     async function initRoom() {{
       try {{
-        localStream = await navigator.mediaDevices.getUserMedia({{
-          video: {{ width: {{ ideal: 640 }}, height: {{ ideal: 480 }} }},
-          audio: {{ echoCancellation: true, noiseSuppression: true, autoGainControl: true }}
-        }});
+        localStream = await navigator.mediaDevices.getUserMedia({{ video: true, audio: true }});
         document.getElementById('localVideo').srcObject = localStream;
       }} catch (e) {{
-        const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; localStream = cv.captureStream(5);
+        try {{
+          localStream = await navigator.mediaDevices.getUserMedia({{ video: true, audio: false }});
+          document.getElementById('localVideo').srcObject = localStream;
+        }} catch (e2) {{
+          const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; localStream = cv.captureStream(5);
+        }}
       }}
 
-      peer = new Peer(MY_ID, {{
-        debug: 0,
-        config: {{
-          iceServers: [
-            {{ urls: 'stun:https://google.com' }},
-            {{ urls: 'stun:https://google.com' }},
-            {{ urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' }},
-            {{ urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }},
-            {{ urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }}
-          ]
+      client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {{ clientId: 'zumi_' + MY_ID }});
+      client.on('connect', () => {{
+        setPill('🟢 Sala Activa', '#16a34a');
+        client.subscribe(TOPIC, () => {{
+          pub({{ type: 'join', hand: handOn }});
+        }});
+      }});
+
+      client.on('message', async (t, payload) => {{
+        let m = null;
+        try {{ m = JSON.parse(payload.toString()); }} catch (e) {{ return; }}
+        if (!m || m.from === MY_ID) return;
+        peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
+        const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
+
+        if (m.type === 'join') {{
+          pub({{ type: 'welcome', to: m.from, hand: handOn }});
+          if (MY_ID < m.from) await initiateOffer(m.from);
+        }} else if (m.type === 'welcome' && m.to === MY_ID) {{
+          if (MY_ID < m.from) await initiateOffer(m.from);
+        }} else if (m.type === 'offer' && m.to === MY_ID) {{
+          const pc = createPeerConn(m.from);
+          await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
+          const ans = await pc.createAnswer();
+          await pc.setLocalDescription(ans);
+          pub({{ type: 'answer', to: m.from, sdp: ans }});
+        }} else if (m.type === 'answer' && m.to === MY_ID) {{
+          const pc = pcs[m.from];
+          if (pc) await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
+        }} else if (m.type === 'ice' && m.to === MY_ID) {{
+          const pc = pcs[m.from];
+          if (pc && m.candidate) try {{ await pc.addIceCandidate(new RTCIceCandidate(m.candidate)); }} catch (e) {{}}
+        }} else if (m.type === 'chat') {{
+          addChat(m.name, m.text);
+        }} else if (m.type === 'hand') {{
+          const hb = document.getElementById('hand_' + m.from); if (hb) hb.style.display = m.raised ? 'block' : 'none';
+        }} else if (m.type === 'pulse') {{
+          showPulse(m.from, m.status);
+        }} else if (m.type === 'cc') {{
+          showCC(m.name, m.text);
+        }} else if (m.type === 'bye') {{
+          dropRemote(m.from);
         }}
       }});
 
-      peer.on('open', () => {{
-        setPill(IS_HOST ? '🟢 Sala Anfitrión Activa' : '🟢 Conectado', '#16a34a');
-        if (!IS_HOST) {{
-          callPeer(HOST_ID);
-          setInterval(() => {{ if (!calls[HOST_ID]) callPeer(HOST_ID); }}, 4000);
-        }}
-      }});
-
-      peer.on('call', c => {{
-        c.answer(localStream);
-        calls[c.peer] = c;
-        const nm = (c.metadata && c.metadata.name) ? c.metadata.name : 'Participante CEI';
-        c.on('stream', s => addTile(c.peer, s, '👤 ' + nm));
-        c.on('close', () => dropTile(c.peer));
-        c.on('error', () => dropTile(c.peer));
-      }});
-
-      peer.on('connection', bindConn);
-
-      peer.on('disconnected', () => {{
-        try {{ peer.reconnect(); }} catch (e) {{}}
-      }});
-
-      peer.on('error', e => {{
-        if (e && e.type === 'peer-unavailable' && !IS_HOST) {{
-          setPill('⏳ Esperando al Docente...', '#d97706');
-        }} else if (e && e.type === 'unavailable-id' && IS_HOST) {{
-          setPill('🔄 Reconectando anfitrión...', '#d97706');
-          setTimeout(() => {{ try {{ peer.destroy(); }} catch (x) {{}} initRoom(); }}, 3500);
-        }}
-      }});
+      setInterval(() => {{ pub({{ type: 'join', hand: handOn }}); }}, 8000);
     }}
 
+    function toggleMic() {{ if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }}
+    function toggleCam() {{ if (!localStream) return; camOn = !camOn; localStream.getVideoTracks().forEach(t => t.enabled = camOn); const b = document.getElementById('btnCam'); b.innerText = camOn ? '📷 Cámara' : '🚫 Off'; b.classList.toggle('muted', !camOn); }}
+    function toggleHand() {{ handOn = !handOn; document.getElementById('localHand').style.display = handOn ? 'block' : 'none'; document.getElementById('btnHand').classList.toggle('on', handOn); pub({{ type: 'hand', raised: handOn }}); }}
+    function togglePanel(pid, bid) {{ ['sideChat', 'sideBoard'].forEach((p, i) => {{ const e = document.getElementById(p), b = document.getElementById(['btnChat', 'btnBoard'][i]); const open = (p === pid && e.style.display !== 'flex'); e.style.display = open ? 'flex' : 'none'; b.classList.toggle('on', open); }}); }}
+    function sendChat() {{ const i = document.getElementById('chatInput'), t = i.value.trim(); if (!t) return; addChat(MY_NAME, t); pub({{ type: 'chat', text: t }}); i.value = ''; }}
+    function copyNotes() {{ const t = document.getElementById('zumiNotes').value; if (navigator.clipboard && t) navigator.clipboard.writeText(t); }}
+    function copyInvite() {{ const b = document.getElementById('btnInvite'); if (navigator.clipboard) {{ navigator.clipboard.writeText('{invite_url_esc}'); b.innerText = '✅ Copiado'; setTimeout(() => b.innerText = '🔗 Invitar', 2000); }} }}
+
+    function handleScreenBtnClick() {{
+      if (activeScreenStream) stopScreenShare();
+      else document.getElementById('shareOverlay').style.display = 'flex';
+    }}
+
+    function stopScreenShare() {{
+      if (activeScreenStream) {{ try {{ activeScreenStream.getTracks().forEach(t => t.stop()); }} catch (e) {{}} activeScreenStream = null; }}
+      const btn = document.getElementById('btnScreen'); btn.innerText = '🖥️ Pantalla'; btn.classList.remove('muted');
+      const vid = document.getElementById('localVideo'); vid.style.display = 'block'; vid.srcObject = localStream;
+      const oldB = document.getElementById('screenActiveBanner'); if (oldB) oldB.remove();
+      const ct = localStream && localStream.getVideoTracks()[0];
+      Object.values(pcs).forEach(pc => {{ const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && ct) s.replaceTrack(ct); }});
+    }}
+
+    async function startSurface(surf) {{
+      document.getElementById('shareOverlay').style.display = 'none';
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {{ showCC('ZUMI', '📱 Compartir pantalla disponible en Mac/PC.'); return; }}
+      try {{
+        const ss = await navigator.mediaDevices.getDisplayMedia({{ video: {{ displaySurface: surf }} }});
+        activeScreenStream = ss;
+        const st = ss.getVideoTracks()[0];
+        const btn = document.getElementById('btnScreen'); btn.innerText = '🛑 Detener Pantalla'; btn.classList.add('muted');
+        const vid = document.getElementById('localVideo');
+        if (surf === 'monitor') {{
+          vid.style.display = 'none';
+          const tile = document.getElementById('localTile');
+          if (tile && !document.getElementById('screenActiveBanner')) {{
+            const b = document.createElement('div'); b.id = 'screenActiveBanner';
+            b.style.cssText = 'padding:18px;text-align:center;color:#38bdf8;font-weight:800;font-size:13px;';
+            b.innerHTML = '🖥️ Proyectando pantalla a la clase<br><span style="font-size:11px;color:#94a3b8;">Pulsa «🛑 Detener Pantalla» para volver a tu cámara</span>';
+            tile.appendChild(b);
+          }}
+        }} else {{ vid.srcObject = ss; }}
+        Object.values(pcs).forEach(pc => {{ const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s) s.replaceTrack(st); }});
+        st.onended = () => stopScreenShare();
+      }} catch (e) {{ activeScreenStream = null; }}
+    }}
+
+    async function flipCam() {{
+      document.getElementById('shareOverlay').style.display = 'none'; frontCam = !frontCam;
+      try {{
+        const ns = await navigator.mediaDevices.getUserMedia({{ video: {{ facingMode: frontCam ? 'user' : 'environment' }}, audio: true }});
+        if (localStream) localStream.getTracks().forEach(t => t.stop());
+        localStream = ns; document.getElementById('localVideo').srcObject = ns;
+        const vt = ns.getVideoTracks()[0];
+        Object.values(pcs).forEach(pc => {{ const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && vt) s.replaceTrack(vt); }});
+      }} catch (e) {{}}
+    }}
+
+    function hangUp() {{
+      pub({{ type: 'bye' }});
+      try {{ if (localStream) localStream.getTracks().forEach(t => t.stop()); Object.values(pcs).forEach(pc => pc.close()); if (client) client.end(); }} catch (e) {{}}
+      document.body.innerHTML = '<div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#0b1120;color:#fff;gap:12px;"><div style="font-size:40px;">📴</div><h2>Llamada finalizada</h2><button onclick="window.location.reload()" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">🔄 Volver a entrar</button></div>';
+    }}
+
+    window.addEventListener('load', initRoom);
   </script>
 </body>
 </html>"""
@@ -551,6 +608,7 @@ def _render_sala_webrtc_zumi(
         st.iframe(zumi_html, height=altura_px)
     else:
         components.html(zumi_html, height=altura_px, scrolling=False)
+
 
 
 
