@@ -525,31 +525,37 @@ def _render_sala_webrtc_zumi(
     <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
   </div>
 
-  <script>
+<script>
     const SUPA_REST = '{supa_url_js}/rest/v1/cei_zumi_signals';
     const SUPA_KEY = '{supa_anon_js}';
     const SALA_ID = '{sala_esc}';
     const MY_ID = '{my_peer_id}';
     const IS_HOST = {is_host_js};
     const MY_NAME = '{user_esc}';
-    const MQTT_TOPIC = 'cei/zumi/live/' + SALA_ID;
+    const CF_SIGNAL_BASE = '{cf_sig_url_js}';
+    const CF_SIGNAL_URL = CF_SIGNAL_BASE ? (CF_SIGNAL_BASE + '/?room=' + encodeURIComponent(SALA_ID)) : '';
     const ICE_CFG = {{
       iceServers: {ice_servers_json}
     }};
 
-    let localStream = null, activeScreenStream = null, lastRowId = 0, firstPollDone = false;
+    let localStream = null, activeScreenStream = null, txCount = 0, rxCount = 0;
     let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
-    let useWssFallback = false, mqttClient = null;
-    const pcs = {{}}, peerNames = {{}}, pendingIce = {{}}, offeredTo = new Set();
+    const pcs = {{}}, peerNames = {{}}, pendingIce = {{}}, offeredTo = new Set(), seenCfIds = new Set();
 
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
-    const CF_SIGNAL_URL = 'https://' + 'cei-zumi-signal.TU_SUBDOMINIO.workers.dev/?room=' + encodeURIComponent(SALA_ID);
-    const seenCfIds = new Set();
-    let txCount = 0;
+    function startWssChannel() {{
+      if (!CF_SIGNAL_URL) {{
+        setPill('⚠️ Falta CF_SIGNALS_URL en Secrets', '#b91c1c');
+        return;
+      }}
+      setPill('🟢 Enlace Activo (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+      postSignal({{ type: 'join' }});
+    }}
 
     async function postSignal(payload) {{
+      if (!CF_SIGNAL_URL) return;
       const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
       try {{
         const res = await fetch(CF_SIGNAL_URL, {{
@@ -565,6 +571,7 @@ def _render_sala_webrtc_zumi(
     }}
 
     async function pollSignals() {{
+      if (!CF_SIGNAL_URL) return;
       try {{
         const res = await fetch(CF_SIGNAL_URL + '&t=' + Date.now());
         if (!res.ok) {{ setPill('⚠️ Worker GET ' + res.status, '#b91c1c'); return; }}
@@ -582,9 +589,6 @@ def _render_sala_webrtc_zumi(
         }}
       }} catch (e) {{}}
     }}
-
-
- 
 
     function unlockAudio() {{
       document.querySelectorAll('#videoGrid video').forEach(v => {{
