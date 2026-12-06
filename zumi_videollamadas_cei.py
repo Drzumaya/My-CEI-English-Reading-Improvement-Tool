@@ -542,10 +542,12 @@ def _render_sala_webrtc_zumi(
 
     const CF_SIGNAL_URL = 'https://' + 'cei-zumi-signal.TU_SUBDOMINIO.workers.dev/?room=' + encodeURIComponent(SALA_ID);
     const seenCfIds = new Set();
+    let rxCount = 0;
 
     function startWssChannel() {{
       setPill('🟢 Enlace Activo (' + MY_ID.slice(0, 7) + ')', '#16a34a');
       postSignal({{ type: 'join' }});
+      pollSignals();
     }}
 
     async function postSignal(payload) {{
@@ -561,7 +563,7 @@ def _render_sala_webrtc_zumi(
 
     async function pollSignals() {{
       try {{
-        const res = await fetch(CF_SIGNAL_URL);
+        const res = await fetch(CF_SIGNAL_URL + '&t=' + Date.now());
         if (!res.ok) return;
         const rows = await res.json();
         for (const m of rows) {{
@@ -569,10 +571,12 @@ def _render_sala_webrtc_zumi(
           if (m._id && seenCfIds.has(m._id)) continue;
           if (m._id) seenCfIds.add(m._id);
           if (m.to && m.to !== MY_ID) continue;
+          rxCount++;
           await processMsg(m);
         }}
       }} catch (e) {{}}
     }}
+
  
 
     function unlockAudio() {{
