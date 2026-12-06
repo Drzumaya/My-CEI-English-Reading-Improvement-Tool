@@ -425,6 +425,8 @@ def _render_sala_webrtc_zumi(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://unpkg.com"></script>
+
 <style>
   * {{ box-sizing:border-box; margin:0; padding:0; }}
   html, body {{ width:100%; height:100%; overflow:hidden; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#0b1120; color:#f8fafc; display:flex; flex-direction:column; }}
@@ -524,22 +526,48 @@ def _render_sala_webrtc_zumi(
     const MY_ID = '{my_peer_id}';
     const IS_HOST = {is_host_js};
     const MY_NAME = '{user_esc}';
+    const MQTT_TOPIC = 'cei/zumi/live/' + SALA_ID;
     const ICE_CFG = {{
       iceServers: {ice_servers_json}
     }};
 
     let localStream = null, activeScreenStream = null, lastRowId = 0, firstPollDone = false;
     let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
+    let useWssFallback = false, mqttClient = null;
     const pcs = {{}}, peerNames = {{}}, pendingIce = {{}}, offeredTo = new Set();
 
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
-    let netFails = 0;
+    function startWssChannel() {{
+      if (mqttClient || typeof mqtt === 'undefined') return;
+      try {{
+        mqttClient = mqtt.connect('wss://https://hivemq.com', {{
+          clientId: 'zumi_' + MY_ID + '_' + Math.random().toString(36).slice(2, 6),
+          reconnectPeriod: 3000
+        }});
+        mqttClient.on('connect', () => {{
+          setPill('🟢 Enlace Activo (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+          mqttClient.subscribe(MQTT_TOPIC, () => {{
+            postSignal({{ type: 'join' }});
+          }});
+        }});
+        mqttClient.on('message', async (topic, msgBuf) => {{
+          let m = null;
+          try {{ m = JSON.parse(msgBuf.toString()); }} catch (e) {{ return; }}
+          if (!m || m.from === MY_ID) return;
+          if (m.to && m.to !== MY_ID) return;
+          await processMsg(m);
+        }});
+      }} catch (e) {{}}
+    }}
 
     async function postSignal(payload) {{
-      if (!SUPA_KEY) {{ setPill('⚠️ Sin SUPABASE_ANON_KEY', '#b91c1c'); return; }}
       const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
+      if (mqttClient && mqttClient.connected) {{
+        try {{ mqttClient.publish(MQTT_TOPIC, JSON.stringify(full)); }} catch (e) {{}}
+      }}
+      if (useWssFallback || !SUPA_KEY) return;
       try {{
         const res = await fetch(SUPA_REST, {{
           method: 'POST',
@@ -556,21 +584,15 @@ def _render_sala_webrtc_zumi(
             payload_json: JSON.stringify(full)
           }})
         }});
-        if (!res.ok) {{
-          setPill('⚠️ Error POST ' + res.status, '#b91c1c');
-        }} else {{
-          netFails = 0;
-        }}
+        if (!res.ok) {{ useWssFallback = true; startWssChannel(); }}
       }} catch (e) {{
-        netFails++;
-        if (netFails >= 3) {{
-          setPill('⚠️ Reintentando red (' + (e && e.message ? e.message : 'CORS/Red') + ')', '#d97706');
-        }}
+        useWssFallback = true;
+        startWssChannel();
       }}
     }}
 
     async function pollSignals() {{
-      if (!SUPA_KEY) return;
+      if (useWssFallback || !SUPA_KEY) return;
       try {{
         let url = SUPA_REST + '?codigo_sala=eq.' + encodeURIComponent(SALA_ID) + '&id=gt.' + lastRowId + '&order=id.asc&limit=80';
         if (!firstPollDone) {{
@@ -581,11 +603,7 @@ def _render_sala_webrtc_zumi(
         const res = await fetch(url, {{
           headers: {{ 'apikey': SUPA_KEY, 'Authorization': 'Bearer ' + SUPA_KEY }}
         }});
-        if (!res.ok) {{
-          setPill('⚠️ Error GET ' + res.status, '#b91c1c');
-          return;
-        }}
-        netFails = 0;
+        if (!res.ok) {{ useWssFallback = true; startWssChannel(); return; }}
         const rows = await res.json();
         for (const r of rows) {{
           if (r.id > lastRowId) lastRowId = r.id;
@@ -595,9 +613,11 @@ def _render_sala_webrtc_zumi(
           try {{ m = JSON.parse(r.payload_json); }} catch (e) {{ continue; }}
           await processMsg(m);
         }}
-      }} catch (e) {{}}
+      }} catch (e) {{
+        useWssFallback = true;
+        startWssChannel();
+      }}
     }}
-
 
     function unlockAudio() {{
       document.querySelectorAll('#videoGrid video').forEach(v => {{
@@ -665,12 +685,6 @@ def _render_sala_webrtc_zumi(
           ab.style.display = 'block';
         }});
       }}
-      setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
-    }}
-    function dropRemote(pid) {{
-      offeredTo.delete(pid);
-      if (pcs[pid]) {{ try {{ pcs[pid].close(); }} catch (e) {{}} delete pcs[pid]; }}
-      const t = document.getElementById('tile_' + pid); if (t) t.remove();
       setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
     }}
 
