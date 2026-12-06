@@ -427,6 +427,7 @@ def _render_sala_webrtc_zumi(
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script src="https://unpkg.com"></script>
 
+
 <style>
   * {{ box-sizing:border-box; margin:0; padding:0; }}
   html, body {{ width:100%; height:100%; overflow:hidden; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#0b1120; color:#f8fafc; display:flex; flex-direction:column; }}
@@ -542,7 +543,7 @@ def _render_sala_webrtc_zumi(
     function startWssChannel() {{
       if (mqttClient || typeof mqtt === 'undefined') return;
       try {{
-        mqttClient = mqtt.connect('wss://https://hivemq.com', {{
+        mqttClient = mqtt.connect('wss://' + 'https://hivemq.com', {{
           clientId: 'zumi_' + MY_ID + '_' + Math.random().toString(36).slice(2, 6),
           reconnectPeriod: 3000
         }});
