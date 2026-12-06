@@ -687,6 +687,9 @@ def _render_sala_webrtc_zumi(
       const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
 
       if (m.type === 'join') {{
+        await postSignal({{ type: 'welcome', to: m.from }});
+        if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
+      }} else if (m.type === 'welcome' && m.to === MY_ID) {{
         if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
       }} else if (m.type === 'offer' && m.to === MY_ID) {{
         const pc = createPeerConn(m.from);
@@ -717,6 +720,7 @@ def _render_sala_webrtc_zumi(
         dropRemote(m.from);
       }}
     }}
+
 
     async function initRoom() {{
       try {{
