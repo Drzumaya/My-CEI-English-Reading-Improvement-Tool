@@ -784,7 +784,11 @@ def _render_sala_webrtc_zumi(
       }} else if (m.type === 'welcome' && m.to === MY_ID) {{
         if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
       }} else if (m.type === 'offer' && m.to === MY_ID) {{
-        if (pcs[m.from] && (pcs[m.from].connectionState === 'connected' || pcs[m.from].signalingState !== 'stable')) return;
+        if (pcs[m.from] && pcs[m.from].connectionState === 'connected') return;
+        if (pcs[m.from]) {{
+          try {{ pcs[m.from].close(); }} catch (e) {{}}
+          delete pcs[m.from];
+        }}
         setPill('🔄 Recibiendo enlace...', '#0284c7');
         const pc = createPeerConn(m.from);
         await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
@@ -814,7 +818,6 @@ def _render_sala_webrtc_zumi(
         dropRemote(m.from);
       }}
     }}
-
 
     async function initRoom() {{
       try {{
