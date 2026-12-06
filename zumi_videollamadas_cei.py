@@ -372,9 +372,10 @@ def _render_sala_webrtc_zumi(
     altura_px: int = 690,
 ):
     """Motor WebRTC Multi-Participante Nativo con Señalización REST Directa en Supabase + Cloudflare TURN."""
+    import os
+
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
 
-    # Persistir ID único de sesión para que no cambie entre reruns de Streamlit
     peer_ss_key = f"zumi_fixed_peer_{sala_clean}_{es_moderador}"
     if peer_ss_key not in st.session_state:
         prefix_p = "host_" if es_moderador else "stu_"
@@ -512,7 +513,6 @@ def _render_sala_webrtc_zumi(
     <button type="button" class="zbtn" onclick="sendPulse('✅ Entiendo')">✅ Entiendo</button>
     <button type="button" class="zbtn" id="btnChat" onclick="togglePanel('sideChat','btnChat')">💬 Chat</button>
     <button type="button" class="zbtn" id="btnBoard" onclick="togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
-    
     {invite_btn_html}
     <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
   </div>
@@ -527,7 +527,6 @@ def _render_sala_webrtc_zumi(
     const ICE_CFG = {{
       iceServers: {ice_servers_json}
     }};
-
 
     let localStream = null, activeScreenStream = null, lastRowId = 0, firstPollDone = false;
     let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
@@ -652,7 +651,6 @@ def _render_sala_webrtc_zumi(
       }}
       setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
     }}
-
     function dropRemote(pid) {{
       offeredTo.delete(pid);
       if (pcs[pid]) {{ try {{ pcs[pid].close(); }} catch (e) {{}} delete pcs[pid]; }}
@@ -832,6 +830,7 @@ def _render_sala_webrtc_zumi(
         st.iframe(zumi_html, height=altura_px)
     else:
         components.html(zumi_html, height=altura_px, scrolling=False)
+
 
 
 
