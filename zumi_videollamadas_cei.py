@@ -535,6 +535,8 @@ def _render_sala_webrtc_zumi(
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
+    let netFails = 0;
+
     async function postSignal(payload) {{
       if (!SUPA_KEY) {{ setPill('⚠️ Sin SUPABASE_ANON_KEY', '#b91c1c'); return; }}
       const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
@@ -554,8 +556,17 @@ def _render_sala_webrtc_zumi(
             payload_json: JSON.stringify(full)
           }})
         }});
-        if (!res.ok) setPill('⚠️ Error POST ' + res.status, '#b91c1c');
-      }} catch (e) {{ setPill('⚠️ Sin red Supabase', '#b91c1c'); }}
+        if (!res.ok) {{
+          setPill('⚠️ Error POST ' + res.status, '#b91c1c');
+        }} else {{
+          netFails = 0;
+        }}
+      }} catch (e) {{
+        netFails++;
+        if (netFails >= 3) {{
+          setPill('⚠️ Reintentando red (' + (e && e.message ? e.message : 'CORS/Red') + ')', '#d97706');
+        }}
+      }}
     }}
 
     async function pollSignals() {{
@@ -563,14 +574,18 @@ def _render_sala_webrtc_zumi(
       try {{
         let url = SUPA_REST + '?codigo_sala=eq.' + encodeURIComponent(SALA_ID) + '&id=gt.' + lastRowId + '&order=id.asc&limit=80';
         if (!firstPollDone) {{
-          const sinceIso = new Date(Date.now() - 20000).toISOString();
+          const sinceIso = new Date(Date.now() - 25000).toISOString();
           url = SUPA_REST + '?codigo_sala=eq.' + encodeURIComponent(SALA_ID) + '&created_at=gte.' + encodeURIComponent(sinceIso) + '&order=id.asc&limit=80';
           firstPollDone = true;
         }}
         const res = await fetch(url, {{
           headers: {{ 'apikey': SUPA_KEY, 'Authorization': 'Bearer ' + SUPA_KEY }}
         }});
-        if (!res.ok) {{ setPill('⚠️ Error GET ' + res.status, '#b91c1c'); return; }}
+        if (!res.ok) {{
+          setPill('⚠️ Error GET ' + res.status, '#b91c1c');
+          return;
+        }}
+        netFails = 0;
         const rows = await res.json();
         for (const r of rows) {{
           if (r.id > lastRowId) lastRowId = r.id;
@@ -582,6 +597,7 @@ def _render_sala_webrtc_zumi(
         }}
       }} catch (e) {{}}
     }}
+
 
     function unlockAudio() {{
       document.querySelectorAll('#videoGrid video').forEach(v => {{
