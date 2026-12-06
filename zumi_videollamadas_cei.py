@@ -784,17 +784,15 @@ def _render_sala_webrtc_zumi(
       }} else if (m.type === 'welcome' && m.to === MY_ID) {{
         if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
       }} else if (m.type === 'offer' && m.to === MY_ID) {{
+        if (pcs[m.from] && (pcs[m.from].connectionState === 'connected' || pcs[m.from].signalingState !== 'stable')) return;
         setPill('🔄 Recibiendo enlace...', '#0284c7');
-        if (pcs[m.from] && pcs[m.from].connectionState !== 'connected') {{
-          try {{ pcs[m.from].close(); }} catch (e) {{}}
-          delete pcs[m.from];
-        }}
         const pc = createPeerConn(m.from);
         await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
         await flushIce(m.from);
         const ans = await pc.createAnswer();
         await pc.setLocalDescription(ans);
         postSignal({{ type: 'answer', to: m.from, sdp: ans }});
+      }}
       }} else if (m.type === 'answer' && m.to === MY_ID) {{
         const pc = pcs[m.from];
         if (pc && !pc.remoteDescription) {{
@@ -835,7 +833,9 @@ def _render_sala_webrtc_zumi(
       await pollSignals();
       postSignal({{ type: 'join' }});
       setInterval(pollSignals, 800);
-      setInterval(() => {{ if (Object.keys(pcs).length === 0) postSignal({{ type: 'join' }}); }}, 4000);
+      // En initRoom(), cambia el intervalo de 4000 a 12000:
+      setInterval(() => {{ if (Object.keys(pcs).length === 0) postSignal({{ type: 'join' }}); }}, 12000);
+
     }}
 
     function toggleMic() {{ if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }}
