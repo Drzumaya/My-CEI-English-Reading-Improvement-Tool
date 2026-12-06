@@ -399,8 +399,10 @@ def _render_sala_webrtc_zumi(
     supa_url = "https://" + "mdgblcilzpnyptzhtani.supabase.co"
     supa_anon = ""
 
+    cf_sig_base = ""
+
     def _scan_supa_secrets(obj):
-        nonlocal supa_url, supa_anon
+        nonlocal supa_url, supa_anon, cf_sig_base
         if hasattr(obj, "items"):
             for k, v in obj.items():
                 ku = str(k).strip().upper()
@@ -409,6 +411,8 @@ def _render_sala_webrtc_zumi(
                     supa_url = vs.rstrip("/")
                 elif ku in ("SUPABASE_ANON_KEY", "SUPABASE_KEY") and vs:
                     supa_anon = vs
+                elif ku in ("CF_SIGNALS_URL", "CF_SIGNAL_URL") and vs.startswith("http"):
+                    cf_sig_base = vs.rstrip("/")
                 _scan_supa_secrets(v)
 
     try:
@@ -418,6 +422,7 @@ def _render_sala_webrtc_zumi(
 
     supa_url_js = html_lib.escape(supa_url, quote=True)
     supa_anon_js = html_lib.escape(supa_anon, quote=True)
+    cf_sig_url_js = html_lib.escape(cf_sig_base, quote=True)
     ice_servers_json = json.dumps(_obtener_ice_servers_cloudflare()).replace("</", "<\\/")
 
     zumi_html = f"""<!DOCTYPE html>
