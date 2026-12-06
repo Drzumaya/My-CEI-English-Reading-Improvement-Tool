@@ -311,13 +311,65 @@ def _sync_zumi_signals_pg(codigo_sala: str, peer_id: str, nombre: str, is_host: 
     return mensajes_entrantes
 
 
+def _obtener_ice_servers_cloudflare() -> list[dict]:
+    """Solicita credenciales TURN efímeras (1 TB gratis/mes) a Cloudflare Realtime TURN."""
+    base_stun = [
+        {"urls": "stun:https://google.com"},
+        {"urls": "stun:https://cloudflare.com"},
+    ]
+    key_id = ""
+    api_token = ""
+    try:
+        def _find_cf(obj):
+            nonlocal key_id, api_token
+            if hasattr(obj, "items"):
+                for k, v in obj.items():
+                    ku = str(k).strip().upper()
+                    vs = str(v).strip() if isinstance(v, (str, int, float)) else ""
+                    if ku == "CF_TURN_KEY_ID" and vs:
+                        key_id = vs
+                    elif ku == "CF_TURN_API_TOKEN" and vs:
+                        api_token = vs
+                    _find_cf(v)
+        _find_cf(st.secrets)
+    except Exception:
+        pass
+
+    if not key_id or not api_token:
+        return base_stun
+
+    try:
+        import urllib.request
+        url_cf = f"https://cloudflare.com{key_id}/credentials/generate-ice-servers"
+        req = urllib.request.Request(
+            url_cf,
+            data=json.dumps({"ttl": 86400}).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {api_token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            ice_srv = data.get("iceServers")
+            if isinstance(ice_srv, list) and ice_srv:
+                return ice_srv
+            if isinstance(ice_srv, dict):
+                return [ice_srv]
+    except Exception:
+        pass
+    return base_stun
+
+
+
 def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """Motor WebRTC Multi-Participante Nativo con Señalización REST Directa en Supabase."""
+    """Motor WebRTC Multi-Participante Nativo con Señalización REST Directa en Supabase + Cloudflare TURN."""
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
     prefix_p = "host_" if es_moderador else "stu_"
     my_peer_id = prefix_p + hashlib.sha256(f"{nombre_participante}:{time.time()}".encode()).hexdigest()[:10]
@@ -328,22 +380,35 @@ def _render_sala_webrtc_zumi(
     is_host_js = "true" if es_moderador else "false"
     base_app, _ = _get_zumi_urls_from_secrets()
     invite_url_esc = html_lib.escape(f"{base_app}/?zumi_sala={sala_clean}", quote=True)
+    invite_btn_html = (
+        '<button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>'
+        if es_moderador
+        else ""
+    )
 
-    # Leer credenciales REST públicas de Supabase desde st.secrets
     supa_url = "https://supabase.co"
     supa_anon = ""
+
+    def _scan_supa_secrets(obj):
+        nonlocal supa_url, supa_anon
+        if hasattr(obj, "items"):
+            for k, v in obj.items():
+                ku = str(k).strip().upper()
+                vs = str(v).strip() if isinstance(v, (str, int, float)) else ""
+                if ku == "SUPABASE_URL" and vs.startswith("http"):
+                    supa_url = vs.rstrip("/")
+                elif ku in ("SUPABASE_ANON_KEY", "SUPABASE_KEY") and vs:
+                    supa_anon = vs
+                _scan_supa_secrets(v)
+
     try:
-        for k, v in st.secrets.items():
-            ku = str(k).strip().upper()
-            if ku == "SUPABASE_URL" and str(v).startswith("http"):
-                supa_url = str(v).strip().rstrip("/")
-            elif ku in ("SUPABASE_ANON_KEY", "SUPABASE_KEY") and str(v).strip():
-                supa_anon = str(v).strip()
+        _scan_supa_secrets(st.secrets)
     except Exception:
         pass
 
     supa_url_js = html_lib.escape(supa_url, quote=True)
     supa_anon_js = html_lib.escape(supa_anon, quote=True)
+    ice_servers_json = json.dumps(_obtener_ice_servers_cloudflare()).replace("</", "<\\/")
 
     zumi_html = f"""<!DOCTYPE html>
 <html lang="es">
