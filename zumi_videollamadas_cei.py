@@ -780,11 +780,13 @@ def _render_sala_webrtc_zumi(
         }}
       }}
       if (SUPA_KEY) setPill('🟢 Sala Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+      startWssChannel();
       await pollSignals();
       await postSignal({{ type: 'join' }});
       setInterval(pollSignals, 1000);
       setInterval(() => {{ if (Object.keys(pcs).length === 0) postSignal({{ type: 'join' }}); }}, 4000);
     }}
+
 
     function toggleMic() {{ if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }}
     function toggleCam() {{ if (!localStream) return; camOn = !camOn; localStream.getVideoTracks().forEach(t => t.enabled = camOn); const b = document.getElementById('btnCam'); b.innerText = camOn ? '📷 Cámara' : '🚫 Off'; b.classList.toggle('muted', !camOn); }}
