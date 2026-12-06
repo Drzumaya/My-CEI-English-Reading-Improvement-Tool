@@ -359,9 +359,10 @@ def _render_sala_webrtc_zumi(
         </script>
         """
         if hasattr(st, "iframe"):
-            st.iframe(bridge_js, height=0)
+            st.iframe(bridge_js, height=1)
         else:
             components.html(bridge_js, height=0)
+
 
     st.markdown(
         f"""
