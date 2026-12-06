@@ -540,83 +540,40 @@ def _render_sala_webrtc_zumi(
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
-    let wsRelay = null;
+    const CF_SIGNAL_URL = 'https://' + 'cei-zumi-signal.TU_SUBDOMINIO.workers.dev/?room=' + encodeURIComponent(SALA_ID);
+    const seenCfIds = new Set();
 
     function startWssChannel() {{
-      if (wsRelay && (wsRelay.readyState === WebSocket.OPEN || wsRelay.readyState === WebSocket.CONNECTING)) return;
-      try {{
-        const wsUrl = 'wss://' + 'https://piesocket.com' + encodeURIComponent(SALA_ID) + '?api_key=VCXCEuvhGcBDP7XhiJJUDvR1e1D3eiVjgZ9VRiaV&notify_self=0';
-        wsRelay = new WebSocket(wsUrl);
-        wsRelay.onopen = () => {{
-          setPill('🟢 Enlace Activo (' + MY_ID.slice(0, 7) + ')', '#16a34a');
-          postSignal({{ type: 'join' }});
-        }};
-        wsRelay.onmessage = async (ev) => {{
-          let m = null;
-          try {{ m = JSON.parse(ev.data); }} catch (e) {{ return; }}
-          if (!m || m.from === MY_ID) return;
-          if (m.to && m.to !== MY_ID) return;
-          await processMsg(m);
-        }};
-        wsRelay.onclose = () => {{
-          setTimeout(startWssChannel, 3000);
-        }};
-      }} catch (e) {{}}
+      setPill('🟢 Enlace Activo (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+      postSignal({{ type: 'join' }});
     }}
 
     async function postSignal(payload) {{
       const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
-      if (wsRelay && wsRelay.readyState === WebSocket.OPEN) {{
-        try {{ wsRelay.send(JSON.stringify(full)); }} catch (e) {{}}
-      }}
-      if (!SUPA_KEY) return;
       try {{
-        await fetch(SUPA_REST, {{
+        await fetch(CF_SIGNAL_URL, {{
           method: 'POST',
-          headers: {{
-            'apikey': SUPA_KEY,
-            'Authorization': 'Bearer ' + SUPA_KEY,
-            'Content-Type': 'application/json',
-            'Prefer': 'return=minimal'
-          }},
-          body: JSON.stringify({{
-            codigo_sala: SALA_ID,
-            sender_id: MY_ID,
-            target_id: String(payload.to || ''),
-            payload_json: JSON.stringify(full)
-          }})
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify(full)
         }});
       }} catch (e) {{}}
     }}
 
-
     async function pollSignals() {{
-      if (useWssFallback || !SUPA_KEY) return;
       try {{
-        let url = SUPA_REST + '?codigo_sala=eq.' + encodeURIComponent(SALA_ID) + '&id=gt.' + lastRowId + '&order=id.asc&limit=80';
-        if (!firstPollDone) {{
-          const sinceIso = new Date(Date.now() - 25000).toISOString();
-          url = SUPA_REST + '?codigo_sala=eq.' + encodeURIComponent(SALA_ID) + '&created_at=gte.' + encodeURIComponent(sinceIso) + '&order=id.asc&limit=80';
-          firstPollDone = true;
-        }}
-        const res = await fetch(url, {{
-          headers: {{ 'apikey': SUPA_KEY, 'Authorization': 'Bearer ' + SUPA_KEY }}
-        }});
-        if (!res.ok) {{ useWssFallback = true; startWssChannel(); return; }}
+        const res = await fetch(CF_SIGNAL_URL);
+        if (!res.ok) return;
         const rows = await res.json();
-        for (const r of rows) {{
-          if (r.id > lastRowId) lastRowId = r.id;
-          if (r.sender_id === MY_ID) continue;
-          if (r.target_id && r.target_id !== MY_ID) continue;
-          let m = null;
-          try {{ m = JSON.parse(r.payload_json); }} catch (e) {{ continue; }}
+        for (const m of rows) {{
+          if (!m || m.from === MY_ID) continue;
+          if (m._id && seenCfIds.has(m._id)) continue;
+          if (m._id) seenCfIds.add(m._id);
+          if (m.to && m.to !== MY_ID) continue;
           await processMsg(m);
         }}
-      }} catch (e) {{
-        useWssFallback = true;
-        startWssChannel();
-      }}
+      }} catch (e) {{}}
     }}
+ 
 
     function unlockAudio() {{
       document.querySelectorAll('#videoGrid video').forEach(v => {{
