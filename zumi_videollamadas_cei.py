@@ -660,6 +660,17 @@ def _render_sala_webrtc_zumi(
       pc.ontrack = ev => {{
         if (ev.streams && ev.streams[0]) attachRemoteStream(remoteId, ev.streams[0]);
       }};
+      pc.oniceconnectionstatechange = () => {{
+        const st = pc.iceConnectionState;
+        if (st === 'connected' || st === 'completed') {{
+          setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
+        }} else if (st === 'checking') {{
+          setPill('🔄 ICE verificando ruta...', '#0284c7');
+        }} else if (st === 'failed') {{
+          setPill('⚠️ ICE bloqueado (revisar TURN)', '#d97706');
+          dropRemote(remoteId);
+        }}
+      }};
       pc.onconnectionstatechange = () => {{
         if (pc.connectionState === 'connected') setPill('🟢 Conectado P2P (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
         else if (pc.connectionState === 'connecting') setPill('🔄 Enlazando media...', '#0284c7');
@@ -667,6 +678,7 @@ def _render_sala_webrtc_zumi(
       }};
       return pc;
     }}
+
 
     async function flushIce(remoteId) {{
       const pc = pcs[remoteId];
@@ -678,14 +690,18 @@ def _render_sala_webrtc_zumi(
     }}
 
     async function initiateOffer(remoteId) {{
-      if (offeredTo.has(remoteId) || pcs[remoteId]) return;
-      offeredTo.add(remoteId);
-      setPill('🔄 Conectando con participante...', '#0284c7');
+      if (pcs[remoteId]) {{
+        if (pcs[remoteId].connectionState === 'connected') return;
+        try {{ pcs[remoteId].close(); }} catch (e) {{}}
+        delete pcs[remoteId];
+      }}
+      setPill('🔄 Oferta → ' + remoteId.slice(0, 7), '#0284c7');
       const pc = createPeerConn(remoteId);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       await postSignal({{ type: 'offer', to: remoteId, sdp: offer }});
     }}
+
 
     async function processMsg(m) {{
       if (!m || m.from === MY_ID) return;
