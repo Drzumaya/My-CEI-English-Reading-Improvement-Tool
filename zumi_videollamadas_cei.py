@@ -348,15 +348,16 @@ def _render_sala_webrtc_zumi(
   <div class="zdock">
     <button type="button" class="zbtn" id="btnMic" onclick="toggleMic()">🎙️ Audio</button>
     <button type="button" class="zbtn" id="btnCam" onclick="toggleCam()">📷 Cámara</button>
-    <button type="button" class="zbtn" id="btnScreen" onclick="document.getElementById('shareOverlay').style.display='flex'">🖥️ Pantalla</button>
+    <button type="button" class="zbtn" id="btnScreen" onclick="handleScreenBtnClick()">🖥️ Pantalla</button>
     <button type="button" class="zbtn" id="btnHand" onclick="toggleHand()">✋ Mano</button>
     <button type="button" class="zbtn" id="btnCC" onclick="toggleCC()">🔤 CC EN</button>
     <button type="button" class="zbtn" onclick="sendPulse('✅ Entiendo')">✅ Entiendo</button>
     <button type="button" class="zbtn" id="btnChat" onclick="togglePanel('sideChat','btnChat')">💬 Chat</button>
     <button type="button" class="zbtn" id="btnBoard" onclick="togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
     <button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>
-    <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
+    <button type="button" class="zbtn hangup" id="btnHangup" onclick="hangUp()">📴 Colgar</button>
   </div>
+
 
   <script>
     const ROOM = 'ceizumi26_{room_key}';
@@ -490,19 +491,73 @@ def _render_sala_webrtc_zumi(
       }} catch (e) {{}}
     }}
 
+    let activeScreenStream = null;
+
+    function handleScreenBtnClick() {{
+      if (activeScreenStream) {{
+        stopScreenShare();
+      }} else {{
+        document.getElementById('shareOverlay').style.display = 'flex';
+      }}
+    }}
+
+    function stopScreenShare() {{
+      if (activeScreenStream) {{
+        try {{ activeScreenStream.getTracks().forEach(t => t.stop()); }} catch (e) {{}}
+        activeScreenStream = null;
+      }}
+      const btn = document.getElementById('btnScreen');
+      btn.innerText = '🖥️ Pantalla';
+      btn.classList.remove('muted');
+      const vid = document.getElementById('localVideo');
+      vid.style.display = 'block';
+      vid.srcObject = localStream;
+      const oldBanner = document.getElementById('screenActiveBanner');
+      if (oldBanner) oldBanner.remove();
+      const ct = localStream && localStream.getVideoTracks()[0];
+      Object.values(calls).forEach(c => {{
+        const s = c.peerConnection && c.peerConnection.getSenders().find(x => x.track && x.track.kind === 'video');
+        if (s && ct) s.replaceTrack(ct);
+      }});
+    }}
+
     async function startSurface(surf) {{
       document.getElementById('shareOverlay').style.display = 'none';
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {{ showCC('ZUMI', '📱 Compartir pantalla disponible en Mac/PC; usa Pizarra o Cambiar Cámara.'); return; }}
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {{
+        showCC('ZUMI', '📱 Compartir pantalla disponible en Mac/PC; usa Pizarra o Cambiar Cámara.');
+        return;
+      }}
       try {{
         const ss = await navigator.mediaDevices.getDisplayMedia({{ video: {{ displaySurface: surf }} }});
-        const st = ss.getVideoTracks()[0]; document.getElementById('localVideo').srcObject = ss; document.getElementById('btnScreen').classList.add('on');
-        Object.values(calls).forEach(c => {{ const s = c.peerConnection && c.peerConnection.getSenders().find(x => x.track && x.track.kind === 'video'); if (s) s.replaceTrack(st); }});
-        st.onended = () => {{
-          document.getElementById('btnScreen').classList.remove('on'); document.getElementById('localVideo').srcObject = localStream;
-          const ct = localStream.getVideoTracks()[0];
-          Object.values(calls).forEach(c => {{ const s = c.peerConnection && c.peerConnection.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && ct) s.replaceTrack(ct); }});
-        }};
-      }} catch (e) {{}}
+        activeScreenStream = ss;
+        const st = ss.getVideoTracks()[0];
+        const btn = document.getElementById('btnScreen');
+        btn.innerText = '🛑 Detener Pantalla';
+        btn.classList.add('muted');
+
+        const vid = document.getElementById('localVideo');
+        if (surf === 'monitor') {{
+          vid.style.display = 'none';
+          const tile = document.getElementById('localTile');
+          if (tile && !document.getElementById('screenActiveBanner')) {{
+            const b = document.createElement('div');
+            b.id = 'screenActiveBanner';
+            b.style.cssText = 'padding:18px;text-align:center;color:#38bdf8;font-weight:800;font-size:13px;';
+            b.innerHTML = '🖥️ Proyectando tu pantalla a la clase<br><span style="font-size:11px;color:#94a3b8;font-weight:500;">Pulsa «🛑 Detener Pantalla» abajo para volver a tu cámara</span>';
+            tile.appendChild(b);
+          }}
+        }} else {{
+          vid.srcObject = ss;
+        }}
+
+        Object.values(calls).forEach(c => {{
+          const s = c.peerConnection && c.peerConnection.getSenders().find(x => x.track && x.track.kind === 'video');
+          if (s) s.replaceTrack(st);
+        }});
+        st.onended = () => stopScreenShare();
+      }} catch (e) {{
+        activeScreenStream = null;
+      }}
     }}
 
     function hangUp() {{
