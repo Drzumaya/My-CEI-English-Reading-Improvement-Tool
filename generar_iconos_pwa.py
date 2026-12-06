@@ -254,9 +254,10 @@ def inyectar_manifest_pwa_zumi(zumi_base_url: str = ""):
         </script>
     """
     if st is not None and hasattr(st, "iframe"):
-        st.iframe(html_manifest_inject, height=0)
+    st.iframe(html_manifest_inject, height=1)
     else:
         components.html(html_manifest_inject, height=0)
+
 
 
 if __name__ == "__main__":
