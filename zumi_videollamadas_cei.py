@@ -317,13 +317,10 @@ def _render_sala_webrtc_zumi(
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """Motor WebRTC Multi-Participante Nativo con Señalización en Supabase PostgreSQL."""
+    """Motor WebRTC Multi-Participante Nativo con Señalización REST Directa en Supabase."""
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
-    peer_key_ss = f"zumi_peer_id_{sala_clean}"
-    if peer_key_ss not in st.session_state:
-        prefix_p = "host_" if es_moderador else "stu_"
-        st.session_state[peer_key_ss] = prefix_p + hashlib.sha256(f"{nombre_participante}:{time.time()}".encode()).hexdigest()[:10]
-    my_peer_id = st.session_state[peer_key_ss]
+    prefix_p = "host_" if es_moderador else "stu_"
+    my_peer_id = prefix_p + hashlib.sha256(f"{nombre_participante}:{time.time()}".encode()).hexdigest()[:10]
 
     user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
     sala_esc = html_lib.escape(sala_clean, quote=True)
@@ -332,49 +329,21 @@ def _render_sala_webrtc_zumi(
     base_app, _ = _get_zumi_urls_from_secrets()
     invite_url_esc = html_lib.escape(f"{base_app}/?zumi_sala={sala_clean}", quote=True)
 
-    # Puente silencioso de señalización cada 2.5 segundos via st.fragment
-    outbox_key = f"zumi_outbox_{sala_clean}"
-    if outbox_key not in st.session_state:
-        st.session_state[outbox_key] = ""
+    # Leer credenciales REST públicas de Supabase desde st.secrets
+    supa_url = "https://supabase.co"
+    supa_anon = ""
+    try:
+        for k, v in st.secrets.items():
+            ku = str(k).strip().upper()
+            if ku == "SUPABASE_URL" and str(v).startswith("http"):
+                supa_url = str(v).strip().rstrip("/")
+            elif ku in ("SUPABASE_ANON_KEY", "SUPABASE_KEY") and str(v).strip():
+                supa_anon = str(v).strip()
+    except Exception:
+        pass
 
-    @st.fragment(run_every=2.5)
-    def _puente_senalizacion_zumi():
-        out_val = st.text_input("sig_out", key=outbox_key, label_visibility="collapsed")
-        entrantes = _sync_zumi_signals_pg(sala_clean, my_peer_id, nombre_participante, es_moderador, out_val)
-        inbox_json_esc = json.dumps(entrantes).replace("</", "<\\/")
-        bridge_js = f"""
-        <script>
-        (function() {{
-          try {{
-            const frames = window.parent.document.querySelectorAll('iframe');
-            frames.forEach(fr => {{
-              try {{
-                if (fr.contentWindow && typeof fr.contentWindow.receivePgSignals === 'function') {{
-                  fr.contentWindow.receivePgSignals({inbox_json_esc});
-                }}
-              }} catch (e) {{}}
-            }});
-          }} catch (e) {{}}
-        }})();
-        </script>
-        """
-        if hasattr(st, "iframe"):
-            st.iframe(bridge_js, height=1)
-        else:
-            components.html(bridge_js, height=0)
-
-
-    st.markdown(
-        f"""
-        <style>
-        div[data-testid="stTextInput"]:has(input[aria-label="sig_out"]) {{
-            position: fixed !important; left: -9999px !important; opacity: 0 !important; height: 0 !important;
-        }}
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-    _puente_senalizacion_zumi()
+    supa_url_js = html_lib.escape(supa_url, quote=True)
+    supa_anon_js = html_lib.escape(supa_anon, quote=True)
 
     zumi_html = f"""<!DOCTYPE html>
 <html lang="es">
@@ -414,7 +383,7 @@ def _render_sala_webrtc_zumi(
     <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:8px;">
       <span>📹 ZUMI CEI</span>
       <span class="zpill">Sala: {sala_esc}</span>
-      <span class="zpill" id="connPill" style="background:#16a34a;">🟢 Enlace Institucional Activo</span>
+      <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Conectando Supabase...</span>
     </div>
     <span class="zpill">{badge_rol}: {user_esc}</span>
   </div>
@@ -432,6 +401,7 @@ def _render_sala_webrtc_zumi(
       <div style="font-weight:800;font-size:13px;color:#38bdf8;">💬 Chat en Vivo</div>
       <div id="chatFeed"><div style="color:#94a3b8;">Sala {sala_esc} lista.</div></div>
       <div style="display:flex;gap:5px;">
+        <input id="chatInput" type="text" placeholder="Escribe..." style="flex:1;padding:6px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:12px;" onkeydown="if(event.key==='Enter')sendChat()">
         <button type="button" class="zbtn on" onclick="sendChat()">Enviar</button>
       </div>
     </div>
@@ -473,6 +443,9 @@ def _render_sala_webrtc_zumi(
   </div>
 
   <script>
+    const SUPA_REST = '{supa_url_js}/rest/v1/cei_zumi_signals';
+    const SUPA_KEY = '{supa_anon_js}';
+    const SALA_ID = '{sala_esc}';
     const MY_ID = '{my_peer_id}';
     const IS_HOST = {is_host_js};
     const MY_NAME = '{user_esc}';
@@ -485,29 +458,53 @@ def _render_sala_webrtc_zumi(
       ]
     }};
 
-    let localStream = null, activeScreenStream = null;
+    let localStream = null, activeScreenStream = null, lastRowId = 0;
     let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
-    const pcs = {{}}, peerNames = {{}}, pendingIce = {{}}, seenSigIds = new Set(), outQueue = [];
+    const pcs = {{}}, peerNames = {{}}, pendingIce = {{}};
 
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
-    function flushOutboxToStreamlit() {{
-      if (outQueue.length === 0) return;
+    async function postSignal(payload) {{
+      if (!SUPA_KEY) {{ setPill('⚠️ Falta SUPABASE_ANON_KEY en Secrets', '#b91c1c'); return; }}
+      const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST, ts: Date.now() }}, payload);
       try {{
-        const inp = window.parent.document.querySelector('input[aria-label="sig_out"]');
-        if (inp) {{
-          const batch = outQueue.splice(0, outQueue.length);
-          const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-          nativeSetter.call(inp, JSON.stringify(batch));
-          inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
-        }}
+        await fetch(SUPA_REST, {{
+          method: 'POST',
+          headers: {{
+            'apikey': SUPA_KEY,
+            'Authorization': 'Bearer ' + SUPA_KEY,
+            'Content-Type': 'application/json',
+            'Prefer': 'return=minimal'
+          }},
+          body: JSON.stringify({{
+            codigo_sala: SALA_ID,
+            sender_id: MY_ID,
+            target_id: String(payload.to || ''),
+            payload_json: JSON.stringify(full)
+          }})
+        }});
       }} catch (e) {{}}
     }}
 
-    function queueSignal(payload) {{
-      outQueue.push(Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload));
-      flushOutboxToStreamlit();
+    async function pollSignals() {{
+      if (!SUPA_KEY) return;
+      try {{
+        const url = SUPA_REST + '?codigo_sala=eq.' + encodeURIComponent(SALA_ID) + '&id=gt.' + lastRowId + '&order=id.asc&limit=50';
+        const res = await fetch(url, {{
+          headers: {{ 'apikey': SUPA_KEY, 'Authorization': 'Bearer ' + SUPA_KEY }}
+        }});
+        if (!res.ok) return;
+        const rows = await res.json();
+        for (const r of rows) {{
+          if (r.id > lastRowId) lastRowId = r.id;
+          if (r.sender_id === MY_ID) continue;
+          if (r.target_id && r.target_id !== MY_ID) continue;
+          let m = null;
+          try {{ m = JSON.parse(r.payload_json); }} catch (e) {{ continue; }}
+          await processMsg(m);
+        }}
+      }} catch (e) {{}}
     }}
 
     function unlockAudio() {{
@@ -526,7 +523,7 @@ def _render_sala_webrtc_zumi(
       b.innerText = txt; b.style.display = 'block';
       clearTimeout(b._t); b._t = setTimeout(() => b.style.display = 'none', 7000);
     }}
-    function sendPulse(lbl) {{ showPulse(MY_ID, lbl); queueSignal({{ type: 'pulse', status: lbl }}); }}
+    function sendPulse(lbl) {{ showPulse(MY_ID, lbl); postSignal({{ type: 'pulse', status: lbl }}); }}
 
     function showCC(s, txt) {{
       let box = document.getElementById('ccBar');
@@ -543,7 +540,7 @@ def _render_sala_webrtc_zumi(
         rec = new SR(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
         rec.onresult = e => {{
           let tr = ''; for (let i = e.resultIndex; i < e.results.length; i++) tr += e.results[i][0].transcript;
-          if (tr.trim()) {{ showCC(MY_NAME, tr.trim()); if (e.results[e.results.length - 1].isFinal) queueSignal({{ type: 'cc', text: tr.trim() }}); }}
+          if (tr.trim()) {{ showCC(MY_NAME, tr.trim()); if (e.results[e.results.length - 1].isFinal) postSignal({{ type: 'cc', text: tr.trim() }}); }}
         }};
         rec.onend = () => {{ if (ccOn) try {{ rec.start(); }} catch (e) {{}} }};
         try {{ rec.start(); }} catch (e) {{}}
@@ -591,7 +588,7 @@ def _render_sala_webrtc_zumi(
       pcs[remoteId] = pc;
       const sendStream = activeScreenStream || localStream;
       if (sendStream) sendStream.getTracks().forEach(trk => pc.addTrack(trk, sendStream));
-      pc.onicecandidate = ev => {{ if (ev.candidate) queueSignal({{ type: 'ice', to: remoteId, candidate: ev.candidate }}); }};
+      pc.onicecandidate = ev => {{ if (ev.candidate) postSignal({{ type: 'ice', to: remoteId, candidate: ev.candidate }}); }};
       pc.ontrack = ev => {{
         if (ev.streams && ev.streams[0]) attachRemoteStream(remoteId, ev.streams[0]);
       }};
@@ -615,51 +612,46 @@ def _render_sala_webrtc_zumi(
       const pc = createPeerConn(remoteId);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      queueSignal({{ type: 'offer', to: remoteId, sdp: offer }});
+      await postSignal({{ type: 'offer', to: remoteId, sdp: offer }});
     }}
 
-    window.receivePgSignals = async function(msgs) {{
-      if (!Array.isArray(msgs)) return;
-      for (const m of msgs) {{
-        if (!m || m.from === MY_ID) continue;
-        if (m._sig_id && seenSigIds.has(m._sig_id)) continue;
-        if (m._sig_id) seenSigIds.add(m._sig_id);
+    async function processMsg(m) {{
+      if (!m || m.from === MY_ID) return;
+      if (m.ts && (Date.now() - m.ts) > 25000) return;
+      peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
+      const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
 
-        peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
-        const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
-
-        if (m.type === 'join') {{
-          if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
-        }} else if (m.type === 'offer' && m.to === MY_ID) {{
-          const pc = createPeerConn(m.from);
+      if (m.type === 'join') {{
+        if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
+      }} else if (m.type === 'offer' && m.to === MY_ID) {{
+        const pc = createPeerConn(m.from);
+        await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
+        await flushIce(m.from);
+        const ans = await pc.createAnswer();
+        await pc.setLocalDescription(ans);
+        await postSignal({{ type: 'answer', to: m.from, sdp: ans }});
+      }} else if (m.type === 'answer' && m.to === MY_ID) {{
+        const pc = pcs[m.from];
+        if (pc && !pc.remoteDescription) {{
           await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
           await flushIce(m.from);
-          const ans = await pc.createAnswer();
-          await pc.setLocalDescription(ans);
-          queueSignal({{ type: 'answer', to: m.from, sdp: ans }});
-        }} else if (m.type === 'answer' && m.to === MY_ID) {{
-          const pc = pcs[m.from];
-          if (pc && !pc.remoteDescription) {{
-            await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
-            await flushIce(m.from);
-          }}
-        }} else if (m.type === 'ice' && m.to === MY_ID && m.candidate) {{
-          if (!pendingIce[m.from]) pendingIce[m.from] = [];
-          pendingIce[m.from].push(m.candidate);
-          await flushIce(m.from);
-        }} else if (m.type === 'chat') {{
-          addChat(m.name, m.text);
-        }} else if (m.type === 'hand') {{
-          const hb = document.getElementById('hand_' + m.from); if (hb) hb.style.display = m.raised ? 'block' : 'none';
-        }} else if (m.type === 'pulse') {{
-          showPulse(m.from, m.status);
-        }} else if (m.type === 'cc') {{
-          showCC(m.name, m.text);
-        }} else if (m.type === 'bye') {{
-          dropRemote(m.from);
         }}
+      }} else if (m.type === 'ice' && m.to === MY_ID && m.candidate) {{
+        if (!pendingIce[m.from]) pendingIce[m.from] = [];
+        pendingIce[m.from].push(m.candidate);
+        await flushIce(m.from);
+      }} else if (m.type === 'chat') {{
+        addChat(m.name, m.text);
+      }} else if (m.type === 'hand') {{
+        const hb = document.getElementById('hand_' + m.from); if (hb) hb.style.display = m.raised ? 'block' : 'none';
+      }} else if (m.type === 'pulse') {{
+        showPulse(m.from, m.status);
+      }} else if (m.type === 'cc') {{
+        showCC(m.name, m.text);
+      }} else if (m.type === 'bye') {{
+        dropRemote(m.from);
       }}
-    }};
+    }}
 
     async function initRoom() {{
       try {{
@@ -673,18 +665,17 @@ def _render_sala_webrtc_zumi(
           const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; localStream = cv.captureStream(5);
         }}
       }}
-      queueSignal({{ type: 'join' }});
-      setInterval(() => {{
-        if (Object.keys(pcs).length === 0) queueSignal({{ type: 'join' }});
-        flushOutboxToStreamlit();
-      }}, 3000);
+      if (SUPA_KEY) setPill('🟢 Sala Lista', '#16a34a');
+      await postSignal({{ type: 'join' }});
+      setInterval(pollSignals, 1200);
+      setInterval(() => {{ if (Object.keys(pcs).length === 0) postSignal({{ type: 'join' }}); }}, 5000);
     }}
 
     function toggleMic() {{ if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }}
     function toggleCam() {{ if (!localStream) return; camOn = !camOn; localStream.getVideoTracks().forEach(t => t.enabled = camOn); const b = document.getElementById('btnCam'); b.innerText = camOn ? '📷 Cámara' : '🚫 Off'; b.classList.toggle('muted', !camOn); }}
-    function toggleHand() {{ handOn = !handOn; document.getElementById('localHand').style.display = handOn ? 'block' : 'none'; document.getElementById('btnHand').classList.toggle('on', handOn); queueSignal({{ type: 'hand', raised: handOn }}); }}
+    function toggleHand() {{ handOn = !handOn; document.getElementById('localHand').style.display = handOn ? 'block' : 'none'; document.getElementById('btnHand').classList.toggle('on', handOn); postSignal({{ type: 'hand', raised: handOn }}); }}
     function togglePanel(pid, bid) {{ ['sideChat', 'sideBoard'].forEach((p, i) => {{ const e = document.getElementById(p), b = document.getElementById(['btnChat', 'btnBoard'][i]); const open = (p === pid && e.style.display !== 'flex'); e.style.display = open ? 'flex' : 'none'; b.classList.toggle('on', open); }}); }}
-    function sendChat() {{ const i = document.getElementById('chatInput'), t = i.value.trim(); if (!t) return; addChat(MY_NAME, t); queueSignal({{ type: 'chat', text: t }}); i.value = ''; }}
+    function sendChat() {{ const i = document.getElementById('chatInput'), t = i.value.trim(); if (!t) return; addChat(MY_NAME, t); postSignal({{ type: 'chat', text: t }}); i.value = ''; }}
     function copyNotes() {{ const t = document.getElementById('zumiNotes').value; if (navigator.clipboard && t) navigator.clipboard.writeText(t); }}
     function copyInvite() {{ const b = document.getElementById('btnInvite'); if (navigator.clipboard) {{ navigator.clipboard.writeText('{invite_url_esc}'); b.innerText = '✅ Copiado'; setTimeout(() => b.innerText = '🔗 Invitar', 2000); }} }}
 
@@ -738,7 +729,7 @@ def _render_sala_webrtc_zumi(
     }}
 
     function hangUp() {{
-      queueSignal({{ type: 'bye' }});
+      postSignal({{ type: 'bye' }});
       try {{ if (localStream) localStream.getTracks().forEach(t => t.stop()); Object.values(pcs).forEach(pc => pc.close()); }} catch (e) {{}}
       document.body.innerHTML = '<div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#0b1120;color:#fff;gap:12px;"><div style="font-size:40px;">📴</div><h2>Llamada finalizada</h2><button onclick="window.location.reload()" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">🔄 Volver a entrar</button></div>';
     }}
