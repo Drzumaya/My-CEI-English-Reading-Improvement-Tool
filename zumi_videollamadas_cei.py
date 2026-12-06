@@ -372,11 +372,24 @@ def _render_sala_webrtc_zumi(
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
     function bcast(o) {{ Object.values(conns).forEach(c => {{ if (c && c.open) try {{ c.send(o); }} catch (e) {{}} }}); }}
 
+    function unlockRemoteAudio() {{
+      document.querySelectorAll('#videoGrid video').forEach(v => {{
+        if (v.id !== 'localVideo') {{
+          v.muted = false;
+          v.volume = 1.0;
+          v.play().catch(() => {{}});
+        }}
+      }});
+      const ab = document.getElementById('audioUnlockBar');
+      if (ab) ab.style.display = 'none';
+    }}
+    document.addEventListener('click', unlockRemoteAudio, {{ passive: true }});
+
     function showPulse(pid, txt) {{
       const tile = (pid === MY_ID) ? document.getElementById('localTile') : document.getElementById('tile_' + pid);
       if (!tile) return;
       let b = document.getElementById('pulse_' + pid);
-      if (!b) {{ b = document.createElement('div'); b.id = 'pulse_' + pid; b.style.cssText = 'position:absolute;top:10px;left:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;'; tile.appendChild(b); }}
+      if (!b) {{ b = document.createElement('div'); b.id = 'pulse_' + pid; b.style.cssText = 'position:absolute;top:10px;left:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;z-index:20;'; tile.appendChild(b); }}
       b.innerText = txt; b.style.display = 'block';
       clearTimeout(b._t); b._t = setTimeout(() => b.style.display = 'none', 7000);
     }}
@@ -405,6 +418,7 @@ def _render_sala_webrtc_zumi(
     }}
 
     function bindConn(c) {{
+      if (!c) return;
       conns[c.peer] = c;
       c.on('open', () => c.send({{ type: 'hello', name: MY_NAME, host: IS_HOST, hand: handOn }}));
       c.on('data', m => {{
@@ -433,11 +447,29 @@ def _render_sala_webrtc_zumi(
       let t = document.getElementById('tile_' + pid);
       if (!t) {{
         t = document.createElement('div'); t.className = 'ztile' + (pid.endsWith('_host') ? ' host' : ''); t.id = 'tile_' + pid;
-        t.onclick = () => {{ t.style.gridColumn = (t.style.gridColumn === '1 / -1') ? '' : '1 / -1'; }};
+        t.onclick = () => {{ unlockRemoteAudio(); t.style.gridColumn = (t.style.gridColumn === '1 / -1') ? '' : '1 / -1'; }};
         t.innerHTML = '<video id="vid_' + pid + '" autoplay playsinline></video><div class="zhand" id="hand_' + pid + '">✋ Mano</div><div class="ztag" id="tag_' + pid + '">' + lbl + '</div>';
         document.getElementById('videoGrid').appendChild(t);
       }}
-      const v = document.getElementById('vid_' + pid); if (v && v.srcObject !== stream) v.srcObject = stream;
+      const v = document.getElementById('vid_' + pid);
+      if (v) {{
+        if (v.srcObject !== stream) v.srcObject = stream;
+        v.muted = false;
+        v.volume = 1.0;
+        v.play().catch(() => {{
+          let ab = document.getElementById('audioUnlockBar');
+          if (!ab) {{
+            ab = document.createElement('button');
+            ab.id = 'audioUnlockBar';
+            ab.type = 'button';
+            ab.innerText = '🔊 Toca aquí para activar el sonido de la clase';
+            ab.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);background:#eab308;color:#0f172a;border:none;border-radius:999px;padding:8px 18px;font-weight:800;font-size:12.5px;z-index:110;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,0.45);';
+            ab.onclick = unlockRemoteAudio;
+            document.body.appendChild(ab);
+          }}
+          ab.style.display = 'block';
+        }});
+      }}
       setPill('🟢 En Vivo (' + (Object.keys(calls).length + 1) + ')', '#16a34a');
     }}
 
@@ -450,122 +482,68 @@ def _render_sala_webrtc_zumi(
         calls[tid] = call;
         call.on('stream', s => addTile(tid, s, tid.endsWith('_host') ? '🎓 Docente CEI' : '👤 Estudiante CEI'));
         call.on('close', () => dropTile(tid));
+        call.on('error', () => dropTile(tid));
       }}
-      bindConn(peer.connect(tid));
+      bindConn(peer.connect(tid, {{ reliable: true }}));
     }}
 
     async function initRoom() {{
-      try {{ localStream = await navigator.mediaDevices.getUserMedia({{ video: true, audio: true }}); document.getElementById('localVideo').srcObject = localStream; }}
-      catch (e) {{ const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; localStream = cv.captureStream(5); }}
-      peer = new Peer(MY_ID, {{ debug: 0, config: {{ iceServers: [{{ urls: 'stun:https://google.com' }}, {{ urls: 'stun:https://google.com' }}] }} }});
+      try {{
+        localStream = await navigator.mediaDevices.getUserMedia({{
+          video: {{ width: {{ ideal: 640 }}, height: {{ ideal: 480 }} }},
+          audio: {{ echoCancellation: true, noiseSuppression: true, autoGainControl: true }}
+        }});
+        document.getElementById('localVideo').srcObject = localStream;
+      }} catch (e) {{
+        const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; localStream = cv.captureStream(5);
+      }}
+
+      peer = new Peer(MY_ID, {{
+        debug: 0,
+        config: {{
+          iceServers: [
+            {{ urls: 'stun:https://google.com' }},
+            {{ urls: 'stun:https://google.com' }},
+            {{ urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' }},
+            {{ urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }},
+            {{ urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }}
+          ]
+        }}
+      }});
+
       peer.on('open', () => {{
         setPill(IS_HOST ? '🟢 Sala Anfitrión Activa' : '🟢 Conectado', '#16a34a');
-        if (!IS_HOST) {{ callPeer(HOST_ID); setInterval(() => {{ if (!calls[HOST_ID]) callPeer(HOST_ID); }}, 5000); }}
+        if (!IS_HOST) {{
+          callPeer(HOST_ID);
+          setInterval(() => {{ if (!calls[HOST_ID]) callPeer(HOST_ID); }}, 4000);
+        }}
       }});
+
       peer.on('call', c => {{
-        c.answer(localStream); calls[c.peer] = c;
+        c.answer(localStream);
+        calls[c.peer] = c;
         const nm = (c.metadata && c.metadata.name) ? c.metadata.name : 'Participante CEI';
         c.on('stream', s => addTile(c.peer, s, '👤 ' + nm));
         c.on('close', () => dropTile(c.peer));
+        c.on('error', () => dropTile(c.peer));
       }});
+
       peer.on('connection', bindConn);
-      peer.on('error', e => {{ if (e && e.type === 'peer-unavailable' && !IS_HOST) setPill('⏳ Esperando al Docente...', '#d97706'); }});
-    }}
 
-    function toggleMic() {{ if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }}
-    function toggleCam() {{ if (!localStream) return; camOn = !camOn; localStream.getVideoTracks().forEach(t => t.enabled = camOn); const b = document.getElementById('btnCam'); b.innerText = camOn ? '📷 Cámara' : '🚫 Off'; b.classList.toggle('muted', !camOn); }}
-    function toggleHand() {{ handOn = !handOn; document.getElementById('localHand').style.display = handOn ? 'block' : 'none'; document.getElementById('btnHand').classList.toggle('on', handOn); bcast({{ type: 'hand', raised: handOn }}); }}
-    function togglePanel(pid, bid) {{ ['sideChat', 'sideBoard'].forEach((p, i) => {{ const e = document.getElementById(p), b = document.getElementById(['btnChat', 'btnBoard'][i]); const open = (p === pid && e.style.display !== 'flex'); e.style.display = open ? 'flex' : 'none'; b.classList.toggle('on', open); }}); }}
-    function sendChat() {{ const i = document.getElementById('chatInput'), t = i.value.trim(); if (!t) return; addChat(MY_NAME, t); bcast({{ type: 'chat', sender: MY_NAME, text: t }}); i.value = ''; }}
-    function copyNotes() {{ const t = document.getElementById('zumiNotes').value; if (navigator.clipboard && t) navigator.clipboard.writeText(t); }}
-    function copyInvite() {{ const b = document.getElementById('btnInvite'); if (navigator.clipboard) {{ navigator.clipboard.writeText('{invite_url_esc}'); b.innerText = '✅ Copiado'; setTimeout(() => b.innerText = '🔗 Invitar', 2000); }} }}
+      peer.on('disconnected', () => {{
+        try {{ peer.reconnect(); }} catch (e) {{}}
+      }});
 
-    async function flipCam() {{
-      document.getElementById('shareOverlay').style.display = 'none'; frontCam = !frontCam;
-      try {{
-        const ns = await navigator.mediaDevices.getUserMedia({{ video: {{ facingMode: frontCam ? 'user' : 'environment' }}, audio: true }});
-        if (localStream) localStream.getTracks().forEach(t => t.stop());
-        localStream = ns; document.getElementById('localVideo').srcObject = ns;
-        const vt = ns.getVideoTracks()[0];
-        Object.values(calls).forEach(c => {{ const s = c.peerConnection && c.peerConnection.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && vt) s.replaceTrack(vt); }});
-      }} catch (e) {{}}
-    }}
-
-    let activeScreenStream = null;
-
-    function handleScreenBtnClick() {{
-      if (activeScreenStream) {{
-        stopScreenShare();
-      }} else {{
-        document.getElementById('shareOverlay').style.display = 'flex';
-      }}
-    }}
-
-    function stopScreenShare() {{
-      if (activeScreenStream) {{
-        try {{ activeScreenStream.getTracks().forEach(t => t.stop()); }} catch (e) {{}}
-        activeScreenStream = null;
-      }}
-      const btn = document.getElementById('btnScreen');
-      btn.innerText = '🖥️ Pantalla';
-      btn.classList.remove('muted');
-      const vid = document.getElementById('localVideo');
-      vid.style.display = 'block';
-      vid.srcObject = localStream;
-      const oldBanner = document.getElementById('screenActiveBanner');
-      if (oldBanner) oldBanner.remove();
-      const ct = localStream && localStream.getVideoTracks()[0];
-      Object.values(calls).forEach(c => {{
-        const s = c.peerConnection && c.peerConnection.getSenders().find(x => x.track && x.track.kind === 'video');
-        if (s && ct) s.replaceTrack(ct);
+      peer.on('error', e => {{
+        if (e && e.type === 'peer-unavailable' && !IS_HOST) {{
+          setPill('⏳ Esperando al Docente...', '#d97706');
+        }} else if (e && e.type === 'unavailable-id' && IS_HOST) {{
+          setPill('🔄 Reconectando anfitrión...', '#d97706');
+          setTimeout(() => {{ try {{ peer.destroy(); }} catch (x) {{}} initRoom(); }}, 3500);
+        }}
       }});
     }}
 
-    async function startSurface(surf) {{
-      document.getElementById('shareOverlay').style.display = 'none';
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {{
-        showCC('ZUMI', '📱 Compartir pantalla disponible en Mac/PC; usa Pizarra o Cambiar Cámara.');
-        return;
-      }}
-      try {{
-        const ss = await navigator.mediaDevices.getDisplayMedia({{ video: {{ displaySurface: surf }} }});
-        activeScreenStream = ss;
-        const st = ss.getVideoTracks()[0];
-        const btn = document.getElementById('btnScreen');
-        btn.innerText = '🛑 Detener Pantalla';
-        btn.classList.add('muted');
-
-        const vid = document.getElementById('localVideo');
-        if (surf === 'monitor') {{
-          vid.style.display = 'none';
-          const tile = document.getElementById('localTile');
-          if (tile && !document.getElementById('screenActiveBanner')) {{
-            const b = document.createElement('div');
-            b.id = 'screenActiveBanner';
-            b.style.cssText = 'padding:18px;text-align:center;color:#38bdf8;font-weight:800;font-size:13px;';
-            b.innerHTML = '🖥️ Proyectando tu pantalla a la clase<br><span style="font-size:11px;color:#94a3b8;font-weight:500;">Pulsa «🛑 Detener Pantalla» abajo para volver a tu cámara</span>';
-            tile.appendChild(b);
-          }}
-        }} else {{
-          vid.srcObject = ss;
-        }}
-
-        Object.values(calls).forEach(c => {{
-          const s = c.peerConnection && c.peerConnection.getSenders().find(x => x.track && x.track.kind === 'video');
-          if (s) s.replaceTrack(st);
-        }});
-        st.onended = () => stopScreenShare();
-      }} catch (e) {{
-        activeScreenStream = null;
-      }}
-    }}
-
-    function hangUp() {{
-      try {{ if (localStream) localStream.getTracks().forEach(t => t.stop()); Object.values(calls).forEach(c => c.close()); if (peer) peer.destroy(); }} catch (e) {{}}
-      document.body.innerHTML = '<div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#0b1120;color:#fff;gap:12px;"><div style="font-size:40px;">📴</div><h2>Llamada finalizada</h2><button onclick="window.location.reload()" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">🔄 Volver a entrar</button></div>';
-    }}
-
-    window.addEventListener('load', initRoom);
   </script>
 </body>
 </html>"""
