@@ -371,8 +371,15 @@ def _render_sala_webrtc_zumi(
 ):
     """Motor WebRTC Multi-Participante Nativo con Señalización REST Directa en Supabase + Cloudflare TURN."""
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
-    prefix_p = "host_" if es_moderador else "stu_"
-    my_peer_id = prefix_p + hashlib.sha256(f"{nombre_participante}:{time.time()}".encode()).hexdigest()[:10]
+
+    # Persistir ID único de sesión para que no cambie entre reruns de Streamlit
+    peer_ss_key = f"zumi_fixed_peer_{sala_clean}_{es_moderador}"
+    if peer_ss_key not in st.session_state:
+        prefix_p = "host_" if es_moderador else "stu_"
+        st.session_state[peer_ss_key] = prefix_p + hashlib.sha256(
+            f"{nombre_participante}:{time.time()}:{os.urandom(4).hex()}".encode()
+        ).hexdigest()[:10]
+    my_peer_id = st.session_state[peer_ss_key]
 
     user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
     sala_esc = html_lib.escape(sala_clean, quote=True)
@@ -448,7 +455,7 @@ def _render_sala_webrtc_zumi(
     <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:8px;">
       <span>📹 ZUMI CEI</span>
       <span class="zpill">Sala: {sala_esc}</span>
-      <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Conectando Supabase...</span>
+      <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Iniciando enlace...</span>
     </div>
     <span class="zpill">{badge_rol}: {user_esc}</span>
   </div>
@@ -503,11 +510,10 @@ def _render_sala_webrtc_zumi(
     <button type="button" class="zbtn" onclick="sendPulse('✅ Entiendo')">✅ Entiendo</button>
     <button type="button" class="zbtn" id="btnChat" onclick="togglePanel('sideChat','btnChat')">💬 Chat</button>
     <button type="button" class="zbtn" id="btnBoard" onclick="togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
-    <button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>
+    {invite_btn_html}
     <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
   </div>
 
-  <script>
     const SUPA_REST = '{supa_url_js}/rest/v1/cei_zumi_signals';
     const SUPA_KEY = '{supa_anon_js}';
     const SALA_ID = '{sala_esc}';
@@ -515,26 +521,21 @@ def _render_sala_webrtc_zumi(
     const IS_HOST = {is_host_js};
     const MY_NAME = '{user_esc}';
     const ICE_CFG = {{
-      iceServers: [
-        {{ urls: 'stun:https://google.com' }},
-        {{ urls: 'stun:https://google.com' }},
-        {{ urls: 'stun:https://cloudflare.com' }},
-        {{ urls: 'stun:https://twilio.com' }}
-      ]
+      iceServers: {ice_servers_json}
     }};
 
-    let localStream = null, activeScreenStream = null, lastRowId = 0;
+    let localStream = null, activeScreenStream = null, lastRowId = 0, firstPollDone = false;
     let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
-    const pcs = {{}}, peerNames = {{}}, pendingIce = {{}};
+    const pcs = {{}}, peerNames = {{}}, pendingIce = {{}}, offeredTo = new Set();
 
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
     async function postSignal(payload) {{
-      if (!SUPA_KEY) {{ setPill('⚠️ Falta SUPABASE_ANON_KEY en Secrets', '#b91c1c'); return; }}
-      const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST, ts: Date.now() }}, payload);
+      if (!SUPA_KEY) {{ setPill('⚠️ Sin SUPABASE_ANON_KEY', '#b91c1c'); return; }}
+      const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
       try {{
-        await fetch(SUPA_REST, {{
+        const res = await fetch(SUPA_REST, {{
           method: 'POST',
           headers: {{
             'apikey': SUPA_KEY,
@@ -549,17 +550,23 @@ def _render_sala_webrtc_zumi(
             payload_json: JSON.stringify(full)
           }})
         }});
-      }} catch (e) {{}}
+        if (!res.ok) setPill('⚠️ Error POST ' + res.status, '#b91c1c');
+      }} catch (e) {{ setPill('⚠️ Sin red Supabase', '#b91c1c'); }}
     }}
 
     async function pollSignals() {{
       if (!SUPA_KEY) return;
       try {{
-        const url = SUPA_REST + '?codigo_sala=eq.' + encodeURIComponent(SALA_ID) + '&id=gt.' + lastRowId + '&order=id.asc&limit=50';
+        let url = SUPA_REST + '?codigo_sala=eq.' + encodeURIComponent(SALA_ID) + '&id=gt.' + lastRowId + '&order=id.asc&limit=80';
+        if (!firstPollDone) {{
+          const sinceIso = new Date(Date.now() - 20000).toISOString();
+          url = SUPA_REST + '?codigo_sala=eq.' + encodeURIComponent(SALA_ID) + '&created_at=gte.' + encodeURIComponent(sinceIso) + '&order=id.asc&limit=80';
+          firstPollDone = true;
+        }}
         const res = await fetch(url, {{
           headers: {{ 'apikey': SUPA_KEY, 'Authorization': 'Bearer ' + SUPA_KEY }}
         }});
-        if (!res.ok) return;
+        if (!res.ok) {{ setPill('⚠️ Error GET ' + res.status, '#b91c1c'); return; }}
         const rows = await res.json();
         for (const r of rows) {{
           if (r.id > lastRowId) lastRowId = r.id;
@@ -642,6 +649,7 @@ def _render_sala_webrtc_zumi(
     }}
 
     function dropRemote(pid) {{
+      offeredTo.delete(pid);
       if (pcs[pid]) {{ try {{ pcs[pid].close(); }} catch (e) {{}} delete pcs[pid]; }}
       const t = document.getElementById('tile_' + pid); if (t) t.remove();
       setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
@@ -659,7 +667,8 @@ def _render_sala_webrtc_zumi(
       }};
       pc.onconnectionstatechange = () => {{
         if (pc.connectionState === 'connected') setPill('🟢 Conectado P2P (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
-        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') dropRemote(remoteId);
+        else if (pc.connectionState === 'connecting') setPill('🔄 Enlazando media...', '#0284c7');
+        else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') dropRemote(remoteId);
       }};
       return pc;
     }}
@@ -674,6 +683,9 @@ def _render_sala_webrtc_zumi(
     }}
 
     async function initiateOffer(remoteId) {{
+      if (offeredTo.has(remoteId) || pcs[remoteId]) return;
+      offeredTo.add(remoteId);
+      setPill('🔄 Conectando con participante...', '#0284c7');
       const pc = createPeerConn(remoteId);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
@@ -682,7 +694,6 @@ def _render_sala_webrtc_zumi(
 
     async function processMsg(m) {{
       if (!m || m.from === MY_ID) return;
-      if (m.ts && (Date.now() - m.ts) > 25000) return;
       peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
       const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
 
@@ -692,6 +703,7 @@ def _render_sala_webrtc_zumi(
       }} else if (m.type === 'welcome' && m.to === MY_ID) {{
         if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
       }} else if (m.type === 'offer' && m.to === MY_ID) {{
+        setPill('🔄 Recibiendo enlace...', '#0284c7');
         const pc = createPeerConn(m.from);
         await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
         await flushIce(m.from);
@@ -721,7 +733,6 @@ def _render_sala_webrtc_zumi(
       }}
     }}
 
-
     async function initRoom() {{
       try {{
         localStream = await navigator.mediaDevices.getUserMedia({{ video: true, audio: true }});
@@ -734,10 +745,11 @@ def _render_sala_webrtc_zumi(
           const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; localStream = cv.captureStream(5);
         }}
       }}
-      if (SUPA_KEY) setPill('🟢 Sala Lista', '#16a34a');
+      if (SUPA_KEY) setPill('🟢 Sala Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+      await pollSignals();
       await postSignal({{ type: 'join' }});
-      setInterval(pollSignals, 1200);
-      setInterval(() => {{ if (Object.keys(pcs).length === 0) postSignal({{ type: 'join' }}); }}, 5000);
+      setInterval(pollSignals, 1000);
+      setInterval(() => {{ if (Object.keys(pcs).length === 0) postSignal({{ type: 'join' }}); }}, 4000);
     }}
 
     function toggleMic() {{ if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }}
@@ -749,11 +761,7 @@ def _render_sala_webrtc_zumi(
     function copyInvite() {{
       if (!IS_HOST) return;
       const b = document.getElementById('btnInvite');
-      if (b && navigator.clipboard) {{
-        navigator.clipboard.writeText('{invite_url_esc}');
-        b.innerText = '✅ Copiado';
-        setTimeout(() => b.innerText = '🔗 Invitar', 2000);
-      }}
+      if (b && navigator.clipboard) {{ navigator.clipboard.writeText('{invite_url_esc}'); b.innerText = '✅ Copiado'; setTimeout(() => b.innerText = '🔗 Invitar', 2000); }}
     }}
 
     function handleScreenBtnClick() {{
