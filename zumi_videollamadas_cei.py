@@ -252,15 +252,16 @@ def _render_sala_webrtc_zumi(
     altura_px: int = 690,
 ):
     """
-    Motor Multi-Participante HD de ZUMI (SFU WebRTC con servidores TURN/STUN dedicados):
-    - Conecta instantáneamente audio, video HD, pantalla compartida y chat entre Mac, PC, Android e iOS.
-    - Sin pantalla dividida ni bloqueos de iframe, pre-autenticado con identidad oficial CEI.
+    Motor WebRTC 100% Autónomo de ZUMI (Cero scripts externos):
+    - Señalización instantánea sobre HTTPS (EventSource + POST) sin bloqueo de puertos.
+    - Audio y video bidireccional real entre Mac, PC, Android e iOS + Pasarela de Pantalla + Colgar.
     """
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
-    room_sfu = "CEI_ZUMI_" + (re.sub(r"[^a-zA-Z0-9]", "", sala_clean)[:32] or "GENERAL")
+    room_topic = "ceizumi2026_" + (re.sub(r"[^a-zA-Z0-9]", "", sala_clean).lower()[:28] or "general")
     user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
     sala_esc = html_lib.escape(sala_clean, quote=True)
     badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
+    is_host_js = "true" if es_moderador else "false"
     base_app, _ = _get_zumi_urls_from_secrets()
     invite_url_esc = html_lib.escape(f"{base_app}/?zumi_sala={sala_clean}", quote=True)
 
@@ -269,99 +270,366 @@ def _render_sala_webrtc_zumi(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="https://ffmuc.net"></script>
 <style>
   * {{ box-sizing:border-box; margin:0; padding:0; }}
-  html, body {{
-    width:100%; height:100%; overflow:hidden;
-    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
-    background:#0b1120; color:#f8fafc; display:flex; flex-direction:column;
-  }}
-  .ztop {{
-    flex-shrink:0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;
-    background:linear-gradient(90deg,#0f172a,#1d4ed8); padding:8px 14px; border-bottom:2px solid #38bdf8;
-  }}
+  html, body {{ width:100%; height:100%; overflow:hidden; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#0b1120; color:#f8fafc; display:flex; flex-direction:column; }}
+  .ztop {{ flex-shrink:0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; background:linear-gradient(90deg,#0f172a,#1d4ed8); padding:8px 14px; border-bottom:2px solid #38bdf8; }}
   .zpill {{ background:rgba(255,255,255,0.16); padding:3px 10px; border-radius:999px; font-size:11px; font-weight:700; }}
-  #zumiMeetContainer {{
-    flex:1 1 auto; width:100%; min-height:0; background:#090d16;
-  }}
-  .zbtn {{
-    border:1px solid #60a5fa; background:#1e3a8a; color:#ffffff;
-    border-radius:8px; padding:4px 10px; font-size:11px; font-weight:700; cursor:pointer;
-  }}
+  .zmain {{ flex:1 1 auto; min-height:0; display:flex; width:100%; background:#090d16; overflow:hidden; }}
+  .zgrid {{ flex:1 1 auto; display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:10px; padding:10px; overflow-y:auto; }}
+  .ztile {{ position:relative; background:#111827; border:1.5px solid #1e293b; border-radius:12px; overflow:hidden; min-height:210px; display:flex; align-items:center; justify-content:center; cursor:pointer; }}
+  .ztile.host {{ border-color:#38bdf8; }}
+  .ztile video {{ width:100%; height:100%; object-fit:cover; background:#000; }}
+  .ztag {{ position:absolute; bottom:10px; left:10px; background:rgba(15,23,42,0.88); padding:4px 10px; border-radius:8px; font-size:11.5px; font-weight:700; border:1px solid #334155; }}
+  .zhand {{ position:absolute; top:10px; right:10px; background:#eab308; color:#0f172a; padding:4px 10px; border-radius:999px; font-size:11px; font-weight:800; display:none; }}
+  .zside {{ width:275px; flex-shrink:0; background:#1e293b; border-left:2px solid #38bdf8; padding:10px; display:none; flex-direction:column; gap:8px; }}
+  .zside textarea {{ flex:1; width:100%; background:#0f172a; color:#f8fafc; border:1px solid #475569; border-radius:8px; padding:8px; font-size:13px; resize:none; }}
+  #chatFeed {{ flex:1; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:8px; overflow-y:auto; font-size:12px; display:flex; flex-direction:column; gap:6px; }}
+  #shareOverlay {{ position:fixed; inset:0; background:rgba(9,13,22,0.86); display:none; flex-direction:column; justify-content:flex-end; align-items:center; z-index:120; padding:14px; }}
+  .ssheet {{ width:100%; max-width:760px; background:#1e293b; border:1.5px solid #38bdf8; border-radius:16px; padding:14px; }}
+  .scarousel {{ display:flex; gap:10px; overflow-x:auto; padding:8px 2px; scroll-behavior:smooth; }}
+  .scard {{ flex:0 0 165px; background:#0f172a; border:1.5px solid #334155; border-radius:12px; padding:12px; text-align:center; cursor:pointer; }}
+  .scard:hover {{ border-color:#38bdf8; background:#172554; }}
+  .zdock {{ flex-shrink:0; min-height:54px; display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:6px; background:#111827; padding:8px; border-top:2px solid #1e293b; }}
+  .zbtn {{ border:1px solid #334155; background:#1e293b; color:#f8fafc; border-radius:8px; padding:6px 10px; font-size:11.5px; font-weight:700; cursor:pointer; }}
+  .zbtn:hover {{ background:#2563eb; border-color:#60a5fa; }}
+  .zbtn.on {{ background:#1d4ed8; border-color:#60a5fa; }}
+  .zbtn.muted {{ background:#b91c1c; border-color:#ef4444; }}
+  .zbtn.hangup {{ background:#dc2626; border-color:#f87171; }}
 </style>
 </head>
 <body>
   <div class="ztop">
     <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:8px;">
-      <span>📹 ZUMI — AULA VIRTUAL EN VIVO CEI</span>
+      <span>📹 ZUMI CEI</span>
       <span class="zpill">Sala: {sala_esc}</span>
-      <span class="zpill" style="background:#16a34a;">🟢 Audio y Video HD Activos</span>
+      <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Conectando...</span>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;">
-      <span class="zpill">{badge_rol}: {user_esc}</span>
-      <button type="button" class="zbtn" id="btnCopyInvTop" onclick="copyInviteTop()">🔗 Copiar Enlace Clase</button>
+    <span class="zpill">{badge_rol}: {user_esc}</span>
+  </div>
+
+  <div class="zmain">
+    <div class="zgrid" id="videoGrid">
+      <div class="ztile {'host' if es_moderador else ''}" id="localTile" onclick="this.style.gridColumn=(this.style.gridColumn==='1 / -1')?'':'1 / -1'">
+        <video id="localVideo" autoplay muted playsinline></video>
+        <div class="zhand" id="localHand">✋ Mano</div>
+        <div class="ztag" id="localTag">🎙️ Audio On • 📷 {user_esc} (Tú)</div>
+      </div>
+    </div>
+
+    <div class="zside" id="sideChat">
+      <div style="font-weight:800;font-size:13px;color:#38bdf8;">💬 Chat en Vivo</div>
+      <div id="chatFeed"><div style="color:#94a3b8;">Sala {sala_esc} lista.</div></div>
+      <div style="display:flex;gap:5px;">
+        <input id="chatInput" type="text" placeholder="Escribe..." style="flex:1;padding:6px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:12px;" onkeydown="if(event.key==='Enter')sendChat()">
+        <button type="button" class="zbtn on" onclick="sendChat()">Enviar</button>
+      </div>
+    </div>
+
+    <div class="zside" id="sideBoard">
+      <div style="font-weight:800;font-size:13px;color:#38bdf8;">📝 Pizarra en Vivo</div>
+      <textarea id="zumiNotes" placeholder="Vocabulario o notas..."></textarea>
+      <button type="button" class="zbtn" onclick="copyNotes()">📋 Copiar Notas</button>
     </div>
   </div>
 
-  <div id="zumiMeetContainer"></div>
+  <div id="shareOverlay" onclick="if(event.target===this)this.style.display='none'">
+    <div class="ssheet">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <span style="font-weight:800;font-size:13px;color:#38bdf8;">🖥️ Elige ventana o recurso a compartir</span>
+        <button type="button" class="zbtn" onclick="document.getElementById('shareOverlay').style.display='none'">✖️</button>
+      </div>
+      <div class="scarousel">
+        <div class="scard" onclick="startSurface('window')"><div style="font-size:26px;">🪟</div><b>Ventana Abierta</b><div style="font-size:10px;color:#94a3b8;">Selecciona una app abierta</div></div>
+        <div class="scard" onclick="startSurface('browser')"><div style="font-size:26px;">🌐</div><b>Pestaña Web</b><div style="font-size:10px;color:#94a3b8;">Lección o sitio abierto</div></div>
+        <div class="scard" onclick="startSurface('monitor')"><div style="font-size:26px;">🖥️</div><b>Pantalla Completa</b><div style="font-size:10px;color:#94a3b8;">Todo el escritorio HD</div></div>
+        <div class="scard" onclick="document.getElementById('shareOverlay').style.display='none';togglePanel('sideBoard','btnBoard')"><div style="font-size:26px;">📝</div><b>Pizarra</b><div style="font-size:10px;color:#94a3b8;">Notas en vivo</div></div>
+        <div class="scard" onclick="flipCam()"><div style="font-size:26px;">🔄</div><b>Cambiar Cámara</b><div style="font-size:10px;color:#94a3b8;">Frontal / Trasera móvil</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="zdock">
+    <button type="button" class="zbtn" id="btnMic" onclick="toggleMic()">🎙️ Audio</button>
+    <button type="button" class="zbtn" id="btnCam" onclick="toggleCam()">📷 Cámara</button>
+    <button type="button" class="zbtn" id="btnScreen" onclick="handleScreenBtnClick()">🖥️ Pantalla</button>
+    <button type="button" class="zbtn" id="btnHand" onclick="toggleHand()">✋ Mano</button>
+    <button type="button" class="zbtn" id="btnCC" onclick="toggleCC()">🔤 CC EN</button>
+    <button type="button" class="zbtn" onclick="sendPulse('✅ Entiendo')">✅ Entiendo</button>
+    <button type="button" class="zbtn" id="btnChat" onclick="togglePanel('sideChat','btnChat')">💬 Chat</button>
+    <button type="button" class="zbtn" id="btnBoard" onclick="togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
+    <button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>
+    <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
+  </div>
 
   <script>
-    function copyInviteTop() {{
-      const b = document.getElementById('btnCopyInvTop');
-      if (navigator.clipboard) {{
-        navigator.clipboard.writeText('{invite_url_esc}');
-        b.innerText = '✅ ¡Enlace Copiado!';
-        setTimeout(() => b.innerText = '🔗 Copiar Enlace Clase', 2200);
+    const SIGNAL_URL = 'https://ntfy.sh{room_topic}';
+    const IS_HOST = {is_host_js};
+    const MY_NAME = '{user_esc}';
+    const MY_ID = (IS_HOST ? 'host_' : 'stu_') + Math.random().toString(36).slice(2, 9);
+    const ICE_CFG = {{
+      iceServers: [
+        {{ urls: 'stun:https://google.com' }},
+        {{ urls: 'stun:https://google.com' }},
+        {{ urls: 'stun:https://cloudflare.com' }}
+      ]
+    }};
+
+    let localStream = null, activeScreenStream = null, evtSource = null;
+    let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
+    const pcs = {{}}, peerNames = {{}}, pendingIce = {{}};
+
+    function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
+    function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
+
+    function sendSignal(payload) {{
+      const body = JSON.stringify(Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST, ts: Date.now() }}, payload));
+      fetch(SIGNAL_URL, {{ method: 'POST', body: body }}).catch(() => {{}});
+    }}
+
+    function unlockAudio() {{
+      document.querySelectorAll('#videoGrid video').forEach(v => {{
+        if (v.id !== 'localVideo') {{ v.muted = false; v.volume = 1.0; v.play().catch(() => {{}}); }}
+      }});
+      const ab = document.getElementById('audioBtnFloat'); if (ab) ab.style.display = 'none';
+    }}
+    document.addEventListener('click', unlockAudio, {{ passive: true }});
+
+    function showPulse(pid, txt) {{
+      const tile = (pid === MY_ID) ? document.getElementById('localTile') : document.getElementById('tile_' + pid);
+      if (!tile) return;
+      let b = document.getElementById('pulse_' + pid);
+      if (!b) {{ b = document.createElement('div'); b.id = 'pulse_' + pid; b.style.cssText = 'position:absolute;top:10px;left:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;z-index:20;'; tile.appendChild(b); }}
+      b.innerText = txt; b.style.display = 'block';
+      clearTimeout(b._t); b._t = setTimeout(() => b.style.display = 'none', 7000);
+    }}
+    function sendPulse(lbl) {{ showPulse(MY_ID, lbl); sendSignal({{ type: 'pulse', status: lbl }}); }}
+
+    function showCC(s, txt) {{
+      let box = document.getElementById('ccBar');
+      if (!box) {{ box = document.createElement('div'); box.id = 'ccBar'; box.style.cssText = 'position:fixed;bottom:62px;left:50%;transform:translateX(-50%);background:rgba(11,17,32,0.92);border:1px solid #38bdf8;color:#fff;padding:6px 14px;border-radius:10px;font-size:13px;max-width:90%;z-index:80;'; document.body.appendChild(box); }}
+      box.innerHTML = '<b style="color:#38bdf8;">CC [' + s + ']:</b> ' + String(txt).replace(/</g, '&lt;');
+      box.style.display = 'block'; clearTimeout(box._t); box._t = setTimeout(() => box.style.display = 'none', 6000);
+    }}
+
+    function toggleCC() {{
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {{ showCC('ZUMI', 'Subtítulos en vivo disponibles en Chrome/Android.'); return; }}
+      ccOn = !ccOn; document.getElementById('btnCC').classList.toggle('on', ccOn);
+      if (ccOn) {{
+        rec = new SR(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+        rec.onresult = e => {{
+          let tr = ''; for (let i = e.resultIndex; i < e.results.length; i++) tr += e.results[i][0].transcript;
+          if (tr.trim()) {{ showCC(MY_NAME, tr.trim()); if (e.results[e.results.length - 1].isFinal) sendSignal({{ type: 'cc', text: tr.trim() }}); }}
+        }};
+        rec.onend = () => {{ if (ccOn) try {{ rec.start(); }} catch (e) {{}} }};
+        try {{ rec.start(); }} catch (e) {{}}
+      }} else if (rec) try {{ rec.stop(); }} catch (e) {{}}
+    }}
+
+    function attachRemoteStream(pid, stream) {{
+      let t = document.getElementById('tile_' + pid);
+      if (!t) {{
+        t = document.createElement('div');
+        t.className = 'ztile' + (pid.startsWith('host_') ? ' host' : '');
+        t.id = 'tile_' + pid;
+        t.onclick = () => {{ unlockAudio(); t.style.gridColumn = (t.style.gridColumn === '1 / -1') ? '' : '1 / -1'; }};
+        const lbl = peerNames[pid] || (pid.startsWith('host_') ? '🎓 Docente CEI' : '👤 Estudiante CEI');
+        t.innerHTML = '<video id="vid_' + pid + '" autoplay playsinline></video><div class="zhand" id="hand_' + pid + '">✋ Mano</div><div class="ztag" id="tag_' + pid + '">' + lbl + '</div>';
+        document.getElementById('videoGrid').appendChild(t);
+      }}
+      const v = document.getElementById('vid_' + pid);
+      if (v) {{
+        if (v.srcObject !== stream) v.srcObject = stream;
+        v.muted = false; v.volume = 1.0;
+        v.play().catch(() => {{
+          let ab = document.getElementById('audioBtnFloat');
+          if (!ab) {{
+            ab = document.createElement('button'); ab.id = 'audioBtnFloat'; ab.type = 'button';
+            ab.innerText = '🔊 Toca aquí para escuchar el audio de la clase';
+            ab.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);background:#eab308;color:#0f172a;border:none;border-radius:999px;padding:8px 18px;font-weight:800;font-size:12.5px;z-index:110;cursor:pointer;';
+            ab.onclick = unlockAudio; document.body.appendChild(ab);
+          }}
+          ab.style.display = 'block';
+        }});
+      }}
+      setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
+    }}
+
+    function dropRemote(pid) {{
+      if (pcs[pid]) {{ try {{ pcs[pid].close(); }} catch (e) {{}} delete pcs[pid]; }}
+      const t = document.getElementById('tile_' + pid); if (t) t.remove();
+      setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
+    }}
+
+    function createPeerConn(remoteId) {{
+      if (pcs[remoteId]) return pcs[remoteId];
+      const pc = new RTCPeerConnection(ICE_CFG);
+      pcs[remoteId] = pc;
+      const sendStream = activeScreenStream || localStream;
+      if (sendStream) sendStream.getTracks().forEach(trk => pc.addTrack(trk, sendStream));
+      pc.onicecandidate = ev => {{ if (ev.candidate) sendSignal({{ type: 'ice', to: remoteId, candidate: ev.candidate }}); }};
+      pc.ontrack = ev => {{
+        if (ev.streams && ev.streams[0]) attachRemoteStream(remoteId, ev.streams[0]);
+      }};
+      pc.onconnectionstatechange = () => {{
+        if (pc.connectionState === 'connected') setPill('🟢 Conectado P2P (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') dropRemote(remoteId);
+      }};
+      return pc;
+    }}
+
+    async function flushIce(remoteId) {{
+      const pc = pcs[remoteId];
+      const q = pendingIce[remoteId] || [];
+      while (pc && pc.remoteDescription && q.length > 0) {{
+        const cand = q.shift();
+        try {{ await pc.addIceCandidate(new RTCIceCandidate(cand)); }} catch (e) {{}}
       }}
     }}
 
-    window.addEventListener('load', () => {{
-      const domain = 'meet.ffmuc.net';
-      const options = {{
-        roomName: '{room_sfu}',
-        width: '100%',
-        height: '100%',
-        parentNode: document.querySelector('#zumiMeetContainer'),
-        lang: 'es',
-        userInfo: {{
-          displayName: '{user_esc}'
-        }},
-        configOverwrite: {{
-          prejoinPageEnabled: false,
-          startWithAudioMuted: false,
-          startWithVideoMuted: false,
-          disableDeepLinking: true,
-          enableWelcomePage: false,
-          enableClosePage: false,
-          disableThirdPartyRequests: true
-        }},
-        interfaceConfigOverwrite: {{
-          SHOW_JITSI_WATERMARK: false,
-          SHOW_WATERMARK_FOR_GUESTS: false,
-          SHOW_BRAND_WATERMARK: false,
-          DEFAULT_REMOTE_DISPLAY_NAME: 'Participante CEI',
-          TOOLBAR_BUTTONS: [
-            'microphone', 'camera', 'desktop', 'chat', 'raisehand',
-            'tileview', 'fullscreen', 'hangup', 'settings'
-          ]
+    async function initiateOffer(remoteId) {{
+      const pc = createPeerConn(remoteId);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      sendSignal({{ type: 'offer', to: remoteId, sdp: offer }});
+    }}
+
+    async function handleSignalMessage(m) {{
+      if (!m || m.from === MY_ID) return;
+      if (m.ts && (Date.now() - m.ts) > 25000) return;
+      peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
+      const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
+
+      if (m.type === 'join') {{
+        sendSignal({{ type: 'welcome', to: m.from }});
+        if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
+      }} else if (m.type === 'welcome' && m.to === MY_ID) {{
+        if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
+      }} else if (m.type === 'offer' && m.to === MY_ID) {{
+        const pc = createPeerConn(m.from);
+        await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
+        await flushIce(m.from);
+        const ans = await pc.createAnswer();
+        await pc.setLocalDescription(ans);
+        sendSignal({{ type: 'answer', to: m.from, sdp: ans }});
+      }} else if (m.type === 'answer' && m.to === MY_ID) {{
+        const pc = pcs[m.from];
+        if (pc && !pc.remoteDescription) {{
+          await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
+          await flushIce(m.from);
         }}
-      }};
-      try {{
-        const api = new JitsiMeetExternalAPI(domain, options);
-        api.addEventListener('videoConferenceLeft', () => {{
-          document.getElementById('zumiMeetContainer').innerHTML =
-            '<div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#0b1120;color:#fff;gap:12px;">' +
-            '<div style="font-size:42px;">📴</div>' +
-            '<h2>Has salido de la sala ZUMI</h2>' +
-            '<button onclick="window.location.reload()" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:10px 20px;font-weight:700;cursor:pointer;">🔄 Volver a Entrar a la Clase</button>' +
-            '</div>';
-        }});
-      }} catch (err) {{
-        document.getElementById('zumiMeetContainer').innerHTML =
-          '<div style="padding:24px;text-align:center;color:#f8fafc;">⚠️ Error al inicializar motor SFU. Recarga la página.</div>';
+      }} else if (m.type === 'ice' && m.to === MY_ID && m.candidate) {{
+        if (!pendingIce[m.from]) pendingIce[m.from] = [];
+        pendingIce[m.from].push(m.candidate);
+        await flushIce(m.from);
+      }} else if (m.type === 'chat') {{
+        addChat(m.name, m.text);
+      }} else if (m.type === 'hand') {{
+        const hb = document.getElementById('hand_' + m.from); if (hb) hb.style.display = m.raised ? 'block' : 'none';
+      }} else if (m.type === 'pulse') {{
+        showPulse(m.from, m.status);
+      }} else if (m.type === 'cc') {{
+        showCC(m.name, m.text);
+      }} else if (m.type === 'bye') {{
+        dropRemote(m.from);
       }}
-    }});
+    }}
+
+    async function initRoom() {{
+      try {{
+        localStream = await navigator.mediaDevices.getUserMedia({{ video: true, audio: true }});
+        document.getElementById('localVideo').srcObject = localStream;
+      }} catch (e) {{
+        try {{
+          localStream = await navigator.mediaDevices.getUserMedia({{ video: true, audio: false }});
+          document.getElementById('localVideo').srcObject = localStream;
+        }} catch (e2) {{
+          const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; localStream = cv.captureStream(5);
+        }}
+      }}
+
+      evtSource = new EventSource(SIGNAL_URL + '/sse');
+      evtSource.onopen = () => {{
+        setPill('🟢 Sala Lista', '#16a34a');
+        sendSignal({{ type: 'join' }});
+      }};
+      evtSource.onmessage = ev => {{
+        try {{
+          const wrap = JSON.parse(ev.data);
+          if (wrap && wrap.message) {{
+            const inner = JSON.parse(wrap.message);
+            handleSignalMessage(inner);
+          }}
+        }} catch (e) {{}}
+      }};
+      setInterval(() => {{ sendSignal({{ type: 'join' }}); }}, 7000);
+    }}
+
+    function toggleMic() {{ if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }}
+    function toggleCam() {{ if (!localStream) return; camOn = !camOn; localStream.getVideoTracks().forEach(t => t.enabled = camOn); const b = document.getElementById('btnCam'); b.innerText = camOn ? '📷 Cámara' : '🚫 Off'; b.classList.toggle('muted', !camOn); }}
+    function toggleHand() {{ handOn = !handOn; document.getElementById('localHand').style.display = handOn ? 'block' : 'none'; document.getElementById('btnHand').classList.toggle('on', handOn); sendSignal({{ type: 'hand', raised: handOn }}); }}
+    function togglePanel(pid, bid) {{ ['sideChat', 'sideBoard'].forEach((p, i) => {{ const e = document.getElementById(p), b = document.getElementById(['btnChat', 'btnBoard'][i]); const open = (p === pid && e.style.display !== 'flex'); e.style.display = open ? 'flex' : 'none'; b.classList.toggle('on', open); }}); }}
+    function sendChat() {{ const i = document.getElementById('chatInput'), t = i.value.trim(); if (!t) return; addChat(MY_NAME, t); sendSignal({{ type: 'chat', text: t }}); i.value = ''; }}
+    function copyNotes() {{ const t = document.getElementById('zumiNotes').value; if (navigator.clipboard && t) navigator.clipboard.writeText(t); }}
+    function copyInvite() {{ const b = document.getElementById('btnInvite'); if (navigator.clipboard) {{ navigator.clipboard.writeText('{invite_url_esc}'); b.innerText = '✅ Copiado'; setTimeout(() => b.innerText = '🔗 Invitar', 2000); }} }}
+
+    function handleScreenBtnClick() {{
+      if (activeScreenStream) stopScreenShare();
+      else document.getElementById('shareOverlay').style.display = 'flex';
+    }}
+
+    function stopScreenShare() {{
+      if (activeScreenStream) {{ try {{ activeScreenStream.getTracks().forEach(t => t.stop()); }} catch (e) {{}} activeScreenStream = null; }}
+      const btn = document.getElementById('btnScreen'); btn.innerText = '🖥️ Pantalla'; btn.classList.remove('muted');
+      const vid = document.getElementById('localVideo'); vid.style.display = 'block'; vid.srcObject = localStream;
+      const oldB = document.getElementById('screenActiveBanner'); if (oldB) oldB.remove();
+      const ct = localStream && localStream.getVideoTracks()[0];
+      Object.values(pcs).forEach(pc => {{ const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && ct) s.replaceTrack(ct); }});
+    }}
+
+    async function startSurface(surf) {{
+      document.getElementById('shareOverlay').style.display = 'none';
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {{ showCC('ZUMI', '📱 Compartir pantalla disponible en Mac/PC.'); return; }}
+      try {{
+        const ss = await navigator.mediaDevices.getDisplayMedia({{ video: {{ displaySurface: surf }} }});
+        activeScreenStream = ss;
+        const st = ss.getVideoTracks()[0];
+        const btn = document.getElementById('btnScreen'); btn.innerText = '🛑 Detener Pantalla'; btn.classList.add('muted');
+        const vid = document.getElementById('localVideo');
+        if (surf === 'monitor') {{
+          vid.style.display = 'none';
+          const tile = document.getElementById('localTile');
+          if (tile && !document.getElementById('screenActiveBanner')) {{
+            const b = document.createElement('div'); b.id = 'screenActiveBanner';
+            b.style.cssText = 'padding:18px;text-align:center;color:#38bdf8;font-weight:800;font-size:13px;';
+            b.innerHTML = '🖥️ Proyectando pantalla a la clase<br><span style="font-size:11px;color:#94a3b8;">Pulsa «🛑 Detener Pantalla» para volver a tu cámara</span>';
+            tile.appendChild(b);
+          }}
+        }} else {{ vid.srcObject = ss; }}
+        Object.values(pcs).forEach(pc => {{ const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s) s.replaceTrack(st); }});
+        st.onended = () => stopScreenShare();
+      }} catch (e) {{ activeScreenStream = null; }}
+    }}
+
+    async function flipCam() {{
+      document.getElementById('shareOverlay').style.display = 'none'; frontCam = !frontCam;
+      try {{
+        const ns = await navigator.mediaDevices.getUserMedia({{ video: {{ facingMode: frontCam ? 'user' : 'environment' }}, audio: true }});
+        if (localStream) localStream.getTracks().forEach(t => t.stop());
+        localStream = ns; document.getElementById('localVideo').srcObject = ns;
+        const vt = ns.getVideoTracks()[0];
+        Object.values(pcs).forEach(pc => {{ const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && vt) s.replaceTrack(vt); }});
+      }} catch (e) {{}}
+    }}
+
+    function hangUp() {{
+      sendSignal({{ type: 'bye' }});
+      try {{ if (localStream) localStream.getTracks().forEach(t => t.stop()); Object.values(pcs).forEach(pc => pc.close()); if (evtSource) evtSource.close(); }} catch (e) {{}}
+      document.body.innerHTML = '<div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#0b1120;color:#fff;gap:12px;"><div style="font-size:40px;">📴</div><h2>Llamada finalizada</h2><button onclick="window.location.reload()" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">🔄 Volver a entrar</button></div>';
+    }}
+
+    window.addEventListener('load', initRoom);
   </script>
 </body>
 </html>"""
