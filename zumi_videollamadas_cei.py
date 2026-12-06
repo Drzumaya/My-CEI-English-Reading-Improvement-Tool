@@ -512,10 +512,12 @@ def _render_sala_webrtc_zumi(
     <button type="button" class="zbtn" onclick="sendPulse('✅ Entiendo')">✅ Entiendo</button>
     <button type="button" class="zbtn" id="btnChat" onclick="togglePanel('sideChat','btnChat')">💬 Chat</button>
     <button type="button" class="zbtn" id="btnBoard" onclick="togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
+    
     {invite_btn_html}
     <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
   </div>
 
+  <script>
     const SUPA_REST = '{supa_url_js}/rest/v1/cei_zumi_signals';
     const SUPA_KEY = '{supa_anon_js}';
     const SALA_ID = '{sala_esc}';
@@ -525,6 +527,7 @@ def _render_sala_webrtc_zumi(
     const ICE_CFG = {{
       iceServers: {ice_servers_json}
     }};
+
 
     let localStream = null, activeScreenStream = null, lastRowId = 0, firstPollDone = false;
     let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
