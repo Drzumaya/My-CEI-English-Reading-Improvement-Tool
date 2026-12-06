@@ -773,7 +773,7 @@ def _render_sala_webrtc_zumi(
       postSignal({{ type: 'offer', to: remoteId, sdp: offer }});
     }}
 
-    async function processMsg(m) {{
+      async function processMsg(m) {{
       if (!m || m.from === MY_ID) return;
       peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
       const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
@@ -792,7 +792,6 @@ def _render_sala_webrtc_zumi(
         const ans = await pc.createAnswer();
         await pc.setLocalDescription(ans);
         postSignal({{ type: 'answer', to: m.from, sdp: ans }});
-      }}
       }} else if (m.type === 'answer' && m.to === MY_ID) {{
         const pc = pcs[m.from];
         if (pc && !pc.remoteDescription) {{
