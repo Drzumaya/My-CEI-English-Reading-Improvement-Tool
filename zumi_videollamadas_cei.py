@@ -467,20 +467,15 @@ def _render_sala_webrtc_zumi(
         st.session_state[reset_key] = 0
 
     host_domain = "vdo" + ".ninja"
-    vdo_url_direct = (
+    vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}"
-        f"&autostart&webcam&mic&mirror&grid{share_flags}{director_flag}"
-        f"&v={st.session_state[reset_key]}"
-    )
-    vdo_url_embed = (
-        f"https://{host_domain}/?room={room_code}&label={label_url}"
-        f"&webcam&mic&mirror&grid{share_flags}{director_flag}"
+        f"&webcam&mic&grid{share_flags}{director_flag}"
         f"&v={st.session_state[reset_key]}"
     )
 
     st.link_button(
-        "🎥 Abrir Aula en Ventana Limpia (1 Clic • Recomendado en Mac para Cámara y Pantalla HD)",
-        vdo_url_direct,
+        "🎥 Conectar a la Sala en Ventana Limpia (1 Clic • Cámara + Pantalla HD)",
+        f"{vdo_url}&autostart",
         type="primary",
         use_container_width=True,
     )
@@ -489,12 +484,12 @@ def _render_sala_webrtc_zumi(
 
     with col_video:
         if hasattr(st, "iframe"):
-            st.iframe(vdo_url_embed, height=altura_px)
+            st.iframe(vdo_url, height=altura_px)
         else:
             components.html(
                 f"""
                 <iframe
-                  src="{vdo_url_embed}"
+                  src="{vdo_url}"
                   allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *"
                   style="width:100%; height:{altura_px}px; border:1.5px solid #1e293b; border-radius:12px; background:#0b1120;"
                 ></iframe>
@@ -502,7 +497,6 @@ def _render_sala_webrtc_zumi(
                 height=altura_px + 10,
                 scrolling=False,
             )
-
     with col_tools:
         tab_chat, tab_board = st.tabs(["💬 Chat en Vivo", "📝 Pizarra CEI"])
         with tab_chat:
