@@ -451,28 +451,29 @@ def _render_sala_webrtc_zumi(
     es_moderador: bool = False,
     altura_px: int = 720,
 ):
-    """APP ZUMI CEI: Aula Virtual Ultrarrápida (0 Consultas PG en Vivo + Movimiento Natural + Pantalla Compartida)."""
+    """ZUMI de CEI: Aula Virtual con Marca Propia (Oculta VDO.Ninja) + Movimiento Natural + Pantalla Compartida."""
     from urllib.parse import quote
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
     rol_txt = "🎓 Anfitrión / Docente CEI" if es_moderador else "👤 Estudiante CEI"
     room_code = f"CEIZUMI_{sala_clean}"
     label_url = quote(str(nombre_participante or "Participante CEI"))
-    app_title_url = quote("APP ZUMI CEI")
+    app_title_url = quote("ZUMI de CEI")
 
     host_domain = "vdo" + ".ninja"
-    # Sin &mirror (sentido natural de cámara) + &ssmirror=0 (lectura derecha en pantalla compartida) + &chat (chat integrado instantáneo)
-    vdo_url = (
+    # &title=ZUMI%20de%20CEI y &hideheader ocultan la marca VDO.Ninja manteniendo controles de audio, video, pantalla y chat
+    vdo_url_embed = (
         f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&autostart&webcam&mic&ssmirror=0&grid&screenshare&ssb&pip&fs&zoom&chat&maxframerate=30&quality=1"
+        f"&hideheader&webcam&mic&ssmirror=0&grid&screenshare&ssb&pip&fs&zoom&chat&maxframerate=30&quality=1"
     )
+    vdo_url_direct = f"{vdo_url_embed}&autostart"
 
     st.markdown(
         f"""
         <div style="background:linear-gradient(90deg,#0f172a,#1d4ed8);color:#f8fafc;padding:10px 16px;
         border-radius:12px;border:1.5px solid #38bdf8;margin-bottom:8px;display:flex;
         justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <div style="font-weight:800;font-size:14px;">📹 APP ZUMI CEI • Sala: <span style="color:#38bdf8;">{html_lib.escape(sala_clean)}</span></div>
+          <div style="font-weight:800;font-size:14px;">📹 ZUMI de CEI • Sala: <span style="color:#38bdf8;">{html_lib.escape(sala_clean)}</span></div>
           <div style="font-size:12px;background:rgba(255,255,255,0.16);padding:4px 12px;border-radius:999px;font-weight:700;">
             {rol_txt}: {html_lib.escape(str(nombre_participante or "Participante CEI"))}
           </div>
@@ -493,7 +494,7 @@ def _render_sala_webrtc_zumi(
     with c_mob:
         st.link_button(
             "🖥️ Abrir en Pantalla Completa / Ventana Nativa",
-            vdo_url,
+            vdo_url_direct,
             use_container_width=True,
         )
 
@@ -501,9 +502,12 @@ def _render_sala_webrtc_zumi(
 
     components.html(
         f"""
-        <div style="resize:both; overflow:hidden; width:100%; height:{altura_final}px; min-height:340px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;">
+        <div style="position:relative; resize:both; overflow:hidden; width:100%; height:{altura_final}px; min-height:340px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;">
+          <div style="position:absolute; top:10px; left:12px; z-index:50; background:linear-gradient(90deg,#0f172a,#1d4ed8); color:#f8fafc; padding:5px 12px; border-radius:999px; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; font-size:12px; font-weight:800; border:1px solid #38bdf8; box-shadow:0 2px 8px rgba(0,0,0,0.45); pointer-events:none;">
+            📹 ZUMI de CEI
+          </div>
           <iframe
-            src="{vdo_url}"
+            src="{vdo_url_embed}"
             allow="camera; microphone; display-capture; fullscreen; autoplay; clipboard-write; picture-in-picture"
             allowfullscreen="true"
             style="width:100%; height:100%; border:none; background:#0b1120;"
