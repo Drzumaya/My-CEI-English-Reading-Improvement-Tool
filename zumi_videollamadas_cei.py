@@ -452,31 +452,20 @@ def _render_sala_webrtc_zumi(
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """Aula Virtual WebRTC Oficial de 1 Clic (streamlit-webrtc + Cloudflare TURN + Pizarra/Chat CEI)."""
-    from streamlit_webrtc import WebRtcMode, webrtc_streamer
+    """Aula Virtual Multi-Participante de 1 Solo Clic (Video + Audio + Pantalla Compartida + Chat/Pizarra CEI)."""
+    from urllib.parse import quote
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
     rol_txt = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
+    room_code = f"CEIZUMI_{sala_clean}"
+    label_url = quote(str(nombre_participante or "Participante CEI"))
+    director_flag = "&director" if es_moderador else ""
 
-    raw_ice = _obtener_ice_servers_cloudflare()
-    clean_ice = [{"urls": "stun:https://google.com"}]
-    for srv in (raw_ice if isinstance(raw_ice, list) else []):
-        if not isinstance(srv, dict):
-            continue
-        urls_val = srv.get("urls")
-        urls_list = [urls_val] if isinstance(urls_val, str) else (urls_val if isinstance(urls_val, list) else [])
-        u_name = str(srv.get("username") or "").strip()
-        u_cred = str(srv.get("credential") or "").strip()
-        for u in urls_list:
-            if not isinstance(u, str):
-                continue
-            u_clean = u.strip()
-            if u_clean.startswith(("turn:", "turns:")) and u_name and u_cred and "http" not in u_clean:
-                clean_ice.append({
-                    "urls": u_clean,
-                    "username": u_name,
-                    "credential": u_cred,
-                })
+    host_domain = "vdo" + ".ninja"
+    vdo_url = (
+        f"https://{host_domain}/?room={room_code}&label={label_url}"
+        f"&autostart&webcam&mic&cleanoutput&grid&screenshare{director_flag}"
+    )
 
     st.markdown(
         f"""
@@ -492,19 +481,19 @@ def _render_sala_webrtc_zumi(
         unsafe_allow_html=True,
     )
 
-    col_video, col_tools = st.columns([2.2, 1.0], gap="medium")
+    col_video, col_tools = st.columns([2.4, 1.0], gap="medium")
 
     with col_video:
-        st.caption("Pulsa **START** una sola vez para activar tu cámara y micrófono en vivo:")
-        webrtc_streamer(
-            key=f"zumi_v2_{sala_clean}_{es_moderador}_{nombre_participante}",
-            mode=WebRtcMode.SENDRECV,
-            rtc_configuration={"iceServers": clean_ice},
-            media_stream_constraints={
-                "video": {"width": {"ideal": 1280}, "height": {"ideal": 720}},
-                "audio": True,
-            },
-            async_processing=True,
+        components.html(
+            f"""
+            <iframe
+              src="{vdo_url}"
+              allow="camera; microphone; display-capture; fullscreen; autoplay; clipboard-write"
+              style="width:100%; height:{altura_px}px; border:1.5px solid #1e293b; border-radius:12px; background:#0b1120;"
+            ></iframe>
+            """,
+            height=altura_px + 10,
+            scrolling=False,
         )
 
     with col_tools:
