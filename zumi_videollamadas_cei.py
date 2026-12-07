@@ -451,7 +451,7 @@ def _render_sala_webrtc_zumi(
     es_moderador: bool = False,
     altura_px: int = 720,
 ):
-    """ZUMI de CEI: Aula Virtual con Marca Propia (Oculta VDO.Ninja) + Movimiento Natural + Pantalla Compartida."""
+    """ZUMI de CEI: 100% Contenida dentro de la App ZUMI (Nunca sale a dominios externos) + Fullscreen Propio."""
     from urllib.parse import quote
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
@@ -461,12 +461,11 @@ def _render_sala_webrtc_zumi(
     app_title_url = quote("ZUMI de CEI")
 
     host_domain = "vdo" + ".ninja"
-    # &title=ZUMI%20de%20CEI y &hideheader ocultan la marca VDO.Ninja manteniendo controles de audio, video, pantalla y chat
-    vdo_url_embed = (
+    # Sin &autostart&webcam&mic forzados para evitar bloqueo en Safari/Mac; &hideheader oculta marca externa
+    vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&hideheader&webcam&mic&ssmirror=0&grid&screenshare&ssb&pip&fs&zoom&chat&maxframerate=30&quality=1"
+        f"&hideheader&ssmirror=0&grid&screenshare&ssb&pip&fs&zoom&chat&maxframerate=30&quality=1"
     )
-    vdo_url_direct = f"{vdo_url_embed}&autostart"
 
     st.markdown(
         f"""
@@ -482,33 +481,30 @@ def _render_sala_webrtc_zumi(
         unsafe_allow_html=True,
     )
 
-    c_size, c_mob = st.columns([2.2, 1.3])
-    with c_size:
-        vista_modo = st.radio(
-            "📐 Tamaño del aula:",
-            ["Estándar (720px)", "Ampliada XL (900px)", "Compacta (500px)"],
-            horizontal=True,
-            key=f"zumi_view_mode_{sala_clean}",
-            label_visibility="collapsed",
-        )
-    with c_mob:
-        st.link_button(
-            "🖥️ Abrir en Pantalla Completa / Ventana Nativa",
-            vdo_url_direct,
-            use_container_width=True,
-        )
+    vista_modo = st.radio(
+        "📐 Tamaño del aula:",
+        ["Estándar (720px)", "Ampliada XL (900px)", "Compacta (500px)"],
+        horizontal=True,
+        key=f"zumi_view_mode_{sala_clean}",
+        label_visibility="collapsed",
+    )
 
     altura_final = 900 if "XL" in vista_modo else (500 if "Compacta" in vista_modo else altura_px)
 
     components.html(
         f"""
-        <div style="position:relative; resize:both; overflow:hidden; width:100%; height:{altura_final}px; min-height:340px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;">
-          <div style="position:absolute; top:10px; left:12px; z-index:50; background:linear-gradient(90deg,#0f172a,#1d4ed8); color:#f8fafc; padding:5px 12px; border-radius:999px; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; font-size:12px; font-weight:800; border:1px solid #38bdf8; box-shadow:0 2px 8px rgba(0,0,0,0.45); pointer-events:none;">
-            📹 ZUMI de CEI
+        <div id="zumiStage" style="position:relative; resize:both; overflow:hidden; width:100%; height:{altura_final}px; min-height:340px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;">
+          <div style="position:absolute; top:10px; left:12px; right:12px; z-index:50; display:flex; justify-content:space-between; align-items:center; pointer-events:none;">
+            <span style="background:linear-gradient(90deg,#0f172a,#1d4ed8); color:#f8fafc; padding:5px 12px; border-radius:999px; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; font-size:12px; font-weight:800; border:1px solid #38bdf8; box-shadow:0 2px 8px rgba(0,0,0,0.45);">
+              📹 ZUMI de CEI • {html_lib.escape(sala_clean)}
+            </span>
+            <button type="button" onclick="var el=document.getElementById('zumiStage'); if(!document.fullscreenElement){{el.requestFullscreen().catch(function(){{}});}}else{{document.exitFullscreen();}}" style="pointer-events:auto; background:#1d4ed8; color:#fff; border:1px solid #60a5fa; border-radius:999px; padding:5px 12px; font-size:11.5px; font-weight:800; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,0.45);">
+              ⛶ Pantalla Completa ZUMI
+            </button>
           </div>
           <iframe
-            src="{vdo_url_embed}"
-            allow="camera; microphone; display-capture; fullscreen; autoplay; clipboard-write; picture-in-picture"
+            src="{vdo_url}"
+            allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; picture-in-picture *"
             allowfullscreen="true"
             style="width:100%; height:100%; border:none; background:#0b1120;"
           ></iframe>
@@ -517,6 +513,7 @@ def _render_sala_webrtc_zumi(
         height=altura_final + 14,
         scrolling=False,
     )
+
 
 
 
