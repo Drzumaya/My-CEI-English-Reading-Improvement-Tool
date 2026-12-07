@@ -548,7 +548,6 @@ def _render_sala_webrtc_zumi(
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
-    let wsRelay = null;
     let supaWs = null, hbTimer = null;
 
     function startWssChannel() {{
@@ -613,6 +612,7 @@ def _render_sala_webrtc_zumi(
     async function pollSignals() {{
       if (!supaWs || supaWs.readyState !== WebSocket.OPEN) startWssChannel();
     }}
+
 
 
     function unlockAudio() {{
