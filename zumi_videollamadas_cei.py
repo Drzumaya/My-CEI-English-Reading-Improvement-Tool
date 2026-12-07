@@ -468,9 +468,10 @@ def _render_sala_webrtc_zumi(
     host_domain = "vdo" + ".ninja"
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}"
-        f"&autostart&webcam&mic&grid&screenshare&ssb&hand&maxframerate=30&quality=1{director_flag}"
+        f"&grid&screenshare&ssb&hand&maxframerate=30&quality=1{director_flag}"
         f"&v={st.session_state[reset_key]}"
     )
+
 
     col_hdr, col_rst = st.columns([4.2, 1.0])
     with col_hdr:
