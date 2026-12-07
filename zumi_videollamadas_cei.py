@@ -433,7 +433,7 @@ def _render_sala_webrtc_zumi(
 <script src="https://jsdelivr.net"></script>
 <script src="https://unpkg.com"></script>
 
-
+ 
 
 <style>
   * {{ box-sizing:border-box; margin:0; padding:0; }}
