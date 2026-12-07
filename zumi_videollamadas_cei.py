@@ -464,8 +464,8 @@ def _render_sala_webrtc_zumi(
     host_domain = "vdo" + ".ninja"
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}"
-        f"&autostart&webcam&mic&grid&screenshare&mirror&hand{director_flag}"
-    )
+        f"&autostart&webcam&mic&grid&screenshare&mirror=1&hand{director_flag}"
+   )
 
     st.markdown(
         f"""
