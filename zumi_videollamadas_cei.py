@@ -665,12 +665,15 @@ def _render_sala_webrtc_zumi(
       while (outBuf.length > 0) {{
         const batch = outBuf.splice(0, 20);
         try {{
-          await fetch(API_BASE + '?room=' + encodeURIComponent(SALA_ID) + '&peer=' + encodeURIComponent(MY_ID), {{
+          const res = await fetch(API_BASE + '?room=' + encodeURIComponent(SALA_ID) + '&peer=' + encodeURIComponent(MY_ID), {{
             method: 'POST',
             headers: {{ 'Content-Type': 'application/json' }},
             body: JSON.stringify(batch)
           }});
-        }} catch (e) {{}}
+          if (!res.ok) setPill('⚠️ POST ' + res.status, '#b91c1c');
+        }} catch (e) {{
+          setPill('⚠️ POST Red: ' + (e && e.message ? e.message : 'err'), '#b91c1c');
+        }}
       }}
       postingNow = false;
     }}
@@ -680,6 +683,7 @@ def _render_sala_webrtc_zumi(
       outBuf.push(full);
       flushOutBuf();
     }}
+
 
     async function pollSignals() {{
       try {{
