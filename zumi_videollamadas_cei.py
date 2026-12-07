@@ -445,6 +445,95 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
         except Exception:
             pass
 
+Depurar: @st.cache_resource
+def _mount_zumi_tornado_signal_route():
+    """Monta /zumi_api al inicio del router Tornado de Streamlit para prioridad absoluta."""
+    try:
+        import gc
+        import tornado.web
+        from tornado.routing import PathMatches, Rule
+
+        class _ZumiSignalHandler(tornado.web.RequestHandler):
+            def check_xsrf_cookie(self):
+                pass
+
+            def set_default_headers(self):
+                self.set_header("Access-Control-Allow-Origin", "*")
+                self.set_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.set_header("Access-Control-Allow-Headers", "Content-Type")
+                self.set_header("Cache-Control", "no-store")
+
+            def options(self):
+                self.set_status(204)
+                self.finish()
+
+            def get(self):
+                room = re.sub(r"[^a-zA-Z0-9_-]", "", self.get_argument("room", "GENERAL"))
+                peer = re.sub(r"[^a-zA-Z0-9_-]", "", self.get_argument("peer", ""))
+                try:
+                    last_id = int(self.get_argument("last_id", "0"))
+                except Exception:
+                    last_id = 0
+                rows, new_last, st_txt = _zumi_pg_bridge_sync(room, peer, "", last_id)
+                self.set_header("Content-Type", "application/json")
+                self.write(json.dumps({"rows": rows, "last_id": new_last, "status": st_txt}))
+
+            def post(self):
+                room = re.sub(r"[^a-zA-Z0-9_-]", "", self.get_argument("room", "GENERAL"))
+                peer = re.sub(r"[^a-zA-Z0-9_-]", "", self.get_argument("peer", ""))
+                raw_body = self.request.body.decode("utf-8", errors="ignore")
+                _, _, st_txt = _zumi_pg_bridge_sync(room, peer, raw_body, 0)
+                self.set_header("Content-Type", "application/json")
+                self.write(json.dumps({"ok": True, "status": st_txt}))
+
+        for obj in gc.get_objects():
+            if isinstance(obj, tornado.web.Application):
+                if not getattr(obj, "_zumi_api_mounted", False):
+                    rule = Rule(PathMatches(r"/zumi_api"), _ZumiSignalHandler)
+                    obj.default_router.rules.insert(0, rule)
+                    obj._zumi_api_mounted = True
+        return True
+    except Exception:
+        return False
+
+
+def _render_sala_webrtc_zumi(
+    codigo_sala: str,
+    nombre_participante: str,
+    es_moderador: bool = False,
+    altura_px: int = 690,
+):
+    """Motor WebRTC Multi-Participante Nativo con Ruta Same-Origin /zumi_api + Cloudflare TURN."""
+    import os
+
+    _mount_zumi_tornado_signal_route()
+    sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
+
+    peer_ss_key = f"zumi_fixed_peer_{sala_clean}_{es_moderador}"
+    if peer_ss_key not in st.session_state:
+        prefix_p = "host_" if es_moderador else "stu_"
+        st.session_state[peer_ss_key] = prefix_p + hashlib.sha256(
+            f"{nombre_participante}:{time.time()}:{os.urandom(4).hex()}".encode()
+        ).hexdigest()[:10]
+    my_peer_id = st.session_state[peer_ss_key]
+
+    last_id_key = f"zumi_last_sig_id_{my_peer_id}"
+    if last_id_key not in st.session_state:
+        st.session_state[last_id_key] = 0
+
+    user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
+    sala_esc = html_lib.escape(sala_clean, quote=True)
+    badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
+    is_host_js = "true" if es_moderador else "false"
+    base_app, _ = _get_zumi_urls_from_secrets()
+    invite_url_esc = html_lib.escape(f"{base_app}/?zumi_sala={sala_clean}", quote=True)
+    invite_btn_html = (
+        '<button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>'
+        if es_moderador
+        else ""
+    )
+    ice_servers_json = json.dumps(_obtener_ice_servers_cloudflare()).replace("</", "<\\/")
+
 def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
