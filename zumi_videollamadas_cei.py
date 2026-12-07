@@ -449,11 +449,27 @@ def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
     es_moderador: bool = False,
-    altura_px: int = 720,
+    altura_px: int = 690,
 ):
-    """ZUMI de CEI: Aula Virtual con st.iframe Directo (Cámara Mac/Móvil sin bloqueos + Proyector Móvil)."""
+    """ZUMI de CEI: Interfaz Limpia sin Badges Externos + Cámara Mac/Móvil + Proyector Móvil."""
     import base64
     from urllib.parse import quote
+
+    # Oculta iconos de GitHub, Streamlit, barra superior Share y pie de página
+    st.markdown(
+        """
+        <style>
+        #MainMenu, header, footer, [data-testid="stToolbar"], [data-testid="stDecoration"],
+        [data-testid="stStatusWidget"], .viewerBadge_container__1QSob,
+        .styles_viewerBadge__1yB5_, div[class*="viewerBadge"] {
+            display: none !important;
+            visibility: hidden !important;
+        }
+        .block-container { padding-top: 0.8rem !important; }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
     rol_txt = "🎓 Anfitrión / Docente CEI" if es_moderador else "👤 Estudiante CEI"
@@ -465,10 +481,8 @@ def _render_sala_webrtc_zumi(
     host_domain = "vdo" + ".ninja"
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&autostart&webcam&mic&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=30&quality=1"
+        f"&autostart&webcam&mic&hideheader&ssmirror=0&grid&ssb&chat"
     )
-
-
 
     st.markdown(
         f"""
@@ -484,32 +498,21 @@ def _render_sala_webrtc_zumi(
         unsafe_allow_html=True,
     )
 
-    vista_modo = st.radio(
-        "📐 Tamaño del aula:",
-        ["Estándar (720px)", "Ampliada XL (900px)", "Compacta (500px)"],
-        horizontal=True,
-        key=f"zumi_view_mode_{sala_clean}",
-        label_visibility="collapsed",
-    )
-
-    altura_final = 900 if "XL" in vista_modo else (500 if "Compacta" in vista_modo else altura_px)
-
     components.html(
         f"""
         <iframe
           src="{vdo_url}"
-          allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; picture-in-picture *"
+          allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *"
           allowfullscreen="true"
-          style="width:100%; height:{altura_final}px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;"
+          style="width:100%; height:{altura_px}px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;"
         ></iframe>
         """,
-        height=altura_final + 10,
+        height=altura_px + 10,
         scrolling=False,
     )
 
-
-    with st.expander("📱 Compartir Foto, Cuaderno o Captura desde Celular / Tablet (En los teléfonos el sistema bloquea compartir pantalla)", expanded=False):
-        st.caption("En Android/iOS, los navegadores bloquean transmitir la pantalla completa; sube aquí una foto o captura para proyectarla al instante a toda la clase:")
+    with st.expander("📱 Compartir Foto, Cuaderno o Captura desde Celular / Tablet", expanded=False):
+        st.caption("En celulares Android/iOS, el sistema bloquea compartir toda la pantalla desde el navegador; sube aquí una foto o captura para mostrarla a toda la clase:")
         up_img = st.file_uploader(
             "Seleccionar imagen o captura:",
             type=["png", "jpg", "jpeg", "webp"],
@@ -539,10 +542,6 @@ def _render_sala_webrtc_zumi(
                 pass
 
 
-
-
-
-
  
  
 def render_centro_zumi_cei(
@@ -555,9 +554,22 @@ def render_centro_zumi_cei(
     Interfaz Principal de ZUMI (Videollamadas Oficiales de Career English Institute).
     Permite crear aulas virtuales, unirse con un clic, compartir invitación y auditar asistencia.
     """
+    st.markdown(
+        """
+        <style>
+        #MainMenu, header, footer, [data-testid="stToolbar"], [data-testid="stDecoration"],
+        [data-testid="stStatusWidget"], .viewerBadge_container__1QSob,
+        .styles_viewerBadge__1yB5_, div[class*="viewerBadge"] {
+            display: none !important;
+            visibility: hidden !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
     ensure_zumi_schema()
     ahora_son = datetime.now(ZoneInfo("America/Hermosillo"))
-    base_url = "https://streamlit.app"
+    base_url, _ = _get_zumi_urls_from_secrets()
     try:
         u_sec = str(st.secrets.get("APP_BASE_URL") or "").strip().rstrip("/")
         if u_sec.startswith("http"):
