@@ -456,12 +456,12 @@ def _render_sala_webrtc_zumi(
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
     rol_txt = "🎓 Anfitrión / Docente CEI" if es_moderador else "👤 Estudiante CEI"
-    room_code = f"CEIZUMI_{sala_clean}"
+    sala_alnum = re.sub(r"[^a-zA-Z0-9]", "", sala_clean) or "GENERAL"
+    room_code = f"CEI{sala_alnum}"[:28]
     label_url = quote(str(nombre_participante or "Participante CEI"))
     app_title_url = quote("ZUMI de CEI")
 
     host_domain = "vdo" + ".ninja"
-    # Sin &autostart&webcam&mic forzados para evitar bloqueo en Safari/Mac; &hideheader oculta marca externa
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
         f"&hideheader&ssmirror=0&grid&screenshare&ssb&pip&fs&zoom&chat&maxframerate=30&quality=1"
