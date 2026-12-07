@@ -971,10 +971,13 @@ def _render_sala_webrtc_zumi(
               setter.call(inp, nextVal);
               inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
               inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+              inp.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }}));
+              inp.blur();
             }}
           }}
         }})();
         </script>"""
+
         components.html(pump_js, height=0, scrolling=False)
 
     _zumi_python_pg_bridge()
