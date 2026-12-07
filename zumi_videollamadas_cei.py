@@ -451,11 +451,10 @@ def _render_sala_webrtc_zumi(
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """ZUMI de CEI: Interfaz Limpia sin Badges Externos + Cámara Mac/Móvil + Proyector Móvil."""
+    """ZUMI de CEI: Experiencia Tipo Zoom (Ventana Flotante PiP sobre Apps + Anti-Congelamiento Mac + Proyector Móvil)."""
     import base64
     from urllib.parse import quote
 
-    # Oculta iconos de GitHub, Streamlit, barra superior Share y pie de página
     st.markdown(
         """
         <style>
@@ -465,7 +464,7 @@ def _render_sala_webrtc_zumi(
             display: none !important;
             visibility: hidden !important;
         }
-        .block-container { padding-top: 0.8rem !important; }
+        .block-container { padding-top: 0.7rem !important; }
         </style>
         """,
         unsafe_allow_html=True,
@@ -478,43 +477,62 @@ def _render_sala_webrtc_zumi(
     label_url = quote(str(nombre_participante or "Participante CEI"))
     app_title_url = quote("ZUMI de CEI")
 
+    reset_key = f"zumi_zoom_nonce_{sala_clean}"
+    if reset_key not in st.session_state:
+        st.session_state[reset_key] = 0
+
     host_domain = "vdo" + ".ninja"
+    # &maxframerate=24&quality=1 evita que la GPU/cámara de la Mac se congele al proyectar ventanas
+    # &pip&fs&zoom permite dejar a los participantes en ventana flotante tipo Zoom encima de cualquier app
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&autostart&webcam&mic&hideheader&ssmirror=0&grid&ssb&chat"
+        f"&autostart&webcam&mic&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=24&quality=1"
+        f"&v={st.session_state[reset_key]}"
     )
 
-    st.markdown(
-        f"""
-        <div style="background:linear-gradient(90deg,#0f172a,#1d4ed8);color:#f8fafc;padding:10px 16px;
-        border-radius:12px;border:1.5px solid #38bdf8;margin-bottom:8px;display:flex;
-        justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <div style="font-weight:800;font-size:14px;">📹 ZUMI de CEI • Sala: <span style="color:#38bdf8;">{html_lib.escape(sala_clean)}</span></div>
-          <div style="font-size:12px;background:rgba(255,255,255,0.16);padding:4px 12px;border-radius:999px;font-weight:700;">
-            {rol_txt}: {html_lib.escape(str(nombre_participante or "Participante CEI"))}
-          </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    c_hdr, c_rst = st.columns([4.2, 1.1])
+    with c_hdr:
+        st.markdown(
+            f"""
+            <div style="background:linear-gradient(90deg,#0f172a,#1d4ed8);color:#f8fafc;padding:10px 16px;
+            border-radius:12px;border:1.5px solid #38bdf8;margin-bottom:8px;display:flex;
+            justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <div style="font-weight:800;font-size:14px;">📹 ZUMI de CEI • Sala: <span style="color:#38bdf8;">{html_lib.escape(sala_clean)}</span></div>
+              <div style="font-size:12px;background:rgba(255,255,255,0.16);padding:4px 12px;border-radius:999px;font-weight:700;">
+                {rol_txt}: {html_lib.escape(str(nombre_participante or "Participante CEI"))}
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with c_rst:
+        if st.button("🔄 Destrabar Cámara / Pantalla", key=f"btn_zoom_rst_{sala_clean}", use_container_width=True):
+            st.session_state[reset_key] += 1
+            st.rerun()
+
+    st.info(
+        "🪟 **Modo Zoom (Ventana Flotante sobre Apps):** 1) Pulsa el botón de **Compartir Pantalla** en la barra inferior y elige **Ventana** o **Pestaña** (evita Pantalla Completa para no congelar la Mac). 2) Toca el ícono **Picture-in-Picture (PiP)** en el video para dejar a los participantes flotando encima de cualquier aplicación."
     )
 
     components.html(
         f"""
-        <iframe
-          src="{vdo_url}"
-          allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *"
-          allowfullscreen="true"
-          style="width:100%; height:{altura_px}px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;"
-        ></iframe>
+        <div style="position:relative; resize:both; overflow:hidden; width:100%; height:{altura_px}px; min-height:360px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;">
+          <iframe
+            src="{vdo_url}"
+            allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; picture-in-picture *"
+            allowfullscreen="true"
+            style="width:100%; height:100%; border:none; background:#0b1120;"
+          ></iframe>
+        </div>
         """,
-        height=altura_px + 10,
+        height=altura_px + 12,
         scrolling=False,
     )
 
-    with st.expander("📱 Compartir Foto, Cuaderno o Captura desde Celular / Tablet", expanded=False):
-        st.caption("En celulares Android/iOS, el sistema bloquea compartir toda la pantalla desde el navegador; sube aquí una foto o captura para mostrarla a toda la clase:")
+    with st.expander("📱 Compartir desde Dispositivo Móvil (Foto, Captura o Pizarra en Vivo)", expanded=False):
+        st.caption("En teléfonos Android/iOS, el sistema operativo bloquea transmitir pantalla completa desde el navegador; usa este proyector móvil para mostrar tu cuaderno, captura o documento a toda la sala:")
         up_img = st.file_uploader(
-            "Seleccionar imagen o captura:",
+            "Subir captura o foto para proyectar:",
             type=["png", "jpg", "jpeg", "webp"],
             key=f"zumi_mob_share_{sala_clean}",
         )
@@ -535,11 +553,12 @@ def _render_sala_webrtc_zumi(
             try:
                 data = json.loads(item["json"])
                 if data.get("type") == "proj_img" and data.get("data"):
-                    st.info(f"📡 Material compartido por **{html_lib.escape(str(data.get('name', 'CEI')))}**:")
+                    st.success(f"📡 Proyectando material de **{html_lib.escape(str(data.get('name', 'CEI')))}**:")
                     st.image(data["data"], use_container_width=True)
                     break
             except Exception:
                 pass
+
 
 
  
