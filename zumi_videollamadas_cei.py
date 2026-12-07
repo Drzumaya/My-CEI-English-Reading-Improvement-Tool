@@ -445,6 +445,7 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
         except Exception:
             pass
 
+
 def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
@@ -458,31 +459,25 @@ def _render_sala_webrtc_zumi(
     rol_txt = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
 
     raw_ice = _obtener_ice_servers_cloudflare()
-    clean_ice = []
+    clean_ice = [{"urls": "stun:https://google.com"}]
     for srv in (raw_ice if isinstance(raw_ice, list) else []):
         if not isinstance(srv, dict):
             continue
         urls_val = srv.get("urls")
-        if isinstance(urls_val, str):
-            urls_list = [urls_val]
-        elif isinstance(urls_val, list):
-            urls_list = [u for u in urls_val if isinstance(u, str)]
-        else:
-            urls_list = []
-        valid_urls = [
-            u.strip() for u in urls_list
-            if u.strip().startswith(("stun:", "turn:", "turns:")) and "?transport=tcp" not in u
-        ]
-        if valid_urls:
-            entry = {"urls": valid_urls}
-            if srv.get("username"):
-                entry["username"] = str(srv["username"])
-            if srv.get("credential"):
-                entry["credential"] = str(srv["credential"])
-            clean_ice.append(entry)
-    if not clean_ice:
-        clean_ice = [{"urls": ["stun:https://google.com"]}]
- 
+        urls_list = [urls_val] if isinstance(urls_val, str) else (urls_val if isinstance(urls_val, list) else [])
+        u_name = str(srv.get("username") or "").strip()
+        u_cred = str(srv.get("credential") or "").strip()
+        for u in urls_list:
+            if not isinstance(u, str):
+                continue
+            u_clean = u.strip()
+            if u_clean.startswith(("turn:", "turns:")) and u_name and u_cred and "http" not in u_clean:
+                clean_ice.append({
+                    "urls": u_clean,
+                    "username": u_name,
+                    "credential": u_cred,
+                })
+
     st.markdown(
         f"""
         <div style="background:linear-gradient(90deg,#0f172a,#1d4ed8);color:#f8fafc;padding:10px 16px;
@@ -502,7 +497,7 @@ def _render_sala_webrtc_zumi(
     with col_video:
         st.caption("Pulsa **START** una sola vez para activar tu cámara y micrófono en vivo:")
         webrtc_streamer(
-            key=f"zumi_live_{sala_clean}_{es_moderador}_{nombre_participante}",
+            key=f"zumi_v2_{sala_clean}_{es_moderador}_{nombre_participante}",
             mode=WebRtcMode.SENDRECV,
             rtc_configuration={"iceServers": clean_ice},
             media_stream_constraints={
@@ -510,7 +505,7 @@ def _render_sala_webrtc_zumi(
                 "audio": True,
             },
             async_processing=True,
-        ) 
+        )
 
     with col_tools:
         tab_chat, tab_board = st.tabs(["💬 Chat en Vivo", "📝 Pizarra CEI"])
@@ -543,7 +538,6 @@ def _render_sala_webrtc_zumi(
                 key=f"zumi_board_{sala_clean}",
                 placeholder="Escribe aquí vocabulario, reglas gramaticales o instrucciones...",
             )
-
 
  
 def render_centro_zumi_cei(
