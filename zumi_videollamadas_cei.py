@@ -36,7 +36,7 @@ def _get_zumi_urls_from_secrets() -> tuple[str, str]:
                 if isinstance(v, (str, int, float)):
                     flat_s[str(k).strip().upper()] = str(v).strip()
                 _scan_s(v)
-
+ 
     try:
         _scan_s(st.secrets)
     except Exception:
