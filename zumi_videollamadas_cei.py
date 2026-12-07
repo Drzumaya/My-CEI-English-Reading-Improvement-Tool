@@ -482,7 +482,6 @@ def _render_sala_webrtc_zumi(
       </div>
     </div>
 
-
     <div class="zside" id="sideChat">
       <div style="font-weight:800;font-size:13px;color:#38bdf8;">💬 Chat en Vivo</div>
       <div id="chatFeed"><div style="color:#94a3b8;">Sala {sala_esc} lista.</div></div>
@@ -498,6 +497,7 @@ def _render_sala_webrtc_zumi(
       <button type="button" class="zbtn" onclick="copyNotes()">📋 Copiar Notas</button>
     </div>
   </div>
+
 
   <div id="shareOverlay" onclick="if(event.target===this)this.style.display='none'">
     <div class="ssheet">
