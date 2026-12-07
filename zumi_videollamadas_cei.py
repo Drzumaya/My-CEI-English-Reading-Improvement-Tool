@@ -449,10 +449,9 @@ def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
     es_moderador: bool = False,
-    altura_px: int = 690,
+    altura_px: int = 720,
 ):
-    """APP ZUMI CEI: Aula Virtual con Movimiento Natural, Ventanas Redimensionables y Proyector Móvil Instantáneo."""
-    import base64
+    """APP ZUMI CEI: Aula Virtual Ultrarrápida (0 Consultas PG en Vivo + Movimiento Natural + Pantalla Compartida)."""
     from urllib.parse import quote
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
@@ -462,10 +461,10 @@ def _render_sala_webrtc_zumi(
     app_title_url = quote("APP ZUMI CEI")
 
     host_domain = "vdo" + ".ninja"
-    # &mirror = sentido natural de espejo en cámaras; &ssmirror=0 = lectura derecha en pantalla compartida
+    # Sin &mirror (sentido natural de cámara) + &ssmirror=0 (lectura derecha en pantalla compartida) + &chat (chat integrado instantáneo)
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&autostart&webcam&mic&mirror&ssmirror=0&grid&screenshare&ssb&pip&fs&zoom"
+        f"&autostart&webcam&mic&ssmirror=0&grid&screenshare&ssb&pip&fs&zoom&chat&maxframerate=30&quality=1"
     )
 
     st.markdown(
@@ -485,108 +484,36 @@ def _render_sala_webrtc_zumi(
     c_size, c_mob = st.columns([2.2, 1.3])
     with c_size:
         vista_modo = st.radio(
-            "📐 Vista y tamaño de pantalla:",
-            ["Normal (Video + Chat)", "Ampliada (Solo Video XL)", "Compacta"],
+            "📐 Tamaño del aula:",
+            ["Estándar (720px)", "Ampliada XL (900px)", "Compacta (500px)"],
             horizontal=True,
             key=f"zumi_view_mode_{sala_clean}",
             label_visibility="collapsed",
         )
     with c_mob:
         st.link_button(
-            "🖥️ Abrir en Ventana Completa / Proyectar",
+            "🖥️ Abrir en Pantalla Completa / Ventana Nativa",
             vdo_url,
             use_container_width=True,
         )
 
-    if vista_modo == "Ampliada (Solo Video XL)":
-        altura_final = max(altura_px + 180, 840)
-        col_video = st.container()
-        col_tools = None
-    elif vista_modo == "Compacta":
-        altura_final = 460
-        col_video, col_tools = st.columns([2.2, 1.0], gap="medium")
-    else:
-        altura_final = altura_px
-        col_video, col_tools = st.columns([2.4, 1.0], gap="medium")
+    altura_final = 900 if "XL" in vista_modo else (500 if "Compacta" in vista_modo else altura_px)
 
-    with col_video:
-        components.html(
-            f"""
-            <div style="resize:both; overflow:hidden; width:100%; height:{altura_final}px; min-height:320px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;">
-              <iframe
-                src="{vdo_url}"
-                allow="camera; microphone; display-capture; fullscreen; autoplay; clipboard-write; picture-in-picture"
-                allowfullscreen="true"
-                style="width:100%; height:100%; border:none; background:#0b1120;"
-              ></iframe>
-            </div>
-            """,
-            height=altura_final + 14,
-            scrolling=False,
-        )
-        st.caption("🔍 **Ampliar / Reducir:** Toca **⛶** sobre cualquier participante o pantalla compartida para expandirla, o arrastra la esquina inferior derecha del marco para redimensionar.")
+    components.html(
+        f"""
+        <div style="resize:both; overflow:hidden; width:100%; height:{altura_final}px; min-height:340px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;">
+          <iframe
+            src="{vdo_url}"
+            allow="camera; microphone; display-capture; fullscreen; autoplay; clipboard-write; picture-in-picture"
+            allowfullscreen="true"
+            style="width:100%; height:100%; border:none; background:#0b1120;"
+          ></iframe>
+        </div>
+        """,
+        height=altura_final + 14,
+        scrolling=False,
+    )
 
-    if col_tools is not None:
-        with col_tools:
-            tab_chat, tab_board = st.tabs(["💬 Chat en Vivo", "📱 Proyector / Pizarra"])
-            with tab_chat:
-                msg_key = f"zumi_chat_input_{sala_clean}"
-                txt_msg = st.text_input("Escribe un mensaje a la clase:", key=msg_key, placeholder="Mensaje...")
-                if st.button("Enviar al Chat", key=f"btn_chat_{sala_clean}", use_container_width=True):
-                    if txt_msg.strip():
-                        _zumi_pg_bridge_sync(
-                            sala_clean=sala_clean,
-                            my_peer_id=str(nombre_participante),
-                            outbox_json=json.dumps([{"type": "chat", "name": nombre_participante, "text": txt_msg.strip()}]),
-                            last_id=0,
-                        )
-                        st.rerun()
-
-                rows_chat, _, _ = _zumi_pg_bridge_sync(sala_clean, "__viewer__", "", 0)
-                for item in rows_chat[-15:]:
-                    try:
-                        data = json.loads(item["json"])
-                        if data.get("type") == "chat":
-                            st.markdown(f"**{html_lib.escape(str(data.get('name', 'CEI')))}:** {html_lib.escape(str(data.get('text', '')))}")
-                    except Exception:
-                        pass
-
-            with tab_board:
-                st.caption("📱 **Desde celular o Mac:** Sube una foto/captura para proyectarla al instante a toda la sala.")
-                up_img = st.file_uploader(
-                    "Proyectar imagen o captura:",
-                    type=["png", "jpg", "jpeg", "webp"],
-                    key=f"zumi_proj_img_{sala_clean}",
-                )
-                if up_img is not None:
-                    b64_str = base64.b64encode(up_img.getvalue()).decode("ascii")
-                    mime_t = up_img.type or "image/png"
-                    if st.button("📡 Proyectar a Toda la Clase", key=f"btn_proj_{sala_clean}", use_container_width=True):
-                        _zumi_pg_bridge_sync(
-                            sala_clean=sala_clean,
-                            my_peer_id=str(nombre_participante),
-                            outbox_json=json.dumps([{"type": "proj_img", "name": nombre_participante, "data": f"data:{mime_t};base64,{b64_str}"}]),
-                            last_id=0,
-                        )
-                        st.rerun()
-
-                rows_proj, _, _ = _zumi_pg_bridge_sync(sala_clean, "__viewer__", "", 0)
-                for item in reversed(rows_proj):
-                    try:
-                        data = json.loads(item["json"])
-                        if data.get("type") == "proj_img" and data.get("data"):
-                            st.info(f"📡 Proyectando: **{html_lib.escape(str(data.get('name', 'CEI')))}**")
-                            st.image(data["data"], use_container_width=True)
-                            break
-                    except Exception:
-                        pass
-
-                st.text_area(
-                    "Notas o vocabulario de la sesión:",
-                    height=160,
-                    key=f"zumi_board_{sala_clean}",
-                    placeholder="Escribe aquí vocabulario, reglas gramaticales o instrucciones...",
-                )
 
 
  
