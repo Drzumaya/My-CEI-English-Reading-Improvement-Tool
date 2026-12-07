@@ -476,11 +476,12 @@ def _render_sala_webrtc_zumi(
   <div class="zmain">
     <div class="zgrid" id="videoGrid">
       <div class="ztile {'host' if es_moderador else ''}" id="localTile" onclick="this.style.gridColumn=(this.style.gridColumn==='1 / -1')?'':'1 / -1'">
-        <video id="localVideo" autoplay muted playsinline></video>
+        <video id="localVideo" class="mirror" autoplay muted playsinline></video>
         <div class="zhand" id="localHand">✋ Mano</div>
         <div class="ztag" id="localTag">🎙️ Audio On • 📷 {user_esc} (Tú)</div>
       </div>
     </div>
+
 
     <div class="zside" id="sideChat">
       <div style="font-weight:800;font-size:13px;color:#38bdf8;">💬 Chat en Vivo</div>
@@ -712,8 +713,14 @@ def _render_sala_webrtc_zumi(
       const sendStream = activeScreenStream || localStream;
       if (sendStream) sendStream.getTracks().forEach(trk => pc.addTrack(trk, sendStream));
       pc.onicecandidate = ev => {{ if (ev.candidate) postSignal({{ type: 'ice', to: remoteId, candidate: ev.candidate }}); }};
+      const remoteStream = new MediaStream();
       pc.ontrack = ev => {{
-        if (ev.streams && ev.streams[0]) attachRemoteStream(remoteId, ev.streams[0]);
+        if (ev.streams && ev.streams[0]) {{
+          attachRemoteStream(remoteId, ev.streams[0]);
+        }} else if (ev.track) {{
+          remoteStream.addTrack(ev.track);
+          attachRemoteStream(remoteId, remoteStream);
+        }}
       }};
       pc.oniceconnectionstatechange = () => {{
         const st = pc.iceConnectionState;
