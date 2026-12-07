@@ -596,17 +596,7 @@ def _render_sala_webrtc_zumi(
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
-    function getBridgeState() {{
-      try {{
-        if (!window.parent.__zumiBridge) {{
-          window.parent.__zumiBridge = {{ outbox: [], inbox: [] }};
-        }}
-        return window.parent.__zumiBridge;
-      }} catch (e) {{
-        if (!window.__zumiBridge) window.__zumiBridge = {{ outbox: [], inbox: [] }};
-        return window.__zumiBridge;
-      }}
-    }}
+    const localOutbox = [];
 
     function startWssChannel() {{
       setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
@@ -615,25 +605,40 @@ def _render_sala_webrtc_zumi(
 
     function postSignal(payload) {{
       const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
-      const st = getBridgeState();
-      st.outbox.push(full);
-      if (st.outbox.length > 40) st.outbox = st.outbox.slice(-40);
+      localOutbox.push(full);
+      if (localOutbox.length > 40) localOutbox.splice(0, localOutbox.length - 40);
+      try {{
+        window.parent.postMessage({{ type: 'ZUMI_OUTBOX', pkts: localOutbox.splice(0, 25) }}, '*');
+      }} catch (e) {{}}
     }}
 
-    async function pollSignals() {{
-      const st = getBridgeState();
-      while (st.inbox.length > 0) {{
-        const pkt = st.inbox.shift();
-        if (!pkt) continue;
-        if (pkt.id && seenSigIds.has(pkt.id)) continue;
-        if (pkt.id) seenSigIds.add(pkt.id);
-        let m = null;
-        try {{ m = (typeof pkt.json === 'string') ? JSON.parse(pkt.json) : pkt.json; }} catch (e) {{ continue; }}
-        if (!m || m.from === MY_ID) continue;
-        if (m.to && m.to !== MY_ID) continue;
-        await processMsg(m);
+    window.addEventListener('message', async (ev) => {{
+      const d = ev.data;
+      if (!d) return;
+      if (d.type === 'ZUMI_PULL_OUTBOX' && localOutbox.length > 0) {{
+        try {{
+          window.parent.postMessage({{ type: 'ZUMI_OUTBOX', pkts: localOutbox.splice(0, 25) }}, '*');
+        }} catch (e) {{}}
+      }} else if (d.type === 'ZUMI_INBOX' && Array.isArray(d.rows)) {{
+        for (const pkt of d.rows) {{
+          if (!pkt) continue;
+          if (pkt.id && seenSigIds.has(pkt.id)) continue;
+          if (pkt.id) seenSigIds.add(pkt.id);
+          let m = null;
+          try {{ m = (typeof pkt.json === 'string') ? JSON.parse(pkt.json) : pkt.json; }} catch (e) {{ continue; }}
+          if (!m || m.from === MY_ID) continue;
+          if (m.to && m.to !== MY_ID) continue;
+          await processMsg(m);
+        }}
       }}
+    }});
+
+    async function pollSignals() {{
+      try {{
+        window.parent.postMessage({{ type: 'ZUMI_PULL_REQ' }}, '*');
+      }} catch (e) {{}}
     }}
+
 
     function unlockAudio() {{
       document.querySelectorAll('#videoGrid video').forEach(v => {{
@@ -933,27 +938,41 @@ def _render_sala_webrtc_zumi(
         in_json = json.dumps(incoming_rows).replace("</", "<\\/")
         pump_js = f"""<script>
         (function() {{
-          try {{
-            const p = window.parent;
-            if (!p.__zumiBridge) p.__zumiBridge = {{ outbox: [], inbox: [] }};
-            const inc = {in_json};
-            if (Array.isArray(inc) && inc.length > 0) {{
-              for (const item of inc) p.__zumiBridge.inbox.push(item);
-            }}
-            const out = p.__zumiBridge.outbox.splice(0, 25);
-            const inp = p.document.querySelector('input[aria-label="zumi_bridge_io"]');
-            if (inp) {{
-              inp.style.display = 'none';
-              if (inp.parentElement) inp.parentElement.style.display = 'none';
-              const nextVal = out.length > 0 ? JSON.stringify(out) : '';
-              if (inp.value !== nextVal) {{
-                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-                setter.call(inp, nextVal);
-                inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+          const p = window.parent;
+          if (!p.__zumiMsgHooked) {{
+            p.__zumiMsgHooked = true;
+            p.__zumiOutQueue = [];
+            p.addEventListener('message', function(ev) {{
+              const d = ev.data;
+              if (!d) return;
+              if (d.type === 'ZUMI_OUTBOX' && Array.isArray(d.pkts)) {{
+                p.__zumiOutQueue.push(...d.pkts);
               }}
+            }});
+          }}
+          const inc = {in_json};
+          const frames = p.document.querySelectorAll('iframe');
+          frames.forEach(function(fr) {{
+            try {{
+              fr.contentWindow.postMessage({{ type: 'ZUMI_PULL_OUTBOX' }}, '*');
+              if (Array.isArray(inc) && inc.length > 0) {{
+                fr.contentWindow.postMessage({{ type: 'ZUMI_INBOX', rows: inc }}, '*');
+              }}
+            }} catch (e) {{}}
+          }});
+          const out = p.__zumiOutQueue.splice(0, 25);
+          const inp = p.document.querySelector('input[aria-label="zumi_bridge_io"]');
+          if (inp) {{
+            inp.style.display = 'none';
+            if (inp.parentElement) inp.parentElement.style.display = 'none';
+            const nextVal = out.length > 0 ? JSON.stringify(out) : '';
+            if (inp.value !== nextVal) {{
+              const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+              setter.call(inp, nextVal);
+              inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+              inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
             }}
-          }} catch (e) {{}}
+          }}
         }})();
         </script>"""
         components.html(pump_js, height=0, scrolling=False)
