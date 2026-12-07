@@ -365,13 +365,94 @@ def _obtener_ice_servers_cloudflare() -> list[dict]:
 
 
 
+def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, last_id: int):
+    """Puente servidor-a-servidor entre el navegador y PostgreSQL (100% inmune a bloqueos móviles)."""
+    conn = _open_zumi_pg()
+    if conn is None:
+        return [], last_id, "⚠️ Sin conexión PG"
+    rows_out = []
+    max_id = last_id
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS cei_zumi_signals (
+                    id BIGSERIAL PRIMARY KEY,
+                    codigo_sala TEXT NOT NULL,
+                    sender_id TEXT NOT NULL,
+                    target_id TEXT DEFAULT '',
+                    payload_json TEXT NOT NULL,
+                    created_at TIMESTAMPTZ DEFAULT NOW()
+                )
+                """
+            )
+            if outbox_json:
+                try:
+                    pkts = json.loads(outbox_json)
+                    if isinstance(pkts, list):
+                        for p in pkts[-25:]:
+                            if isinstance(p, dict):
+                                cur.execute(
+                                    """
+                                    INSERT INTO cei_zumi_signals (codigo_sala, sender_id, target_id, payload_json)
+                                    VALUES (%s, %s, %s, %s)
+                                    """,
+                                    (sala_clean, my_peer_id, str(p.get("to") or ""), json.dumps(p)),
+                                )
+                except Exception:
+                    pass
+
+            if last_id <= 0:
+                cur.execute(
+                    """
+                    SELECT id, sender_id, target_id, payload_json
+                    FROM cei_zumi_signals
+                    WHERE codigo_sala = %s
+                      AND created_at >= NOW() - INTERVAL '30 seconds'
+                    ORDER BY id ASC LIMIT 80
+                    """,
+                    (sala_clean,),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT id, sender_id, target_id, payload_json
+                    FROM cei_zumi_signals
+                    WHERE codigo_sala = %s AND id > %s
+                    ORDER BY id ASC LIMIT 80
+                    """,
+                    (sala_clean, last_id),
+                )
+            for rid, sid, tid, pjson in cur.fetchall():
+                if rid > max_id:
+                    max_id = rid
+                if sid == my_peer_id:
+                    continue
+                if tid and tid != my_peer_id:
+                    continue
+                rows_out.append({"id": rid, "json": pjson})
+        conn.commit()
+        return rows_out, max_id, "🟢 Puente CEI Activo"
+    except Exception as exc:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return [], last_id, f"⚠️ PG: {str(exc)[:30]}"
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """Motor WebRTC Multi-Participante Nativo con Señalización REST Directa en Supabase + Cloudflare TURN."""
+    """Motor WebRTC Multi-Participante Nativo con Puente Unificado Python-PostgreSQL + Cloudflare TURN."""
     import os
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
@@ -384,6 +465,10 @@ def _render_sala_webrtc_zumi(
         ).hexdigest()[:10]
     my_peer_id = st.session_state[peer_ss_key]
 
+    last_id_key = f"zumi_last_sig_id_{my_peer_id}"
+    if last_id_key not in st.session_state:
+        st.session_state[last_id_key] = 0
+
     user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
     sala_esc = html_lib.escape(sala_clean, quote=True)
     badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
@@ -395,34 +480,6 @@ def _render_sala_webrtc_zumi(
         if es_moderador
         else ""
     )
-
-    supa_url = "https://" + "mdgblcilzpnyptzhtani.supabase.co"
-    supa_anon = ""
-
-    cf_sig_base = ""
-
-    def _scan_supa_secrets(obj):
-        nonlocal supa_url, supa_anon, cf_sig_base
-        if hasattr(obj, "items"):
-            for k, v in obj.items():
-                ku = str(k).strip().upper()
-                vs = str(v).strip() if isinstance(v, (str, int, float)) else ""
-                if ku == "SUPABASE_URL" and vs.startswith("http"):
-                    supa_url = vs.rstrip("/")
-                elif ku in ("SUPABASE_ANON_KEY", "SUPABASE_KEY") and vs:
-                    supa_anon = vs
-                elif ku in ("CF_SIGNALS_URL", "CF_SIGNAL_URL") and vs.startswith("http"):
-                    cf_sig_base = vs.rstrip("/")
-                _scan_supa_secrets(v)
-
-    try:
-        _scan_supa_secrets(st.secrets)
-    except Exception:
-        pass
-
-    supa_url_js = html_lib.escape(supa_url, quote=True)
-    supa_anon_js = html_lib.escape(supa_anon, quote=True)
-    cf_sig_url_js = html_lib.escape(cf_sig_base, quote=True)
     ice_servers_json = json.dumps(_obtener_ice_servers_cloudflare()).replace("</", "<\\/")
 
     zumi_html = f"""<!DOCTYPE html>
@@ -430,11 +487,6 @@ def _render_sala_webrtc_zumi(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="https://jsdelivr.net"></script>
-<script src="https://unpkg.com"></script>
-
- 
-
 <style>
   * {{ box-sizing:border-box; margin:0; padding:0; }}
   html, body {{ width:100%; height:100%; overflow:hidden; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#0b1120; color:#f8fafc; display:flex; flex-direction:column; }}
@@ -445,6 +497,7 @@ def _render_sala_webrtc_zumi(
   .ztile {{ position:relative; background:#111827; border:1.5px solid #1e293b; border-radius:12px; overflow:hidden; min-height:210px; display:flex; align-items:center; justify-content:center; cursor:pointer; }}
   .ztile.host {{ border-color:#38bdf8; }}
   .ztile video {{ width:100%; height:100%; object-fit:cover; background:#000; }}
+  #localVideo.mirror {{ transform: scaleX(-1); }}
   .ztag {{ position:absolute; bottom:10px; left:10px; background:rgba(15,23,42,0.88); padding:4px 10px; border-radius:8px; font-size:11.5px; font-weight:700; border:1px solid #334155; }}
   .zhand {{ position:absolute; top:10px; right:10px; background:#eab308; color:#0f172a; padding:4px 10px; border-radius:999px; font-size:11px; font-weight:800; display:none; }}
   .zside {{ width:275px; flex-shrink:0; background:#1e293b; border-left:2px solid #38bdf8; padding:10px; display:none; flex-direction:column; gap:8px; }}
@@ -468,7 +521,7 @@ def _render_sala_webrtc_zumi(
     <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:8px;">
       <span>📹 ZUMI CEI</span>
       <span class="zpill">Sala: {sala_esc}</span>
-      <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Iniciando enlace...</span>
+      <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Conectando aula...</span>
     </div>
     <span class="zpill">{badge_rol}: {user_esc}</span>
   </div>
@@ -497,7 +550,6 @@ def _render_sala_webrtc_zumi(
       <button type="button" class="zbtn" onclick="copyNotes()">📋 Copiar Notas</button>
     </div>
   </div>
-
 
   <div id="shareOverlay" onclick="if(event.target===this)this.style.display='none'">
     <div class="ssheet">
@@ -528,92 +580,60 @@ def _render_sala_webrtc_zumi(
     <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
   </div>
 
-<script>
-    const SUPA_REST = '{supa_url_js}/rest/v1/cei_zumi_signals';
-    const SUPA_KEY = '{supa_anon_js}';
+  <script>
     const SALA_ID = '{sala_esc}';
     const MY_ID = '{my_peer_id}';
     const IS_HOST = {is_host_js};
     const MY_NAME = '{user_esc}';
-    const CF_SIGNAL_BASE = '{cf_sig_url_js}';
-    const CF_SIGNAL_URL = CF_SIGNAL_BASE ? (CF_SIGNAL_BASE + '/?room=' + encodeURIComponent(SALA_ID)) : '';
     const ICE_CFG = {{
       iceServers: {ice_servers_json}
     }};
 
-    let localStream = null, activeScreenStream = null, txCount = 0, rxCount = 0;
+    let localStream = null, activeScreenStream = null;
     let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
-    const pcs = {{}}, peerNames = {{}}, pendingIce = {{}}, offeredTo = new Set(), seenCfIds = new Set();
+    const pcs = {{}}, peerNames = {{}}, pendingIce = {{}}, seenSigIds = new Set();
 
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
-    let supaWs = null, hbTimer = null;
+    function getBridgeState() {{
+      try {{
+        if (!window.parent.__zumiBridge) {{
+          window.parent.__zumiBridge = {{ outbox: [], inbox: [] }};
+        }}
+        return window.parent.__zumiBridge;
+      }} catch (e) {{
+        if (!window.__zumiBridge) window.__zumiBridge = {{ outbox: [], inbox: [] }};
+        return window.__zumiBridge;
+      }}
+    }}
 
     function startWssChannel() {{
-      if (!SUPA_KEY) {{
-        setPill('⚠️ Falta SUPABASE_ANON_KEY', '#b91c1c');
-        return;
-      }}
-      if (supaWs && (supaWs.readyState === WebSocket.OPEN || supaWs.readyState === WebSocket.CONNECTING)) return;
-      const wsBase = '{supa_url_js}'.replace(/^http/, 'ws');
-      const wsUrl = wsBase + '/realtime/v1/websocket?apikey=' + encodeURIComponent(SUPA_KEY) + '&vsn=1.0.0';
-      supaWs = new WebSocket(wsUrl);
-      const topic = 'realtime:zumi_' + SALA_ID;
-
-      supaWs.onopen = () => {{
-        supaWs.send(JSON.stringify({{
-          topic: topic,
-          event: 'phx_join',
-          payload: {{ config: {{ broadcast: {{ self: false }} }} }},
-          ref: '1'
-        }}));
-        setPill('🟢 Enlace Global (' + MY_ID.slice(0, 7) + ')', '#16a34a');
-        postSignal({{ type: 'join' }});
-        clearInterval(hbTimer);
-        hbTimer = setInterval(() => {{
-          if (supaWs && supaWs.readyState === WebSocket.OPEN) {{
-            supaWs.send(JSON.stringify({{ topic: 'phoenix', event: 'heartbeat', payload: {{}}, ref: String(Date.now()) }}));
-          }}
-        }}, 20000);
-      }};
-
-      supaWs.onmessage = async (ev) => {{
-        let pkt = null;
-        try {{ pkt = JSON.parse(ev.data); }} catch (e) {{ return; }}
-        if (pkt && pkt.event === 'broadcast' && pkt.payload && pkt.payload.payload) {{
-          const m = pkt.payload.payload;
-          if (!m || m.from === MY_ID) return;
-          if (m.to && m.to !== MY_ID) return;
-          rxCount++;
-          await processMsg(m);
-        }}
-      }};
-
-      supaWs.onclose = () => {{
-        setTimeout(startWssChannel, 2500);
-      }};
+      setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+      postSignal({{ type: 'join' }});
     }}
 
     function postSignal(payload) {{
-      if (!supaWs || supaWs.readyState !== WebSocket.OPEN) return;
       const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
-      try {{
-        supaWs.send(JSON.stringify({{
-          topic: 'realtime:zumi_' + SALA_ID,
-          event: 'broadcast',
-          payload: {{ type: 'broadcast', event: 'sig', payload: full }},
-          ref: String(Date.now())
-        }}));
-        txCount++;
-      }} catch (e) {{}}
+      const st = getBridgeState();
+      st.outbox.push(full);
+      if (st.outbox.length > 40) st.outbox = st.outbox.slice(-40);
     }}
 
     async function pollSignals() {{
-      if (!supaWs || supaWs.readyState !== WebSocket.OPEN) startWssChannel();
+      const st = getBridgeState();
+      while (st.inbox.length > 0) {{
+        const pkt = st.inbox.shift();
+        if (!pkt) continue;
+        if (pkt.id && seenSigIds.has(pkt.id)) continue;
+        if (pkt.id) seenSigIds.add(pkt.id);
+        let m = null;
+        try {{ m = (typeof pkt.json === 'string') ? JSON.parse(pkt.json) : pkt.json; }} catch (e) {{ continue; }}
+        if (!m || m.from === MY_ID) continue;
+        if (m.to && m.to !== MY_ID) continue;
+        await processMsg(m);
+      }}
     }}
-
-
 
     function unlockAudio() {{
       document.querySelectorAll('#videoGrid video').forEach(v => {{
@@ -623,68 +643,36 @@ def _render_sala_webrtc_zumi(
     }}
     document.addEventListener('click', unlockAudio, {{ passive: true }});
 
-
     function showPulse(pid, txt) {{
       const tile = (pid === MY_ID) ? document.getElementById('localTile') : document.getElementById('tile_' + pid);
       if (!tile) return;
       let b = document.getElementById('pulse_' + pid);
-      if (!b) {{
-        b = document.createElement('div');
-        b.id = 'pulse_' + pid;
-        b.style.cssText = 'position:absolute;top:10px;left:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;z-index:20;';
-        tile.appendChild(b);
-      }}
-      b.innerText = txt;
-      b.style.display = 'block';
-      clearTimeout(b._t);
-      b._t = setTimeout(() => b.style.display = 'none', 7000);
+      if (!b) {{ b = document.createElement('div'); b.id = 'pulse_' + pid; b.style.cssText = 'position:absolute;top:10px;left:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;z-index:20;'; tile.appendChild(b); }}
+      b.innerText = txt; b.style.display = 'block';
+      clearTimeout(b._t); b._t = setTimeout(() => b.style.display = 'none', 7000);
     }}
-
-    function sendPulse(lbl) {{
-      showPulse(MY_ID, lbl);
-      postSignal({{ type: 'pulse', status: lbl }});
-    }}
+    function sendPulse(lbl) {{ showPulse(MY_ID, lbl); postSignal({{ type: 'pulse', status: lbl }}); }}
 
     function showCC(s, txt) {{
       let box = document.getElementById('ccBar');
-      if (!box) {{
-        box = document.createElement('div');
-        box.id = 'ccBar';
-        box.style.cssText = 'position:fixed;bottom:62px;left:50%;transform:translateX(-50%);background:rgba(11,17,32,0.92);border:1px solid #38bdf8;color:#fff;padding:6px 14px;border-radius:10px;font-size:13px;max-width:90%;z-index:80;';
-        document.body.appendChild(box);
-      }}
+      if (!box) {{ box = document.createElement('div'); box.id = 'ccBar'; box.style.cssText = 'position:fixed;bottom:62px;left:50%;transform:translateX(-50%);background:rgba(11,17,32,0.92);border:1px solid #38bdf8;color:#fff;padding:6px 14px;border-radius:10px;font-size:13px;max-width:90%;z-index:80;'; document.body.appendChild(box); }}
       box.innerHTML = '<b style="color:#38bdf8;">CC [' + s + ']:</b> ' + String(txt).replace(/</g, '&lt;');
-      box.style.display = 'block';
-      clearTimeout(box._t);
-      box._t = setTimeout(() => box.style.display = 'none', 6000);
+      box.style.display = 'block'; clearTimeout(box._t); box._t = setTimeout(() => box.style.display = 'none', 6000);
     }}
 
     function toggleCC() {{
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) {{
-        showCC('ZUMI', 'Subtítulos en vivo disponibles en Chrome/Android.');
-        return;
-      }}
-      ccOn = !ccOn;
-      document.getElementById('btnCC').classList.toggle('on', ccOn);
+      if (!SR) {{ showCC('ZUMI', 'Subtítulos en vivo disponibles en Chrome/Android.'); return; }}
+      ccOn = !ccOn; document.getElementById('btnCC').classList.toggle('on', ccOn);
       if (ccOn) {{
-        rec = new SR();
-        rec.lang = 'en-US';
-        rec.continuous = true;
-        rec.interimResults = true;
+        rec = new SR(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
         rec.onresult = e => {{
-          let tr = '';
-          for (let i = e.resultIndex; i < e.results.length; i++) tr += e.results[i][0].transcript;
-          if (tr.trim()) {{
-            showCC(MY_NAME, tr.trim());
-            if (e.results[e.results.length - 1].isFinal) postSignal({{ type: 'cc', text: tr.trim() }});
-          }}
+          let tr = ''; for (let i = e.resultIndex; i < e.results.length; i++) tr += e.results[i][0].transcript;
+          if (tr.trim()) {{ showCC(MY_NAME, tr.trim()); if (e.results[e.results.length - 1].isFinal) postSignal({{ type: 'cc', text: tr.trim() }}); }}
         }};
         rec.onend = () => {{ if (ccOn) try {{ rec.start(); }} catch (e) {{}} }};
         try {{ rec.start(); }} catch (e) {{}}
-      }} else if (rec) {{
-        try {{ rec.stop(); }} catch (e) {{}}
-      }}
+      }} else if (rec) try {{ rec.stop(); }} catch (e) {{}}
     }}
 
     function attachRemoteStream(pid, stream) {{
@@ -701,34 +689,28 @@ def _render_sala_webrtc_zumi(
       const v = document.getElementById('vid_' + pid);
       if (v) {{
         if (v.srcObject !== stream) v.srcObject = stream;
-        v.muted = false;
-        v.volume = 1.0;
+        v.muted = false; v.volume = 1.0;
         v.play().catch(() => {{
           let ab = document.getElementById('audioBtnFloat');
           if (!ab) {{
-            ab = document.createElement('button');
-            ab.id = 'audioBtnFloat';
-            ab.type = 'button';
+            ab = document.createElement('button'); ab.id = 'audioBtnFloat'; ab.type = 'button';
             ab.innerText = '🔊 Toca aquí para escuchar el audio de la clase';
             ab.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);background:#eab308;color:#0f172a;border:none;border-radius:999px;padding:8px 18px;font-weight:800;font-size:12.5px;z-index:110;cursor:pointer;';
-            ab.onclick = unlockAudio;
-            document.body.appendChild(ab);
+            ab.onclick = unlockAudio; document.body.appendChild(ab);
           }}
           ab.style.display = 'block';
         }});
       }}
       setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
     }}
-
     function dropRemote(pid) {{
-      offeredTo.delete(pid);
       if (pcs[pid]) {{
         try {{ pcs[pid].close(); }} catch (e) {{}}
         delete pcs[pid];
       }}
       const t = document.getElementById('tile_' + pid);
       if (t) t.remove();
-      setPill('🟢 Enlace Activo (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+      setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
     }}
 
     function createPeerConn(remoteId) {{
@@ -754,7 +736,6 @@ def _render_sala_webrtc_zumi(
         }} else if (st === 'checking') {{
           setPill('🔄 ICE verificando ruta...', '#0284c7');
         }} else if (st === 'failed') {{
-          setPill('⚠️ ICE bloqueado (revisar TURN)', '#d97706');
           dropRemote(remoteId);
         }}
       }};
@@ -789,7 +770,7 @@ def _render_sala_webrtc_zumi(
       postSignal({{ type: 'offer', to: remoteId, sdp: offer }});
     }}
 
-      async function processMsg(m) {{
+    async function processMsg(m) {{
       if (!m || m.from === MY_ID) return;
       peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
       const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
@@ -848,11 +829,8 @@ def _render_sala_webrtc_zumi(
         }}
       }}
       startWssChannel();
-      await pollSignals();
-      postSignal({{ type: 'join' }});
-      setInterval(pollSignals, 800);
-      setInterval(() => {{ if (Object.keys(pcs).length === 0) postSignal({{ type: 'join' }}); }}, 12000);
-
+      setInterval(pollSignals, 400);
+      setInterval(() => {{ if (Object.keys(pcs).length === 0) postSignal({{ type: 'join' }}); }}, 8000);
     }}
 
     function toggleMic() {{ if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }}
@@ -876,6 +854,7 @@ def _render_sala_webrtc_zumi(
       if (activeScreenStream) {{ try {{ activeScreenStream.getTracks().forEach(t => t.stop()); }} catch (e) {{}} activeScreenStream = null; }}
       const btn = document.getElementById('btnScreen'); btn.innerText = '🖥️ Pantalla'; btn.classList.remove('muted');
       const vid = document.getElementById('localVideo'); vid.style.display = 'block'; vid.srcObject = localStream;
+      if (frontCam) vid.classList.add('mirror');
       const oldB = document.getElementById('screenActiveBanner'); if (oldB) oldB.remove();
       const ct = localStream && localStream.getVideoTracks()[0];
       Object.values(pcs).forEach(pc => {{ const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && ct) s.replaceTrack(ct); }});
@@ -890,6 +869,7 @@ def _render_sala_webrtc_zumi(
         const st = ss.getVideoTracks()[0];
         const btn = document.getElementById('btnScreen'); btn.innerText = '🛑 Detener Pantalla'; btn.classList.add('muted');
         const vid = document.getElementById('localVideo');
+        vid.classList.remove('mirror');
         if (surf === 'monitor') {{
           vid.style.display = 'none';
           const tile = document.getElementById('localTile');
@@ -910,7 +890,10 @@ def _render_sala_webrtc_zumi(
       try {{
         const ns = await navigator.mediaDevices.getUserMedia({{ video: {{ facingMode: frontCam ? 'user' : 'environment' }}, audio: true }});
         if (localStream) localStream.getTracks().forEach(t => t.stop());
-        localStream = ns; document.getElementById('localVideo').srcObject = ns;
+        localStream = ns;
+        const lv = document.getElementById('localVideo');
+        lv.srcObject = ns;
+        lv.classList.toggle('mirror', frontCam);
         const vt = ns.getVideoTracks()[0];
         Object.values(pcs).forEach(pc => {{ const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && vt) s.replaceTrack(vt); }});
       }} catch (e) {{}}
@@ -925,12 +908,58 @@ def _render_sala_webrtc_zumi(
     window.addEventListener('load', initRoom);
   </script>
 </body>
-
 </html>"""
     if hasattr(st, "iframe"):
         st.iframe(zumi_html, height=altura_px)
     else:
         components.html(zumi_html, height=altura_px, scrolling=False)
+
+    @st.fragment(run_every=1.2)
+    def _zumi_python_pg_bridge():
+        box_key = f"zumi_bridge_io_{my_peer_id}"
+        raw_val = st.text_input(
+            "zumi_bridge_io",
+            value="",
+            key=box_key,
+            label_visibility="collapsed",
+        )
+        incoming_rows, new_last_id, bridge_st = _zumi_pg_bridge_sync(
+            sala_clean=sala_clean,
+            my_peer_id=my_peer_id,
+            outbox_json=raw_val,
+            last_id=int(st.session_state.get(last_id_key, 0)),
+        )
+        st.session_state[last_id_key] = new_last_id
+        in_json = json.dumps(incoming_rows).replace("</", "<\\/")
+        pump_js = f"""<script>
+        (function() {{
+          try {{
+            const p = window.parent;
+            if (!p.__zumiBridge) p.__zumiBridge = {{ outbox: [], inbox: [] }};
+            const inc = {in_json};
+            if (Array.isArray(inc) && inc.length > 0) {{
+              for (const item of inc) p.__zumiBridge.inbox.push(item);
+            }}
+            const out = p.__zumiBridge.outbox.splice(0, 25);
+            const inp = p.document.querySelector('input[aria-label="zumi_bridge_io"]');
+            if (inp) {{
+              inp.style.display = 'none';
+              if (inp.parentElement) inp.parentElement.style.display = 'none';
+              const nextVal = out.length > 0 ? JSON.stringify(out) : '';
+              if (inp.value !== nextVal) {{
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                setter.call(inp, nextVal);
+                inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+              }}
+            }}
+          }} catch (e) {{}}
+        }})();
+        </script>"""
+        components.html(pump_js, height=0)
+
+    _zumi_python_pg_bridge()
+
 
 
 
