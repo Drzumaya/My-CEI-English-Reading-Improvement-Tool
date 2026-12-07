@@ -28,3 +28,6 @@ pypdfium2>=4.30.0
 pydub>=0.25.1
 static-ffmpeg>=2.7
 audioop-lts; python_version >= "3.13"
+
+streamlit-webrtc>=0.47.7
+aiortc>=1.9.0
