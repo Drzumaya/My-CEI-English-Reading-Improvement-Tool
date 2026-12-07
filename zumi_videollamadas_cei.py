@@ -447,10 +447,11 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
 
 @st.cache_resource
 def _mount_zumi_tornado_signal_route():
-    """Monta el endpoint /zumi_api en el servidor Tornado de Streamlit (same-origin, sin bloqueos móviles)."""
+    """Monta /zumi_api al inicio del router Tornado de Streamlit para prioridad absoluta."""
     try:
         import gc
         import tornado.web
+        from tornado.routing import PathMatches, Rule
 
         class _ZumiSignalHandler(tornado.web.RequestHandler):
             def check_xsrf_cookie(self):
@@ -488,7 +489,8 @@ def _mount_zumi_tornado_signal_route():
         for obj in gc.get_objects():
             if isinstance(obj, tornado.web.Application):
                 if not getattr(obj, "_zumi_api_mounted", False):
-                    obj.add_handlers(r".*", [(r"/zumi_api", _ZumiSignalHandler)])
+                    rule = Rule(PathMatches(r"/zumi_api"), _ZumiSignalHandler)
+                    obj.default_router.rules.insert(0, rule)
                     obj._zumi_api_mounted = True
         return True
     except Exception:
