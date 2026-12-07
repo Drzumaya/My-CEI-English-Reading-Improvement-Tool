@@ -452,7 +452,7 @@ def _render_sala_webrtc_zumi(
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """Aula Virtual Multi-Participante de 1 Solo Clic (Espejo Natural + Pantalla Compartida Segura + Chat/Pizarra CEI)."""
+    """Aula Virtual Multi-Participante tipo Zoom: Cámara Mac/Móvil + Compartir Pantalla + Ventana Flotante PiP Movible."""
     from urllib.parse import quote
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
@@ -460,43 +460,65 @@ def _render_sala_webrtc_zumi(
     room_code = f"CEIZUMI_{sala_clean}"
     label_url = quote(str(nombre_participante or "Participante CEI"))
     director_flag = "&director" if es_moderador else ""
-    share_flags = "&screenshare&ssb&maxframerate=30" if es_moderador else ""
 
     reset_key = f"zumi_vdo_nonce_{sala_clean}"
     if reset_key not in st.session_state:
         st.session_state[reset_key] = 0
 
     host_domain = "vdo" + ".ninja"
-    vdo_url = (
+    # &screenshare&ssb habilita compartir pantalla para todos; &pip permite ventana flotante movible tipo Zoom
+    vdo_url_embed = (
         f"https://{host_domain}/?room={room_code}&label={label_url}"
-        f"&webcam&mic&grid{share_flags}{director_flag}"
+        f"&grid&screenshare&ssb&pip&hand&maxframerate=30&quality=1{director_flag}"
         f"&v={st.session_state[reset_key]}"
     )
+    vdo_url_direct = f"{vdo_url_embed}&autostart&webcam&mic"
+
+    col_hdr, col_rst = st.columns([4.2, 1.0])
+    with col_hdr:
+        st.markdown(
+            f"""
+            <div style="background:linear-gradient(90deg,#0f172a,#1d4ed8);color:#f8fafc;padding:10px 16px;
+            border-radius:12px;border:1.5px solid #38bdf8;margin-bottom:8px;display:flex;
+            justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <div style="font-weight:800;font-size:14px;">📹 ZUMI CEI • Sala: <span style="color:#38bdf8;">{html_lib.escape(sala_clean)}</span></div>
+              <div style="font-size:12px;background:rgba(255,255,255,0.16);padding:4px 12px;border-radius:999px;font-weight:700;">
+                {rol_txt}: {html_lib.escape(str(nombre_participante or "Participante CEI"))}
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with col_rst:
+        if st.button("🔄 Reiniciar Video", key=f"btn_rst_{sala_clean}", use_container_width=True):
+            st.session_state[reset_key] += 1
+            st.rerun()
 
     st.link_button(
-        "🎥 Conectar a la Sala en Ventana Limpia (1 Clic • Cámara + Pantalla HD)",
-        f"{vdo_url}&autostart",
+        "🎥 Abrir Aula en Ventana Nativa (1 Clic • Cámara Mac + Ventana Flotante Tipo Zoom)",
+        vdo_url_direct,
         type="primary",
         use_container_width=True,
+    )
+    st.caption(
+        "🪟 **Modo Zoom (Ventana Flotante Movible):** Al compartir una ventana o app, toca el ícono **Picture-in-Picture (PiP)** en el video para mantener a los conectados visibles y movibles encima de cualquier aplicación."
     )
 
     col_video, col_tools = st.columns([2.4, 1.0], gap="medium")
 
     with col_video:
-        if hasattr(st, "iframe"):
-            st.iframe(vdo_url, height=altura_px)
-        else:
-            components.html(
-                f"""
-                <iframe
-                  src="{vdo_url}"
-                  allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *"
-                  style="width:100%; height:{altura_px}px; border:1.5px solid #1e293b; border-radius:12px; background:#0b1120;"
-                ></iframe>
-                """,
-                height=altura_px + 10,
-                scrolling=False,
-            )
+        components.html(
+            f"""
+            <iframe
+              src="{vdo_url_embed}"
+              allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; picture-in-picture *"
+              style="width:100%; height:{altura_px}px; border:1.5px solid #1e293b; border-radius:12px; background:#0b1120;"
+            ></iframe>
+            """,
+            height=altura_px + 10,
+            scrolling=False,
+        )
+
     with col_tools:
         tab_chat, tab_board = st.tabs(["💬 Chat en Vivo", "📝 Pizarra CEI"])
         with tab_chat:
