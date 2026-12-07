@@ -456,15 +456,14 @@ def _render_sala_webrtc_zumi(
     from urllib.parse import quote
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
-    rol_txt = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
+    rol_txt = "🎓 Anfitrión / Docente CEI" if es_moderador else "👤 Estudiante CEI"
     room_code = f"CEIZUMI_{sala_clean}"
     label_url = quote(str(nombre_participante or "Participante CEI"))
-    director_flag = "&director" if es_moderador else ""
 
     host_domain = "vdo" + ".ninja"
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}"
-        f"&autostart&webcam&mic&mirror&grid&screenshare&ssb&pip{director_flag}"
+        f"&autostart&webcam&mic&mirror&grid&screenshare&ssb&pip"
     )
 
     st.markdown(
@@ -482,6 +481,7 @@ def _render_sala_webrtc_zumi(
     )
 
     col_video, col_tools = st.columns([2.4, 1.0], gap="medium")
+
 
     with col_video:
         components.html(
