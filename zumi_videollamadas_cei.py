@@ -452,7 +452,7 @@ def _render_sala_webrtc_zumi(
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """Aula Virtual Multi-Participante de 1 Solo Clic (Video + Audio + Pantalla Compartida + Chat/Pizarra CEI)."""
+    """Aula Virtual Multi-Participante de 1 Solo Clic (Video en Espejo Natural + Pantalla Segura + Chat/Pizarra CEI)."""
     from urllib.parse import quote
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
@@ -461,25 +461,38 @@ def _render_sala_webrtc_zumi(
     label_url = quote(str(nombre_participante or "Participante CEI"))
     director_flag = "&director" if es_moderador else ""
 
+    reset_key = f"zumi_iframe_nonce_{sala_clean}"
+    if reset_key not in st.session_state:
+        st.session_state[reset_key] = 0
+
     host_domain = "vdo" + ".ninja"
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}"
-        f"&autostart&webcam&mic&grid&screenshare&mirror=1&hand{director_flag}"
-   )
-
-    st.markdown(
-        f"""
-        <div style="background:linear-gradient(90deg,#0f172a,#1d4ed8);color:#f8fafc;padding:10px 16px;
-        border-radius:12px;border:1.5px solid #38bdf8;margin-bottom:10px;display:flex;
-        justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <div style="font-weight:800;font-size:14px;">📹 ZUMI CEI • Sala: <span style="color:#38bdf8;">{html_lib.escape(sala_clean)}</span></div>
-          <div style="font-size:12px;background:rgba(255,255,255,0.16);padding:4px 12px;border-radius:999px;font-weight:700;">
-            {rol_txt}: {html_lib.escape(str(nombre_participante or "Participante CEI"))}
-          </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+        f"&autostart&webcam&mic&grid&screenshare&ssb&hand&maxframerate=30&quality=1{director_flag}"
+        f"&v={st.session_state[reset_key]}"
     )
+
+    col_hdr, col_rst = st.columns([4.2, 1.0])
+    with col_hdr:
+        st.markdown(
+            f"""
+            <div style="background:linear-gradient(90deg,#0f172a,#1d4ed8);color:#f8fafc;padding:10px 16px;
+            border-radius:12px;border:1.5px solid #38bdf8;margin-bottom:8px;display:flex;
+            justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <div style="font-weight:800;font-size:14px;">📹 ZUMI CEI • Sala: <span style="color:#38bdf8;">{html_lib.escape(sala_clean)}</span></div>
+              <div style="font-size:12px;background:rgba(255,255,255,0.16);padding:4px 12px;border-radius:999px;font-weight:700;">
+                {rol_txt}: {html_lib.escape(str(nombre_participante or "Participante CEI"))}
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with col_rst:
+        if st.button("🔄 Destrabar / Reiniciar Video", key=f"btn_rst_{sala_clean}", use_container_width=True):
+            st.session_state[reset_key] += 1
+            st.rerun()
+
+    st.caption("💡 Tip para compartir pantalla en Mac sin congelar: elige **Pestaña** o **Ventana** (evita Pantalla Completa sobre esta misma ventana). Para invertir tu vista propia, pulsa **⚙️ → Mirror**.")
 
     col_video, col_tools = st.columns([2.4, 1.0], gap="medium")
 
@@ -527,6 +540,7 @@ def _render_sala_webrtc_zumi(
                 key=f"zumi_board_{sala_clean}",
                 placeholder="Escribe aquí vocabulario, reglas gramaticales o instrucciones...",
             )
+
  
  
 def render_centro_zumi_cei(
