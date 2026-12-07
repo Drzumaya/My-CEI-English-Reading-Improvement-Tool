@@ -463,11 +463,11 @@ def _render_sala_webrtc_zumi(
     app_title_url = quote("ZUMI de CEI")
 
     host_domain = "vdo" + ".ninja"
-    # Sin &webcam&mic forzados al inicio para que Safari/Chrome en Mac permita elegir cámara sin lanzar Camera failed to load
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&webcam&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=30&quality=1"
+        f"&autostart&webcam&mic&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=30&quality=1"
     )
+
 
 
     st.markdown(
@@ -494,15 +494,19 @@ def _render_sala_webrtc_zumi(
 
     altura_final = 900 if "XL" in vista_modo else (500 if "Compacta" in vista_modo else altura_px)
 
-    # st.iframe recibe directamente la URL vdo_url (sin doble iframe)
-    if hasattr(st, "iframe"):
-        st.iframe(vdo_url, height=altura_final)
-    else:
-        components.html(
-            f'<iframe src="{vdo_url}" allow="camera; microphone; display-capture; fullscreen; autoplay" style="width:100%;height:{altura_final}px;border:none;border-radius:12px;"></iframe>',
-            height=altura_final + 6,
-            scrolling=False,
-        )
+    components.html(
+        f"""
+        <iframe
+          src="{vdo_url}"
+          allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; picture-in-picture *"
+          allowfullscreen="true"
+          style="width:100%; height:{altura_final}px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;"
+        ></iframe>
+        """,
+        height=altura_final + 10,
+        scrolling=False,
+    )
+
 
     with st.expander("📱 Compartir Foto, Cuaderno o Captura desde Celular / Tablet (En los teléfonos el sistema bloquea compartir pantalla)", expanded=False):
         st.caption("En Android/iOS, los navegadores bloquean transmitir la pantalla completa; sube aquí una foto o captura para proyectarla al instante a toda la clase:")
