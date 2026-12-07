@@ -956,12 +956,9 @@ def _render_sala_webrtc_zumi(
           }} catch (e) {{}}
         }})();
         </script>"""
-        components.html(pump_js, height=0)
+        components.html(pump_js, height=0, scrolling=False)
 
     _zumi_python_pg_bridge()
-
-
-
 
 
 
@@ -1156,13 +1153,16 @@ def render_centro_zumi_cei(
             st.code(link_invitacion, language="text")
             st.caption("📲 Copia y envía este enlace por WhatsApp a tus estudiantes para que entren directo a esta clase.")
 
+        try:
+            _render_sala_webrtc_zumi(
+                codigo_sala=sala_en_curso,
+                nombre_participante=usuario_actual,
+                es_moderador=puede_crear_sala,
+                altura_px=680,
+            )
+        except Exception as _err_sala:
+            st.error(f"⚠️ Error al cargar el aula virtual ZUMI: {_err_sala}")
 
-        _render_sala_webrtc_zumi(
-            codigo_sala=sala_en_curso,
-            nombre_participante=usuario_actual,
-            es_moderador=puede_crear_sala,
-            altura_px=680,
-        )
 
     if puede_crear_sala:
         with st.expander("📋 Bitácora de Asistencias en Vivo por ZUMI", expanded=False):
