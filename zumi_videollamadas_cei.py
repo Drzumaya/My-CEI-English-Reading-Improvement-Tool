@@ -451,7 +451,7 @@ def _render_sala_webrtc_zumi(
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """ZUMI de CEI: Experiencia Tipo Zoom (Ventana Flotante PiP sobre Apps + Anti-Congelamiento Mac + Proyector Móvil)."""
+    """ZUMI de CEI: Aula Virtual Limpia con Arranque Seguro de Cámara en Mac y Móvil."""
     import base64
     from urllib.parse import quote
 
@@ -482,11 +482,10 @@ def _render_sala_webrtc_zumi(
         st.session_state[reset_key] = 0
 
     host_domain = "vdo" + ".ninja"
-    # &maxframerate=24&quality=1 evita que la GPU/cámara de la Mac se congele al proyectar ventanas
-    # &pip&fs&zoom permite dejar a los participantes en ventana flotante tipo Zoom encima de cualquier app
+    # Sin &autostart forzado para evitar Camera failed to load en Safari/Mac
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&autostart&webcam&mic&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=24&quality=1"
+        f"&webcam&mic&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=24&quality=1"
         f"&v={st.session_state[reset_key]}"
     )
 
@@ -506,13 +505,9 @@ def _render_sala_webrtc_zumi(
             unsafe_allow_html=True,
         )
     with c_rst:
-        if st.button("🔄 Destrabar Cámara / Pantalla", key=f"btn_zoom_rst_{sala_clean}", use_container_width=True):
+        if st.button("🔄 Reiniciar Video", key=f"btn_zoom_rst_{sala_clean}", use_container_width=True):
             st.session_state[reset_key] += 1
             st.rerun()
-
-    st.info(
-        "🪟 **Modo Zoom (Ventana Flotante sobre Apps):** 1) Pulsa el botón de **Compartir Pantalla** en la barra inferior y elige **Ventana** o **Pestaña** (evita Pantalla Completa para no congelar la Mac). 2) Toca el ícono **Picture-in-Picture (PiP)** en el video para dejar a los participantes flotando encima de cualquier aplicación."
-    )
 
     components.html(
         f"""
@@ -529,35 +524,46 @@ def _render_sala_webrtc_zumi(
         scrolling=False,
     )
 
-    with st.expander("📱 Compartir desde Dispositivo Móvil (Foto, Captura o Pizarra en Vivo)", expanded=False):
-        st.caption("En teléfonos Android/iOS, el sistema operativo bloquea transmitir pantalla completa desde el navegador; usa este proyector móvil para mostrar tu cuaderno, captura o documento a toda la sala:")
-        up_img = st.file_uploader(
-            "Subir captura o foto para proyectar:",
-            type=["png", "jpg", "jpeg", "webp"],
-            key=f"zumi_mob_share_{sala_clean}",
-        )
-        if up_img is not None:
-            b64_str = base64.b64encode(up_img.getvalue()).decode("ascii")
-            mime_t = up_img.type or "image/png"
-            if st.button("📡 Proyectar a Toda la Sala", key=f"btn_mob_proj_{sala_clean}", use_container_width=True):
+    with st.expander("📖 Mostrar Trabajo de la App CEI al Docente en Vivo (1 Clic • Celular / Tablet)", expanded=False):
+        if not es_moderador:
+            texto_cei_actual = (
+                st.session_state.get("user_input_text")
+                or st.session_state.get("reading_passage_input")
+                or st.session_state.get("essay_input")
+                or ""
+            )
+            trabajo_manual = st.text_area(
+                "Tu texto o ejercicio actual de la App CEI:",
+                value=str(texto_cei_actual),
+                height=120,
+                key=f"zumi_work_txt_{sala_clean}",
+                placeholder="Pega o escribe aquí tu ejercicio de la App CEI para mostrarlo al docente...",
+            )
+            if st.button("📡 Mostrar mi Trabajo CEI al Docente", key=f"btn_share_work_{sala_clean}", type="primary", use_container_width=True):
                 _zumi_pg_bridge_sync(
                     sala_clean=sala_clean,
                     my_peer_id=str(nombre_participante),
-                    outbox_json=json.dumps([{"type": "proj_img", "name": nombre_participante, "data": f"data:{mime_t};base64,{b64_str}"}]),
+                    outbox_json=json.dumps([{"type": "cei_work", "name": nombre_participante, "text": trabajo_manual.strip()}]),
                     last_id=0,
                 )
+                st.success("✅ Tu trabajo ya se muestra en la pantalla del docente.")
+        else:
+            if st.button("🔄 Actualizar Trabajos de Estudiantes", key=f"btn_refresh_work_{sala_clean}", use_container_width=True):
                 st.rerun()
+            rows_work, _, _ = _zumi_pg_bridge_sync(sala_clean, "__viewer__", "", 0)
+            vistos = set()
+            for item in reversed(rows_work):
+                try:
+                    data = json.loads(item["json"])
+                    if data.get("type") == "cei_work" and data.get("text"):
+                        alumno = str(data.get("name", "Estudiante"))
+                        if alumno not in vistos:
+                            vistos.add(alumno)
+                            st.markdown(f"**👤 Trabajo de {html_lib.escape(alumno)}:**")
+                            st.info(data["text"])
+                except Exception:
+                    pass
 
-        rows_proj, _, _ = _zumi_pg_bridge_sync(sala_clean, "__viewer__", "", 0)
-        for item in reversed(rows_proj):
-            try:
-                data = json.loads(item["json"])
-                if data.get("type") == "proj_img" and data.get("data"):
-                    st.success(f"📡 Proyectando material de **{html_lib.escape(str(data.get('name', 'CEI')))}**:")
-                    st.image(data["data"], use_container_width=True)
-                    break
-            except Exception:
-                pass
 
 
 
