@@ -445,7 +445,7 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
         except Exception:
             pass
 
-Depurar: @st.cache_resource
+@st.cache_resource
 def _mount_zumi_tornado_signal_route():
     """Monta /zumi_api al inicio del router Tornado de Streamlit para prioridad absoluta."""
     try:
