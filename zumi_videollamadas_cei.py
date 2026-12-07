@@ -466,8 +466,9 @@ def _render_sala_webrtc_zumi(
     # Sin &webcam&mic forzados al inicio para que Safari/Chrome en Mac permita elegir cámara sin lanzar Camera failed to load
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=30&quality=1"
+        f"&webcam&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=30&quality=1"
     )
+
 
     st.markdown(
         f"""
