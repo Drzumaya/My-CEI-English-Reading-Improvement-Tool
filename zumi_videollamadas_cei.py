@@ -452,7 +452,7 @@ def _render_sala_webrtc_zumi(
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """Aula Virtual Multi-Participante de 1 Solo Clic: Espejo Natural, Pasarela de Compartir Pantalla y Controles CEI."""
+    """Aula Virtual Multi-Participante de 1 Solo Clic (Espejo Natural + Pantalla Compartida Segura + Chat/Pizarra CEI)."""
     from urllib.parse import quote
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
@@ -460,30 +460,25 @@ def _render_sala_webrtc_zumi(
     room_code = f"CEIZUMI_{sala_clean}"
     label_url = quote(str(nombre_participante or "Participante CEI"))
     director_flag = "&director" if es_moderador else ""
+    share_flags = "&screenshare&ssb&maxframerate=30" if es_moderador else ""
 
-    reset_key = f"zumi_iframe_nonce_{sala_clean}"
+    reset_key = f"zumi_vdo_nonce_{sala_clean}"
     if reset_key not in st.session_state:
         st.session_state[reset_key] = 0
 
-    share_mode_key = f"zumi_share_surface_{sala_clean}"
-    if share_mode_key not in st.session_state:
-        st.session_state[share_mode_key] = "window"
-
-    share_flags = "&screenshare&ssb" if es_moderador else ""
     host_domain = "vdo" + ".ninja"
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}"
-        f"&webcam&mic&mirror&grid{share_flags}&hand&maxframerate=30&quality=1{director_flag}"
+        f"&autostart&webcam&mic&mirror&grid{share_flags}{director_flag}"
         f"&v={st.session_state[reset_key]}"
     )
 
-    # Encabezado institucional + botón de reinicio rápido anti-congelamiento
     col_hdr, col_rst = st.columns([4.2, 1.0])
     with col_hdr:
         st.markdown(
             f"""
             <div style="background:linear-gradient(90deg,#0f172a,#1d4ed8);color:#f8fafc;padding:10px 16px;
-            border-radius:12px;border:1.5px solid #38bdf8;margin-bottom:8px;display:flex;
+            border-radius:12px;border:1.5px solid #38bdf8;margin-bottom:10px;display:flex;
             justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
               <div style="font-weight:800;font-size:14px;">📹 ZUMI CEI • Sala: <span style="color:#38bdf8;">{html_lib.escape(sala_clean)}</span></div>
               <div style="font-size:12px;background:rgba(255,255,255,0.16);padding:4px 12px;border-radius:999px;font-weight:700;">
@@ -498,64 +493,20 @@ def _render_sala_webrtc_zumi(
             st.session_state[reset_key] += 1
             st.rerun()
 
-    # Botón directo de 1 clic (abre en ventana limpia con permisos nativos en Mac/PC y móvil)
-    st.link_button(
-        "🎥 Conectar a la Clase en Vivo (1 Clic • Espejo Natural + Audio/Video HD)",
-        vdo_url,
-        type="primary",
-        use_container_width=True,
-    )
-
-    # Pasarela deslizable visual para compartir ventana/pestaña/pantalla (solo Docente/Anfitrión)
-    if es_moderador:
-        with st.expander("🖥️ Pasarela de Proyección: Elige la ventana o recurso a compartir", expanded=False):
-            st.markdown(
-                """
-                <div style="display:flex;gap:10px;overflow-x:auto;padding:6px 2px 10px 2px;">
-                  <div style="flex:0 0 185px;background:#0f172a;border:1.5px solid #38bdf8;border-radius:12px;padding:12px;color:#f8fafc;text-align:center;">
-                    <div style="font-size:26px;">🪟</div>
-                    <div style="font-weight:800;font-size:13px;margin-top:4px;">Ventana Abierta</div>
-                    <div style="font-size:11px;color:#94a3b8;margin-top:3px;">Ideal en Mac: proyecta PDF, Word o Keynote sin congelar</div>
-                  </div>
-                  <div style="flex:0 0 185px;background:#0f172a;border:1.5px solid #334155;border-radius:12px;padding:12px;color:#f8fafc;text-align:center;">
-                    <div style="font-size:26px;">🌐</div>
-                    <div style="font-weight:800;font-size:13px;margin-top:4px;">Pestaña Web</div>
-                    <div style="font-size:11px;color:#94a3b8;margin-top:3px;">Comparte audio y video de una pestaña de Chrome/Safari</div>
-                  </div>
-                  <div style="flex:0 0 185px;background:#0f172a;border:1.5px solid #334155;border-radius:12px;padding:12px;color:#f8fafc;text-align:center;">
-                    <div style="font-size:26px;">🖥️</div>
-                    <div style="font-weight:800;font-size:13px;margin-top:4px;">Pantalla Completa</div>
-                    <div style="font-size:11px;color:#94a3b8;margin-top:3px;">Minimiza esta pestaña al proyectar para evitar efecto espejo</div>
-                  </div>
-                  <div style="flex:0 0 185px;background:#0f172a;border:1.5px solid #334155;border-radius:12px;padding:12px;color:#f8fafc;text-align:center;">
-                    <div style="font-size:26px;">🔗</div>
-                    <div style="font-weight:800;font-size:13px;margin-top:4px;">Enlace Directo</div>
-                    <div style="font-size:11px;color:#94a3b8;margin-top:3px;">Comparte el enlace de invitación con tu grupo CEI</div>
-                  </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            base_app, _ = _get_zumi_urls_from_secrets()
-            st.code(f"{base_app}/?zumi_sala={sala_clean}", language="text")
-
     col_video, col_tools = st.columns([2.4, 1.0], gap="medium")
 
     with col_video:
-        if hasattr(st, "iframe"):
-            st.iframe(vdo_url, height=altura_px)
-        else:
-            components.html(
-                f"""
-                <iframe
-                  src="{vdo_url}"
-                  allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *"
-                  style="width:100%; height:{altura_px}px; border:1.5px solid #1e293b; border-radius:12px; background:#0b1120;"
-                ></iframe>
-                """,
-                height=altura_px + 10,
-                scrolling=False,
-            )
+        components.html(
+            f"""
+            <iframe
+              src="{vdo_url}"
+              allow="camera; microphone; display-capture; fullscreen; autoplay; clipboard-write"
+              style="width:100%; height:{altura_px}px; border:1.5px solid #1e293b; border-radius:12px; background:#0b1120;"
+            ></iframe>
+            """,
+            height=altura_px + 10,
+            scrolling=False,
+        )
 
     with col_tools:
         tab_chat, tab_board = st.tabs(["💬 Chat en Vivo", "📝 Pizarra CEI"])
