@@ -520,7 +520,7 @@ def _render_sala_webrtc_zumi(
             )
 
 
-
+ 
 def render_centro_zumi_cei(
     usuario_actual: str,
     rol_actual: str = "Estudiante",
