@@ -451,7 +451,7 @@ def _render_sala_webrtc_zumi(
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """APP ZUMI CEI: Aula Virtual Multi-Participante con Marca Propia, Movimiento Natural y Lectura Derecha en Pantalla Compartida."""
+    """APP ZUMI CEI: Aula Virtual con Ventanas Redimensionables/Fullscreen + Compartir Pantalla en Mac/PC y Móvil."""
     from urllib.parse import quote
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
@@ -461,16 +461,16 @@ def _render_sala_webrtc_zumi(
     app_title_url = quote("APP ZUMI CEI")
 
     host_domain = "vdo" + ".ninja"
-    # &title=APP%20ZUMI%20CEI personaliza el nombre; sin &mirror invierte el movimiento local; &ssmirror=0 endereza la lectura de pantalla compartida
+    # &fs y &zoom habilitan ampliar/reducir cada ventana conectada; &screenshare&ssb&pip habilitan pantalla compartida y ventana flotante
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&autostart&webcam&mic&nomirror&ssmirror=0&grid&screenshare&ssb&pip"
+        f"&autostart&webcam&mic&nomirror&ssmirror=0&grid&screenshare&ssb&pip&fs&zoom"
     )
 
     st.markdown(
         f"""
         <div style="background:linear-gradient(90deg,#0f172a,#1d4ed8);color:#f8fafc;padding:10px 16px;
-        border-radius:12px;border:1.5px solid #38bdf8;margin-bottom:10px;display:flex;
+        border-radius:12px;border:1.5px solid #38bdf8;margin-bottom:8px;display:flex;
         justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
           <div style="font-weight:800;font-size:14px;">📹 APP ZUMI CEI • Sala: <span style="color:#38bdf8;">{html_lib.escape(sala_clean)}</span></div>
           <div style="font-size:12px;background:rgba(255,255,255,0.16);padding:4px 12px;border-radius:999px;font-weight:700;">
@@ -481,53 +481,83 @@ def _render_sala_webrtc_zumi(
         unsafe_allow_html=True,
     )
 
-    col_video, col_tools = st.columns([2.4, 1.0], gap="medium")
+    # Barra superior de tamaño de aula (redimensionable) + botón móvil para compartir pantalla nativa
+    c_size, c_mob = st.columns([2.2, 1.3])
+    with c_size:
+        vista_modo = st.radio(
+            "📐 Vista y tamaño de pantalla:",
+            ["Normal (Video + Chat)", "Ampliada (Solo Video XL)", "Compacta"],
+            horizontal=True,
+            key=f"zumi_view_mode_{sala_clean}",
+            label_visibility="collapsed",
+        )
+    with c_mob:
+        st.link_button(
+            "📱 Compartir Pantalla en Móvil / Pantalla Completa",
+            vdo_url,
+            use_container_width=True,
+        )
+
+    if vista_modo == "Ampliada (Solo Video XL)":
+        altura_final = max(altura_px + 180, 840)
+        col_video = st.container()
+        col_tools = None
+    elif vista_modo == "Compacta":
+        altura_final = 460
+        col_video, col_tools = st.columns([2.2, 1.0], gap="medium")
+    else:
+        altura_final = altura_px
+        col_video, col_tools = st.columns([2.4, 1.0], gap="medium")
 
     with col_video:
         components.html(
             f"""
-            <iframe
-              src="{vdo_url}"
-              allow="camera; microphone; display-capture; fullscreen; autoplay; clipboard-write; picture-in-picture"
-              style="width:100%; height:{altura_px}px; border:1.5px solid #1e293b; border-radius:12px; background:#0b1120;"
-            ></iframe>
+            <div style="resize:both; overflow:hidden; width:100%; height:{altura_final}px; min-height:320px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;">
+              <iframe
+                src="{vdo_url}"
+                allow="camera; microphone; display-capture; fullscreen; autoplay; clipboard-write; picture-in-picture"
+                allowfullscreen="true"
+                style="width:100%; height:100%; border:none; background:#0b1120;"
+              ></iframe>
+            </div>
             """,
-            height=altura_px + 10,
+            height=altura_final + 14,
             scrolling=False,
         )
+        st.caption("🔍 **Ampliar / Reducir:** Toca el ícono **⛶** sobre cualquier participante o pantalla compartida para expandirla a pantalla completa, o arrastra la esquina inferior derecha del marco para redimensionar.")
 
-    with col_tools:
-        tab_chat, tab_board = st.tabs(["💬 Chat en Vivo", "📝 Pizarra CEI"])
-        with tab_chat:
-            msg_key = f"zumi_chat_input_{sala_clean}"
-            txt_msg = st.text_input("Escribe un mensaje a la clase:", key=msg_key, placeholder="Mensaje...")
-            if st.button("Enviar al Chat", key=f"btn_chat_{sala_clean}", use_container_width=True):
-                if txt_msg.strip():
-                    _zumi_pg_bridge_sync(
-                        sala_clean=sala_clean,
-                        my_peer_id=str(nombre_participante),
-                        outbox_json=json.dumps([{"type": "chat", "name": nombre_participante, "text": txt_msg.strip()}]),
-                        last_id=0,
-                    )
-                    st.rerun()
+    if col_tools is not None:
+        with col_tools:
+            tab_chat, tab_board = st.tabs(["💬 Chat en Vivo", "📝 Pizarra CEI"])
+            with tab_chat:
+                msg_key = f"zumi_chat_input_{sala_clean}"
+                txt_msg = st.text_input("Escribe un mensaje a la clase:", key=msg_key, placeholder="Mensaje...")
+                if st.button("Enviar al Chat", key=f"btn_chat_{sala_clean}", use_container_width=True):
+                    if txt_msg.strip():
+                        _zumi_pg_bridge_sync(
+                            sala_clean=sala_clean,
+                            my_peer_id=str(nombre_participante),
+                            outbox_json=json.dumps([{"type": "chat", "name": nombre_participante, "text": txt_msg.strip()}]),
+                            last_id=0,
+                        )
+                        st.rerun()
 
-            rows_chat, _, _ = _zumi_pg_bridge_sync(sala_clean, "__viewer__", "", 0)
-            for item in rows_chat[-15:]:
-                try:
-                    data = json.loads(item["json"])
-                    if data.get("type") == "chat":
-                        st.markdown(f"**{html_lib.escape(str(data.get('name', 'CEI')))}:** {html_lib.escape(str(data.get('text', '')))}")
-                except Exception:
-                    pass
+                rows_chat, _, _ = _zumi_pg_bridge_sync(sala_clean, "__viewer__", "", 0)
+                for item in rows_chat[-15:]:
+                    try:
+                        data = json.loads(item["json"])
+                        if data.get("type") == "chat":
+                            st.markdown(f"**{html_lib.escape(str(data.get('name', 'CEI')))}:** {html_lib.escape(str(data.get('text', '')))}")
+                    except Exception:
+                        pass
 
-        with tab_board:
-            st.text_area(
-                "Notas o vocabulario de la sesión:",
-                height=240,
-                key=f"zumi_board_{sala_clean}",
-                placeholder="Escribe aquí vocabulario, reglas gramaticales o instrucciones...",
-            )
-
+            with tab_board:
+                st.text_area(
+                    "Notas o vocabulario de la sesión:",
+                    height=240,
+                    key=f"zumi_board_{sala_clean}",
+                    placeholder="Escribe aquí vocabulario, reglas gramaticales o instrucciones...",
+                )
 
 
 
