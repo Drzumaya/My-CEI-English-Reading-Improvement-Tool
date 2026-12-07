@@ -451,7 +451,8 @@ def _render_sala_webrtc_zumi(
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """APP ZUMI CEI: Aula Virtual con Ventanas Redimensionables/Fullscreen + Compartir Pantalla en Mac/PC y Móvil."""
+    """APP ZUMI CEI: Aula Virtual con Movimiento Natural, Ventanas Redimensionables y Proyector Móvil Instantáneo."""
+    import base64
     from urllib.parse import quote
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
@@ -461,10 +462,10 @@ def _render_sala_webrtc_zumi(
     app_title_url = quote("APP ZUMI CEI")
 
     host_domain = "vdo" + ".ninja"
-    # &fs y &zoom habilitan ampliar/reducir cada ventana conectada; &screenshare&ssb&pip habilitan pantalla compartida y ventana flotante
+    # &mirror = sentido natural de espejo en cámaras; &ssmirror=0 = lectura derecha en pantalla compartida
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&autostart&webcam&mic&nomirror&ssmirror=0&grid&screenshare&ssb&pip&fs&zoom"
+        f"&autostart&webcam&mic&mirror&ssmirror=0&grid&screenshare&ssb&pip&fs&zoom"
     )
 
     st.markdown(
@@ -481,7 +482,6 @@ def _render_sala_webrtc_zumi(
         unsafe_allow_html=True,
     )
 
-    # Barra superior de tamaño de aula (redimensionable) + botón móvil para compartir pantalla nativa
     c_size, c_mob = st.columns([2.2, 1.3])
     with c_size:
         vista_modo = st.radio(
@@ -493,7 +493,7 @@ def _render_sala_webrtc_zumi(
         )
     with c_mob:
         st.link_button(
-            "📱 Compartir Pantalla en Móvil / Pantalla Completa",
+            "🖥️ Abrir en Ventana Completa / Proyectar",
             vdo_url,
             use_container_width=True,
         )
@@ -524,11 +524,11 @@ def _render_sala_webrtc_zumi(
             height=altura_final + 14,
             scrolling=False,
         )
-        st.caption("🔍 **Ampliar / Reducir:** Toca el ícono **⛶** sobre cualquier participante o pantalla compartida para expandirla a pantalla completa, o arrastra la esquina inferior derecha del marco para redimensionar.")
+        st.caption("🔍 **Ampliar / Reducir:** Toca **⛶** sobre cualquier participante o pantalla compartida para expandirla, o arrastra la esquina inferior derecha del marco para redimensionar.")
 
     if col_tools is not None:
         with col_tools:
-            tab_chat, tab_board = st.tabs(["💬 Chat en Vivo", "📝 Pizarra CEI"])
+            tab_chat, tab_board = st.tabs(["💬 Chat en Vivo", "📱 Proyector / Pizarra"])
             with tab_chat:
                 msg_key = f"zumi_chat_input_{sala_clean}"
                 txt_msg = st.text_input("Escribe un mensaje a la clase:", key=msg_key, placeholder="Mensaje...")
@@ -552,13 +552,41 @@ def _render_sala_webrtc_zumi(
                         pass
 
             with tab_board:
+                st.caption("📱 **Desde celular o Mac:** Sube una foto/captura para proyectarla al instante a toda la sala.")
+                up_img = st.file_uploader(
+                    "Proyectar imagen o captura:",
+                    type=["png", "jpg", "jpeg", "webp"],
+                    key=f"zumi_proj_img_{sala_clean}",
+                )
+                if up_img is not None:
+                    b64_str = base64.b64encode(up_img.getvalue()).decode("ascii")
+                    mime_t = up_img.type or "image/png"
+                    if st.button("📡 Proyectar a Toda la Clase", key=f"btn_proj_{sala_clean}", use_container_width=True):
+                        _zumi_pg_bridge_sync(
+                            sala_clean=sala_clean,
+                            my_peer_id=str(nombre_participante),
+                            outbox_json=json.dumps([{"type": "proj_img", "name": nombre_participante, "data": f"data:{mime_t};base64,{b64_str}"}]),
+                            last_id=0,
+                        )
+                        st.rerun()
+
+                rows_proj, _, _ = _zumi_pg_bridge_sync(sala_clean, "__viewer__", "", 0)
+                for item in reversed(rows_proj):
+                    try:
+                        data = json.loads(item["json"])
+                        if data.get("type") == "proj_img" and data.get("data"):
+                            st.info(f"📡 Proyectando: **{html_lib.escape(str(data.get('name', 'CEI')))}**")
+                            st.image(data["data"], use_container_width=True)
+                            break
+                    except Exception:
+                        pass
+
                 st.text_area(
                     "Notas o vocabulario de la sesión:",
-                    height=240,
+                    height=160,
                     key=f"zumi_board_{sala_clean}",
                     placeholder="Escribe aquí vocabulario, reglas gramaticales o instrucciones...",
                 )
-
 
 
  
