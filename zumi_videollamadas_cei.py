@@ -467,46 +467,41 @@ def _render_sala_webrtc_zumi(
         st.session_state[reset_key] = 0
 
     host_domain = "vdo" + ".ninja"
-    vdo_url = (
+    vdo_url_direct = (
         f"https://{host_domain}/?room={room_code}&label={label_url}"
         f"&autostart&webcam&mic&mirror&grid{share_flags}{director_flag}"
         f"&v={st.session_state[reset_key]}"
     )
+    vdo_url_embed = (
+        f"https://{host_domain}/?room={room_code}&label={label_url}"
+        f"&webcam&mic&mirror&grid{share_flags}{director_flag}"
+        f"&v={st.session_state[reset_key]}"
+    )
 
-    col_hdr, col_rst = st.columns([4.2, 1.0])
-    with col_hdr:
-        st.markdown(
-            f"""
-            <div style="background:linear-gradient(90deg,#0f172a,#1d4ed8);color:#f8fafc;padding:10px 16px;
-            border-radius:12px;border:1.5px solid #38bdf8;margin-bottom:10px;display:flex;
-            justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-              <div style="font-weight:800;font-size:14px;">📹 ZUMI CEI • Sala: <span style="color:#38bdf8;">{html_lib.escape(sala_clean)}</span></div>
-              <div style="font-size:12px;background:rgba(255,255,255,0.16);padding:4px 12px;border-radius:999px;font-weight:700;">
-                {rol_txt}: {html_lib.escape(str(nombre_participante or "Participante CEI"))}
-              </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with col_rst:
-        if st.button("🔄 Reiniciar Video", key=f"btn_rst_{sala_clean}", use_container_width=True):
-            st.session_state[reset_key] += 1
-            st.rerun()
+    st.link_button(
+        "🎥 Abrir Aula en Ventana Limpia (1 Clic • Recomendado en Mac para Cámara y Pantalla HD)",
+        vdo_url_direct,
+        type="primary",
+        use_container_width=True,
+    )
 
     col_video, col_tools = st.columns([2.4, 1.0], gap="medium")
 
     with col_video:
-        components.html(
-            f"""
-            <iframe
-              src="{vdo_url}"
-              allow="camera; microphone; display-capture; fullscreen; autoplay; clipboard-write"
-              style="width:100%; height:{altura_px}px; border:1.5px solid #1e293b; border-radius:12px; background:#0b1120;"
-            ></iframe>
-            """,
-            height=altura_px + 10,
-            scrolling=False,
-        )
+        if hasattr(st, "iframe"):
+            st.iframe(vdo_url_embed, height=altura_px)
+        else:
+            components.html(
+                f"""
+                <iframe
+                  src="{vdo_url_embed}"
+                  allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *"
+                  style="width:100%; height:{altura_px}px; border:1.5px solid #1e293b; border-radius:12px; background:#0b1120;"
+                ></iframe>
+                """,
+                height=altura_px + 10,
+                scrolling=False,
+            )
 
     with col_tools:
         tab_chat, tab_board = st.tabs(["💬 Chat en Vivo", "📝 Pizarra CEI"])
