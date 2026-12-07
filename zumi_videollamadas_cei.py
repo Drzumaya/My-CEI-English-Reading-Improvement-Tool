@@ -963,8 +963,14 @@ def _render_sala_webrtc_zumi(
           const out = p.__zumiOutQueue.splice(0, 25);
           const inp = p.document.querySelector('input[aria-label="zumi_bridge_io"]');
           if (inp) {{
-            inp.style.display = 'none';
-            if (inp.parentElement) inp.parentElement.style.display = 'none';
+            inp.style.opacity = '0';
+            inp.style.height = '1px';
+            inp.style.pointerEvents = 'none';
+            if (inp.parentElement) {{
+              inp.parentElement.style.opacity = '0';
+              inp.parentElement.style.height = '1px';
+              inp.parentElement.style.overflow = 'hidden';
+            }}
             const nextVal = out.length > 0 ? JSON.stringify(out) : '';
             if (inp.value !== nextVal) {{
               const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -972,7 +978,6 @@ def _render_sala_webrtc_zumi(
               inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
               inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
               inp.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }}));
-              inp.blur();
             }}
           }}
         }})();
