@@ -445,25 +445,26 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
         except Exception:
             pass
 
-
 def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """Aula Virtual Multi-Participante de 1 Solo Clic (Espejo Natural + Pantalla Compartida + Ventana Flotante Tipo Zoom)."""
+    """APP ZUMI CEI: Aula Virtual Multi-Participante con Marca Propia, Movimiento Natural y Lectura Derecha en Pantalla Compartida."""
     from urllib.parse import quote
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
     rol_txt = "🎓 Anfitrión / Docente CEI" if es_moderador else "👤 Estudiante CEI"
     room_code = f"CEIZUMI_{sala_clean}"
     label_url = quote(str(nombre_participante or "Participante CEI"))
+    app_title_url = quote("APP ZUMI CEI")
 
     host_domain = "vdo" + ".ninja"
+    # &title=APP%20ZUMI%20CEI personaliza el nombre; sin &mirror invierte el movimiento local; &ssmirror=0 endereza la lectura de pantalla compartida
     vdo_url = (
-        f"https://{host_domain}/?room={room_code}&label={label_url}"
-        f"&autostart&webcam&mic&mirror&grid&screenshare&ssb&pip"
+        f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
+        f"&autostart&webcam&mic&nomirror&ssmirror=0&grid&screenshare&ssb&pip"
     )
 
     st.markdown(
@@ -471,7 +472,7 @@ def _render_sala_webrtc_zumi(
         <div style="background:linear-gradient(90deg,#0f172a,#1d4ed8);color:#f8fafc;padding:10px 16px;
         border-radius:12px;border:1.5px solid #38bdf8;margin-bottom:10px;display:flex;
         justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <div style="font-weight:800;font-size:14px;">📹 ZUMI CEI • Sala: <span style="color:#38bdf8;">{html_lib.escape(sala_clean)}</span></div>
+          <div style="font-weight:800;font-size:14px;">📹 APP ZUMI CEI • Sala: <span style="color:#38bdf8;">{html_lib.escape(sala_clean)}</span></div>
           <div style="font-size:12px;background:rgba(255,255,255,0.16);padding:4px 12px;border-radius:999px;font-weight:700;">
             {rol_txt}: {html_lib.escape(str(nombre_participante or "Participante CEI"))}
           </div>
@@ -481,7 +482,6 @@ def _render_sala_webrtc_zumi(
     )
 
     col_video, col_tools = st.columns([2.4, 1.0], gap="medium")
-
 
     with col_video:
         components.html(
@@ -527,6 +527,7 @@ def _render_sala_webrtc_zumi(
                 key=f"zumi_board_{sala_clean}",
                 placeholder="Escribe aquí vocabulario, reglas gramaticales o instrucciones...",
             )
+
 
 
 
