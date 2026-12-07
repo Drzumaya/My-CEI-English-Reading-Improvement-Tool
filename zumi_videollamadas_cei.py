@@ -430,7 +430,9 @@ def _render_sala_webrtc_zumi(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://jsdelivr.net"></script>
 <script src="https://unpkg.com"></script>
+
 
 
 <style>
@@ -545,49 +547,47 @@ def _render_sala_webrtc_zumi(
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
-    let wsRelay = null;
+    let supaChan = null;
 
     function startWssChannel() {{
-      if (!CF_SIGNAL_BASE) {{
-        setPill('⚠️ Falta CF_SIGNALS_URL en Secrets', '#b91c1c');
-        return;
+      if (supaChan || typeof supabase === 'undefined' || !SUPA_KEY) return;
+      try {{
+        const sb = supabase.createClient('{supa_url_js}', SUPA_KEY);
+        supaChan = sb.channel('zumi_room_' + SALA_ID, {{
+          config: {{ broadcast: {{ self: false }} }}
+        }});
+        supaChan
+          .on('broadcast', {{ event: 'sig' }}, async (resp) => {{
+            const m = resp && resp.payload;
+            if (!m || m.from === MY_ID) return;
+            if (m.to && m.to !== MY_ID) return;
+            rxCount++;
+            await processMsg(m);
+          }})
+          .subscribe((status) => {{
+            if (status === 'SUBSCRIBED') {{
+              setPill('🟢 Enlace Global (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+              postSignal({{ type: 'join' }});
+            }}
+          }});
+      }} catch (e) {{
+        setPill('⚠️ Error Realtime', '#b91c1c');
       }}
-      if (wsRelay && (wsRelay.readyState === WebSocket.OPEN || wsRelay.readyState === WebSocket.CONNECTING)) return;
-      const wsUrl = CF_SIGNAL_BASE.replace(/^http/, 'ws') + '/?room=' + encodeURIComponent(SALA_ID);
-      wsRelay = new WebSocket(wsUrl);
-      wsRelay.onopen = () => {{
-        setPill('🟢 Enlace WS (' + MY_ID.slice(0, 7) + ')', '#16a34a');
-        postSignal({{ type: 'join' }});
-      }};
-      wsRelay.onmessage = async (ev) => {{
-        let m = null;
-        try {{ m = JSON.parse(ev.data); }} catch (e) {{ return; }}
-        if (!m || m.from === MY_ID) return;
-        if (m.to && m.to !== MY_ID) return;
-        rxCount++;
-        await processMsg(m);
-      }};
-      wsRelay.onerror = () => {{
-        setPill('⚠️ Error WS Worker', '#b91c1c');
-      }};
-      wsRelay.onclose = () => {{
-        setTimeout(startWssChannel, 2000);
-      }};
     }}
 
     function postSignal(payload) {{
+      if (!supaChan) return;
       const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
-      if (wsRelay && wsRelay.readyState === WebSocket.OPEN) {{
-        try {{
-          wsRelay.send(JSON.stringify(full));
-          txCount++;
-        }} catch (e) {{}}
-      }}
+      try {{
+        supaChan.send({{ type: 'broadcast', event: 'sig', payload: full }});
+        txCount++;
+      }} catch (e) {{}}
     }}
 
     async function pollSignals() {{
-      if (!wsRelay || wsRelay.readyState !== WebSocket.OPEN) startWssChannel();
+      if (!supaChan) startWssChannel();
     }}
+
 
     function unlockAudio() {{
       document.querySelectorAll('#videoGrid video').forEach(v => {{
