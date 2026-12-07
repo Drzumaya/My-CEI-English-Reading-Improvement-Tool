@@ -456,7 +456,32 @@ def _render_sala_webrtc_zumi(
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
     rol_txt = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
-    ice_servers = _obtener_ice_servers_cloudflare()
+
+    raw_ice = _obtener_ice_servers_cloudflare()
+    clean_ice = []
+    for srv in (raw_ice if isinstance(raw_ice, list) else []):
+        if not isinstance(srv, dict):
+            continue
+        urls_val = srv.get("urls")
+        if isinstance(urls_val, str):
+            urls_list = [urls_val]
+        elif isinstance(urls_val, list):
+            urls_list = [u for u in urls_val if isinstance(u, str)]
+        else:
+            urls_list = []
+        valid_urls = [
+            u.strip() for u in urls_list
+            if u.strip().startswith(("stun:", "turn:", "turns:")) and "?transport=tcp" not in u
+        ]
+        if valid_urls:
+            entry = {"urls": valid_urls}
+            if srv.get("username"):
+                entry["username"] = str(srv["username"])
+            if srv.get("credential"):
+                entry["credential"] = str(srv["credential"])
+            clean_ice.append(entry)
+    if not clean_ice:
+        clean_ice = [{"urls": ["stun:https://google.com"]}]
 
     st.markdown(
         f"""
@@ -479,7 +504,7 @@ def _render_sala_webrtc_zumi(
         webrtc_streamer(
             key=f"zumi_live_{sala_clean}_{es_moderador}_{nombre_participante}",
             mode=WebRtcMode.SENDRECV,
-            rtc_configuration={"iceServers": ice_servers},
+            rtc_configuration={"iceServers": clean_ice},
             media_stream_constraints={
                 "video": {"width": {"ideal": 1280}, "height": {"ideal": 720}},
                 "audio": True,
