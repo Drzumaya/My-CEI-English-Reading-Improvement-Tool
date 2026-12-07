@@ -445,6 +445,55 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
         except Exception:
             pass
 
+@st.cache_resource
+def _mount_zumi_tornado_signal_route():
+    """Monta el endpoint /zumi_api en el servidor Tornado de Streamlit (same-origin, sin bloqueos móviles)."""
+    try:
+        import gc
+        import tornado.web
+
+        class _ZumiSignalHandler(tornado.web.RequestHandler):
+            def check_xsrf_cookie(self):
+                pass
+
+            def set_default_headers(self):
+                self.set_header("Access-Control-Allow-Origin", "*")
+                self.set_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.set_header("Access-Control-Allow-Headers", "Content-Type")
+                self.set_header("Cache-Control", "no-store")
+
+            def options(self):
+                self.set_status(204)
+                self.finish()
+
+            def get(self):
+                room = re.sub(r"[^a-zA-Z0-9_-]", "", self.get_argument("room", "GENERAL"))
+                peer = re.sub(r"[^a-zA-Z0-9_-]", "", self.get_argument("peer", ""))
+                try:
+                    last_id = int(self.get_argument("last_id", "0"))
+                except Exception:
+                    last_id = 0
+                rows, new_last, st_txt = _zumi_pg_bridge_sync(room, peer, "", last_id)
+                self.set_header("Content-Type", "application/json")
+                self.write(json.dumps({"rows": rows, "last_id": new_last, "status": st_txt}))
+
+            def post(self):
+                room = re.sub(r"[^a-zA-Z0-9_-]", "", self.get_argument("room", "GENERAL"))
+                peer = re.sub(r"[^a-zA-Z0-9_-]", "", self.get_argument("peer", ""))
+                raw_body = self.request.body.decode("utf-8", errors="ignore")
+                _, _, st_txt = _zumi_pg_bridge_sync(room, peer, raw_body, 0)
+                self.set_header("Content-Type", "application/json")
+                self.write(json.dumps({"ok": True, "status": st_txt}))
+
+        for obj in gc.get_objects():
+            if isinstance(obj, tornado.web.Application):
+                if not getattr(obj, "_zumi_api_mounted", False):
+                    obj.add_handlers(r".*", [(r"/zumi_api", _ZumiSignalHandler)])
+                    obj._zumi_api_mounted = True
+        return True
+    except Exception:
+        return False
+
 
 def _render_sala_webrtc_zumi(
     codigo_sala: str,
@@ -452,9 +501,10 @@ def _render_sala_webrtc_zumi(
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """Motor WebRTC Multi-Participante Nativo con Puente Unificado Python-PostgreSQL + Cloudflare TURN."""
+    """Motor WebRTC Multi-Participante Nativo con Ruta Same-Origin /zumi_api + Cloudflare TURN."""
     import os
 
+    _mount_zumi_tornado_signal_route()
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
 
     peer_ss_key = f"zumi_fixed_peer_{sala_clean}_{es_moderador}"
@@ -596,31 +646,48 @@ def _render_sala_webrtc_zumi(
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
-    const localOutbox = [];
+    let lastSigId = 0, outBuf = [], postingNow = false;
+    const API_BASE = (function() {{
+      try {{ return window.parent.location.origin + '/zumi_api'; }}
+      catch (e) {{ return '/zumi_api'; }}
+    }})();
 
     function startWssChannel() {{
       setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
       postSignal({{ type: 'join' }});
     }}
 
-    function postSignal(payload) {{
-      const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
-      localOutbox.push(full);
-      if (localOutbox.length > 40) localOutbox.splice(0, localOutbox.length - 40);
-      try {{
-        window.parent.postMessage({{ type: 'ZUMI_OUTBOX', pkts: localOutbox.splice(0, 25) }}, '*');
-      }} catch (e) {{}}
+    async function flushOutBuf() {{
+      if (postingNow || outBuf.length === 0) return;
+      postingNow = true;
+      while (outBuf.length > 0) {{
+        const batch = outBuf.splice(0, 20);
+        try {{
+          await fetch(API_BASE + '?room=' + encodeURIComponent(SALA_ID) + '&peer=' + encodeURIComponent(MY_ID), {{
+            method: 'POST',
+            headers: {{ 'Content-Type': 'application/json' }},
+            body: JSON.stringify(batch)
+          }});
+        }} catch (e) {{}}
+      }}
+      postingNow = false;
     }}
 
-    window.addEventListener('message', async (ev) => {{
-      const d = ev.data;
-      if (!d) return;
-      if (d.type === 'ZUMI_PULL_OUTBOX' && localOutbox.length > 0) {{
-        try {{
-          window.parent.postMessage({{ type: 'ZUMI_OUTBOX', pkts: localOutbox.splice(0, 25) }}, '*');
-        }} catch (e) {{}}
-      }} else if (d.type === 'ZUMI_INBOX' && Array.isArray(d.rows)) {{
-        for (const pkt of d.rows) {{
+    function postSignal(payload) {{
+      const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
+      outBuf.push(full);
+      flushOutBuf();
+    }}
+
+    async function pollSignals() {{
+      try {{
+        const url = API_BASE + '?room=' + encodeURIComponent(SALA_ID) + '&peer=' + encodeURIComponent(MY_ID) + '&last_id=' + lastSigId + '&t=' + Date.now();
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.last_id && data.last_id > lastSigId) lastSigId = data.last_id;
+        const rows = data.rows || [];
+        for (const pkt of rows) {{
           if (!pkt) continue;
           if (pkt.id && seenSigIds.has(pkt.id)) continue;
           if (pkt.id) seenSigIds.add(pkt.id);
@@ -630,12 +697,6 @@ def _render_sala_webrtc_zumi(
           if (m.to && m.to !== MY_ID) continue;
           await processMsg(m);
         }}
-      }}
-    }});
-
-    async function pollSignals() {{
-      try {{
-        window.parent.postMessage({{ type: 'ZUMI_PULL_REQ' }}, '*');
       }} catch (e) {{}}
     }}
 
