@@ -510,7 +510,7 @@ def _render_sala_webrtc_zumi(
                 "audio": True,
             },
             async_processing=True,
-        )
+        ) 
 
     with col_tools:
         tab_chat, tab_board = st.tabs(["💬 Chat en Vivo", "📝 Pizarra CEI"])
