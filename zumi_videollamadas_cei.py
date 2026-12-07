@@ -548,45 +548,69 @@ def _render_sala_webrtc_zumi(
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
-    let supaChan = null;
+    let supaWs = null, hbTimer = null;
 
     function startWssChannel() {{
-      if (supaChan || typeof supabase === 'undefined' || !SUPA_KEY) return;
-      try {{
-        const sb = supabase.createClient('{supa_url_js}', SUPA_KEY);
-        supaChan = sb.channel('zumi_room_' + SALA_ID, {{
-          config: {{ broadcast: {{ self: false }} }}
-        }});
-        supaChan
-          .on('broadcast', {{ event: 'sig' }}, async (resp) => {{
-            const m = resp && resp.payload;
-            if (!m || m.from === MY_ID) return;
-            if (m.to && m.to !== MY_ID) return;
-            rxCount++;
-            await processMsg(m);
-          }})
-          .subscribe((status) => {{
-            if (status === 'SUBSCRIBED') {{
-              setPill('🟢 Enlace Global (' + MY_ID.slice(0, 7) + ')', '#16a34a');
-              postSignal({{ type: 'join' }});
-            }}
-          }});
-      }} catch (e) {{
-        setPill('⚠️ Error Realtime', '#b91c1c');
+      if (!SUPA_KEY) {{
+        setPill('⚠️ Falta SUPABASE_ANON_KEY', '#b91c1c');
+        return;
       }}
+      if (supaWs && (supaWs.readyState === WebSocket.OPEN || supaWs.readyState === WebSocket.CONNECTING)) return;
+      const wsBase = '{supa_url_js}'.replace(/^http/, 'ws');
+      const wsUrl = wsBase + '/realtime/v1/websocket?apikey=' + encodeURIComponent(SUPA_KEY) + '&vsn=1.0.0';
+      supaWs = new WebSocket(wsUrl);
+      const topic = 'realtime:zumi_' + SALA_ID;
+
+      supaWs.onopen = () => {{
+        supaWs.send(JSON.stringify({{
+          topic: topic,
+          event: 'phx_join',
+          payload: {{ config: {{ broadcast: {{ self: false }} }} }},
+          ref: '1'
+        }}));
+        setPill('🟢 Enlace Global (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+        postSignal({{ type: 'join' }});
+        clearInterval(hbTimer);
+        hbTimer = setInterval(() => {{
+          if (supaWs && supaWs.readyState === WebSocket.OPEN) {{
+            supaWs.send(JSON.stringify({{ topic: 'phoenix', event: 'heartbeat', payload: {{}}, ref: String(Date.now()) }}));
+          }}
+        }}, 20000);
+      }};
+
+      supaWs.onmessage = async (ev) => {{
+        let pkt = null;
+        try {{ pkt = JSON.parse(ev.data); }} catch (e) {{ return; }}
+        if (pkt && pkt.event === 'broadcast' && pkt.payload && pkt.payload.payload) {{
+          const m = pkt.payload.payload;
+          if (!m || m.from === MY_ID) return;
+          if (m.to && m.to !== MY_ID) return;
+          rxCount++;
+          await processMsg(m);
+        }}
+      }};
+
+      supaWs.onclose = () => {{
+        setTimeout(startWssChannel, 2500);
+      }};
     }}
 
     function postSignal(payload) {{
-      if (!supaChan) return;
+      if (!supaWs || supaWs.readyState !== WebSocket.OPEN) return;
       const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
       try {{
-        supaChan.send({{ type: 'broadcast', event: 'sig', payload: full }});
+        supaWs.send(JSON.stringify({{
+          topic: 'realtime:zumi_' + SALA_ID,
+          event: 'broadcast',
+          payload: {{ type: 'broadcast', event: 'sig', payload: full }},
+          ref: String(Date.now())
+        }}));
         txCount++;
       }} catch (e) {{}}
     }}
 
     async function pollSignals() {{
-      if (!supaChan) startWssChannel();
+      if (!supaWs || supaWs.readyState !== WebSocket.OPEN) startWssChannel();
     }}
 
 
