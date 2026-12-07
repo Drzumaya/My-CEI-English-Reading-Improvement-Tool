@@ -451,7 +451,7 @@ def _render_sala_webrtc_zumi(
     es_moderador: bool = False,
     altura_px: int = 720,
 ):
-    """ZUMI de CEI: Aula Virtual con st.iframe Nativo + Cámara Mac/Móvil + Proyector Móvil Instantáneo."""
+    """ZUMI de CEI: Aula Virtual con st.iframe Directo (Cámara Mac/Móvil sin bloqueos + Proyector Móvil)."""
     import base64
     from urllib.parse import quote
 
@@ -463,9 +463,10 @@ def _render_sala_webrtc_zumi(
     app_title_url = quote("ZUMI de CEI")
 
     host_domain = "vdo" + ".ninja"
+    # Sin &webcam&mic forzados al inicio para que Safari/Chrome en Mac permita elegir cámara sin lanzar Camera failed to load
     vdo_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&webcam&mic&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=30&quality=1"
+        f"&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=30&quality=1"
     )
 
     st.markdown(
@@ -492,36 +493,18 @@ def _render_sala_webrtc_zumi(
 
     altura_final = 900 if "XL" in vista_modo else (500 if "Compacta" in vista_modo else altura_px)
 
-    stage_html = f"""<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><style>*{{box-sizing:border-box;margin:0;padding:0;}}html,body{{width:100%;height:100%;overflow:hidden;background:#0b1120;}}</style></head>
-<body>
-  <div id="zumiStage" style="position:relative; width:100%; height:100%; border:1.5px solid #38bdf8; border-radius:12px; overflow:hidden; background:#0b1120;">
-    <div style="position:absolute; top:10px; left:12px; right:12px; z-index:50; display:flex; justify-content:space-between; align-items:center; pointer-events:none;">
-      <span style="background:linear-gradient(90deg,#0f172a,#1d4ed8); color:#f8fafc; padding:5px 12px; border-radius:999px; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; font-size:12px; font-weight:800; border:1px solid #38bdf8; box-shadow:0 2px 8px rgba(0,0,0,0.45);">
-        📹 ZUMI de CEI • {html_lib.escape(sala_clean)}
-      </span>
-      <button type="button" onclick="var el=document.getElementById('zumiStage'); if(!document.fullscreenElement){{el.requestFullscreen().catch(function(){{}});}}else{{document.exitFullscreen();}}" style="pointer-events:auto; background:#1d4ed8; color:#fff; border:1px solid #60a5fa; border-radius:999px; padding:5px 12px; font-size:11.5px; font-weight:800; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,0.45);">
-        ⛶ Pantalla Completa ZUMI
-      </button>
-    </div>
-    <iframe
-      src="{vdo_url}"
-      allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; picture-in-picture *"
-      allowfullscreen="true"
-      style="width:100%; height:100%; border:none; background:#0b1120;"
-    ></iframe>
-  </div>
-</body>
-</html>"""
-
+    # st.iframe recibe directamente la URL vdo_url (sin doble iframe)
     if hasattr(st, "iframe"):
-        st.iframe(stage_html, height=altura_final + 8)
+        st.iframe(vdo_url, height=altura_final)
     else:
-        components.html(stage_html, height=altura_final + 8, scrolling=False)
+        components.html(
+            f'<iframe src="{vdo_url}" allow="camera; microphone; display-capture; fullscreen; autoplay" style="width:100%;height:{altura_final}px;border:none;border-radius:12px;"></iframe>',
+            height=altura_final + 6,
+            scrolling=False,
+        )
 
-    with st.expander("📱 Compartir Foto, Captura o Documento desde Celular / Tablet (Alternativa a Pantalla Completa)", expanded=False):
-        st.caption("En celulares Android/iOS, el sistema bloquea transmitir toda la pantalla desde el navegador; sube aquí una foto o captura para proyectarla al instante a toda la sala:")
+    with st.expander("📱 Compartir Foto, Cuaderno o Captura desde Celular / Tablet (En los teléfonos el sistema bloquea compartir pantalla)", expanded=False):
+        st.caption("En Android/iOS, los navegadores bloquean transmitir la pantalla completa; sube aquí una foto o captura para proyectarla al instante a toda la clase:")
         up_img = st.file_uploader(
             "Seleccionar imagen o captura:",
             type=["png", "jpg", "jpeg", "webp"],
@@ -549,6 +532,7 @@ def _render_sala_webrtc_zumi(
                     break
             except Exception:
                 pass
+
 
 
 
