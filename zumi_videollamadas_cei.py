@@ -538,7 +538,7 @@ def _render_sala_webrtc_zumi(
                 key=f"zumi_board_{sala_clean}",
                 placeholder="Escribe aquí vocabulario, reglas gramaticales o instrucciones...",
             )
-
+ 
  
 def render_centro_zumi_cei(
     usuario_actual: str,
