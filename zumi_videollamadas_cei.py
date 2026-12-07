@@ -545,64 +545,48 @@ def _render_sala_webrtc_zumi(
     function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
     function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
 
+    let wsRelay = null;
+
     function startWssChannel() {{
-      if (!CF_SIGNAL_URL) {{
+      if (!CF_SIGNAL_BASE) {{
         setPill('⚠️ Falta CF_SIGNALS_URL en Secrets', '#b91c1c');
         return;
       }}
-      setPill('🟢 Enlace Activo (' + MY_ID.slice(0, 7) + ')', '#16a34a');
-      postSignal({{ type: 'join' }});
-    }}
-
-    const postQueue = [];
-    let isPosting = false;
-
-    async function flushPostQueue() {{
-      if (isPosting || !CF_SIGNAL_URL) return;
-      isPosting = true;
-      while (postQueue.length > 0) {{
-        const full = postQueue.shift();
-        try {{
-          const res = await fetch(CF_SIGNAL_URL, {{
-            method: 'POST',
-            headers: {{ 'Content-Type': 'application/json' }},
-            body: JSON.stringify(full)
-          }});
-          if (res.ok) txCount++;
-          else setPill('⚠️ Worker POST ' + res.status, '#b91c1c');
-        }} catch (e) {{
-          setPill('⚠️ Error red Worker', '#b91c1c');
-        }}
-        await new Promise(r => setTimeout(r, 120));
-      }}
-      isPosting = false;
+      if (wsRelay && (wsRelay.readyState === WebSocket.OPEN || wsRelay.readyState === WebSocket.CONNECTING)) return;
+      const wsUrl = CF_SIGNAL_BASE.replace(/^http/, 'ws') + '/?room=' + encodeURIComponent(SALA_ID);
+      wsRelay = new WebSocket(wsUrl);
+      wsRelay.onopen = () => {{
+        setPill('🟢 Enlace WS (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+        postSignal({{ type: 'join' }});
+      }};
+      wsRelay.onmessage = async (ev) => {{
+        let m = null;
+        try {{ m = JSON.parse(ev.data); }} catch (e) {{ return; }}
+        if (!m || m.from === MY_ID) return;
+        if (m.to && m.to !== MY_ID) return;
+        rxCount++;
+        await processMsg(m);
+      }};
+      wsRelay.onerror = () => {{
+        setPill('⚠️ Error WS Worker', '#b91c1c');
+      }};
+      wsRelay.onclose = () => {{
+        setTimeout(startWssChannel, 2000);
+      }};
     }}
 
     function postSignal(payload) {{
-      if (!CF_SIGNAL_URL) return;
       const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
-      postQueue.push(full);
-      flushPostQueue();
+      if (wsRelay && wsRelay.readyState === WebSocket.OPEN) {{
+        try {{
+          wsRelay.send(JSON.stringify(full));
+          txCount++;
+        }} catch (e) {{}}
+      }}
     }}
 
     async function pollSignals() {{
-      if (!CF_SIGNAL_URL) return;
-      try {{
-        const res = await fetch(CF_SIGNAL_URL + '&t=' + Date.now());
-        if (!res.ok) {{ setPill('⚠️ Worker GET ' + res.status, '#b91c1c'); return; }}
-        const rows = await res.json();
-        for (const m of rows) {{
-          if (!m || m.from === MY_ID) continue;
-          if (m._id && seenCfIds.has(m._id)) continue;
-          if (m._id) seenCfIds.add(m._id);
-          if (m.to && m.to !== MY_ID) continue;
-          rxCount++;
-          await processMsg(m);
-        }}
-        if (Object.keys(pcs).length === 0) {{
-          setPill('🟢 Enlace (' + MY_ID.slice(0, 7) + ') ↑' + txCount + ' ↓' + rxCount, '#16a34a');
-        }}
-      }} catch (e) {{}}
+      if (!wsRelay || wsRelay.readyState !== WebSocket.OPEN) startWssChannel();
     }}
 
     function unlockAudio() {{
