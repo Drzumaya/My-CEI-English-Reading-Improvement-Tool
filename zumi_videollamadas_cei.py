@@ -482,7 +482,7 @@ def _render_sala_webrtc_zumi(
             clean_ice.append(entry)
     if not clean_ice:
         clean_ice = [{"urls": ["stun:https://google.com"]}]
-
+ 
     st.markdown(
         f"""
         <div style="background:linear-gradient(90deg,#0f172a,#1d4ed8);color:#f8fafc;padding:10px 16px;
