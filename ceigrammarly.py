@@ -6207,7 +6207,7 @@ if not tiene_leccion_activa:
                         st.rerun()
                 with c_edu_cal:
                     if st.button(
-                        "📊 Ver Calificaciones y Progreso",
+                        "📊 Mis Calificaciones y Progreso",
                         type="secondary",
                         width="stretch",
                         key="btn_inside_edu_view_grades"
@@ -6227,6 +6227,7 @@ if not tiene_leccion_activa:
                             st.session_state["active_student_workspace"] = "📊 Mis Calificaciones y Progreso"
                             st.session_state["sb_stage5_student_mod"] = "📊 Mis Calificaciones y Progreso"
                         st.rerun()
+
 
 
 # Si un Docente abrió MI PORTAL DOCENTE CEI (o entró desde la App Móvil Docentes), renderizarlo directamente
@@ -7486,6 +7487,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                 "👥 Inscripción y Padrón",
                 "📚 Ver Lecciones Creadas",
             ]
+
 
             if is_owner or can("Gestionar_Compliance_Legal"):
                 opciones_p_adm.append("⚖️ Compliance y Vigilancia Legal")
