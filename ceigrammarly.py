@@ -1364,6 +1364,7 @@ def load_lessons_history_pg() -> list[dict]:
     except Exception:
         return []
 
+@st.cache_data(ttl=45, show_spinner=False)
 def fetch_student_gradebook_pg(target_usuario: str) -> dict:
     """Calcula promedios y rúbrica oficial (Quiz 35%, Audio 25%, Video 25%, Resumen APA 7 15%)."""
     default_res = {
@@ -1416,6 +1417,7 @@ def fetch_student_gradebook_pg(target_usuario: str) -> dict:
             rows = cur.fetchall()
     except Exception:
         return default_res
+
 
     def _parse_quiz_pct(score_str: str) -> float | None:
         m = re.search(r"\((\d+(?:\.\d+)?)%\)", str(score_str or ""))
