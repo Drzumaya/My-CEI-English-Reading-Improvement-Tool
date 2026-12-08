@@ -10276,7 +10276,15 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                             f"Boletín: {'✅ Activo' if est_r.get('descarga_permitida', True) else '🔒 Pausado'}"
                                         )
                                     with rw2:
-                                        st.link_button("📲 Enviar Aviso WhatsApp", url=wa_link_est or "https://wa.me", width="stretch")
+                                        wa_href = html_lib.escape(wa_link_est or "https://wa.me", quote=True)
+                                        st.markdown(
+                                            f'<a href="{wa_href}" target="_blank" rel="noopener noreferrer" '
+                                            f'style="display:block;width:100%;text-align:center;background:#16a34a;color:#ffffff;'
+                                            f'font-weight:700;font-size:13.5px;padding:9px 12px;border-radius:8px;'
+                                            f'text-decoration:none;border:1px solid #15803d;">📲 Enviar Aviso WhatsApp</a>',
+                                            unsafe_allow_html=True,
+                                        )
+
 
                         if avisos_encontrados == 0:
                             st.info("🟢 Todos los estudiantes se encuentran al corriente en semanas 1 a 3.")
