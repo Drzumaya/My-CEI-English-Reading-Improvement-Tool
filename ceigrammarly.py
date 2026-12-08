@@ -5853,7 +5853,21 @@ with col_logout:
         st.session_state["active_student_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
         st.rerun()
 
-    if puede_ver_qr_hdr:
+    if st.button(
+        "📊 Calificaciones",
+        type="secondary",
+        width="stretch",
+        key="btn_top_header_calificaciones",
+        help="Abrir Visor de Calificaciones y Progreso Académico CEI",
+    ):
+        st.session_state["active_stage_5"] = "PORTAL"
+        st.session_state["show_lesson_creator"] = False
+        st.session_state["creator_missing_fields"] = []
+        st.session_state["active_admin_workspace"] = "📊 Calificaciones y Boletas"
+        st.session_state["active_student_workspace"] = "📊 Mis Calificaciones y Progreso"
+        st.rerun()
+
+   if puede_ver_qr_hdr:
         mostrar_qr_hdr_now = st.toggle(
             "📲 QR Apps",
             value=False,
