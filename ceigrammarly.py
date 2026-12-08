@@ -8213,11 +8213,25 @@ if st.session_state.get("active_student_workspace"):
             )
 
             # Visor Reactivo en Tiempo Real (4 Habilidades + Meta Aprobatoria sin descargar PDF)
-            render_visor_calificacion_tiempo_real_cei(
-                usuario_actual=alumno_actual_ws,
-                puntaje_minimo_aprobatorio=70.0,
-                compacto_en_leccion=False,
-            )
+            try:
+                if "render_visor_calificacion_tiempo_real_cei" not in globals():
+                    for _mod_cal in ("visor_calificaciones_cei", "calificaciones_tiempo_real_cei", "boletin_cei"):
+                        try:
+                            _m = __import__(_mod_cal, fromlist=["render_visor_calificacion_tiempo_real_cei"])
+                            if hasattr(_m, "render_visor_calificacion_tiempo_real_cei"):
+                                render_visor_calificacion_tiempo_real_cei = getattr(_m, "render_visor_calificacion_tiempo_real_cei")
+                                break
+                        except Exception:
+                            pass
+                if "render_visor_calificacion_tiempo_real_cei" in globals():
+                    render_visor_calificacion_tiempo_real_cei(
+                        usuario_actual=alumno_actual_ws,
+                        puntaje_minimo_aprobatorio=70.0,
+                        compacto_en_leccion=False,
+                    )
+            except Exception:
+                pass
+
 
             topic_summary_list = gb_data.get("topic_summary") or []
             lista_topicos_disp = ["Vista General"] + [t.get("Grammar Topic", "General") for t in topic_summary_list if t.get("Grammar Topic")]
