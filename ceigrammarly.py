@@ -7547,7 +7547,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
             )
             st.stop()
 
-       if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
+        if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
             from pagos_online_cei import render_visor_tesoreria_pagos_cei
             render_visor_tesoreria_pagos_cei(
                 usuario_actual=usr_portal_act,
