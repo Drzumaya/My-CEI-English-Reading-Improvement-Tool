@@ -5867,7 +5867,7 @@ with col_logout:
         st.session_state["active_student_workspace"] = "📊 Mis Calificaciones y Progreso"
         st.rerun()
 
-   if puede_ver_qr_hdr:
+    if puede_ver_qr_hdr:
         mostrar_qr_hdr_now = st.toggle(
             "📲 QR Apps",
             value=False,
