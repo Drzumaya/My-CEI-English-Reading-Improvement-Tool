@@ -5858,6 +5858,7 @@ with col_logout:
             st.rerun()
 
 
+
     if puede_ver_qr_hdr:
         mostrar_qr_hdr_now = st.toggle(
             "📲 QR Apps",
@@ -6214,18 +6215,19 @@ if not tiene_leccion_activa:
                         st.session_state["active_stage_5"] = "PORTAL"
                         st.session_state["show_lesson_creator"] = False
                         st.session_state["creator_missing_fields"] = []
-                        dest_adm_cal = (
-                            "🧑‍🏫 Plantilla y Portal Docente"
-                            if solo_docente
-                            else "🏛️ Control Escolar RVOE (SEC Sonora / SEP)"
-                        )
-                        st.session_state["active_admin_workspace"] = dest_adm_cal
-                        st.session_state["sb_stage5_admin_mod"] = dest_adm_cal
-                        st.session_state["active_student_workspace"] = "📊 Mis Calificaciones y Progreso"
-                        st.session_state["sb_stage5_student_mod"] = "📊 Mis Calificaciones y Progreso"
+                        if tiene_acceso_admin_portal:
+                            dest_adm_cal = (
+                                "🧑‍🏫 Plantilla y Portal Docente"
+                                if solo_docente
+                                else "🏛️ Control Escolar RVOE (SEC Sonora / SEP)"
+                            )
+                            st.session_state["active_admin_workspace"] = dest_adm_cal
+                            st.session_state["sb_stage5_admin_mod"] = dest_adm_cal
+                        else:
+                            st.session_state["active_student_workspace"] = "📊 Mis Calificaciones y Progreso"
+                            st.session_state["sb_stage5_student_mod"] = "📊 Mis Calificaciones y Progreso"
                         st.rerun()
-                with c_edu_sep:
-                    st.caption("Crea una lección nueva con IA o selecciona abajo una lección guardada por Folio para abrirla.")
+
 
 # Si un Docente abrió MI PORTAL DOCENTE CEI (o entró desde la App Móvil Docentes), renderizarlo directamente
 portal_q_param = str(st.query_params.get("portal") or "").strip().lower()
