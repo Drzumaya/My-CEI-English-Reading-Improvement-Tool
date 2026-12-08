@@ -938,7 +938,7 @@ def upsert_permission_profile_pg(perfil_name: str, caps_dict: dict):
         ))
     load_permissions_matrix.clear()
 
-@st.cache_data(ttl=60)
+@st.cache_data(ttl=120, show_spinner=False)
 def load_padron_records() -> list[dict]:
     try:
         with pg_session(dict_rows=True) as cur:
