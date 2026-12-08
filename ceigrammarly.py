@@ -4009,13 +4009,14 @@ def build_whatsapp_aviso_pago_owner(
         f"Te invito amablemente a verificar el comprobante contra el registro en la cuenta bancaria "
         f"para confirmar mi pago y mantener activo mi Boletín de Calificaciones. ¡Muchas gracias!"
     )
-    phone_clean = _format_wa_phone(telefono_owner)
+    phone_clean = _format_wa_phone(telefono_alumno)
     wa_url = (
         f"https://wa.me{phone_clean}?text={urllib.parse.quote(msg)}"
         if phone_clean
-        else f"https://wa.me?text={urllib.parse.quote(msg)}"
+        else f"https://wa.me{urllib.parse.quote(msg)}"
     )
     return msg, wa_url
+
 # ==============================================================================
 # PARTE 10A — MITAD 2A: EVALUACIÓN FINANCIERA DE 9 BLOQUES Y MATRÍCULA (PARTE 1)
 # ==============================================================================
