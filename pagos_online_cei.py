@@ -525,48 +525,54 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
 
     movimientos = []
 
-    # 2. Cargar operaciones de pasarela en línea (cei_transacciones_online)
-    conn = _open_fin_pg()
-    if conn:
+    @st.cache_data(ttl=60, show_spinner=False)
+    def _fetch_transacciones_online_rows():
+        conn_c = _open_fin_pg()
+        if not conn_c:
+            return []
         try:
-            with conn.cursor() as cur:
-                cur.execute("""
+            with conn_c.cursor() as cur_c:
+                cur_c.execute("""
                     SELECT referencia_interna, stripe_session_id, usuario_estudiante, matricula,
                            bloque_numero, monto_base_mxn, iva_mxn, recargo_mxn, monto_total_mxn,
                            metodo_pago, estatus_pasarela, socio_afiliado, comision_afiliado_mxn,
                            huella_sha256, created_at
                     FROM cei_transacciones_online
-                    ORDER BY id DESC;
+                    ORDER BY id DESC
+                    LIMIT 500;
                 """)
-                for r in cur.fetchall():
-                    dt_cr = r[14].astimezone(ZoneInfo("America/Hermosillo")) if r[14] else ahora_son
-                    est_raw = str(r[10] or "INICIADA").upper()
-                    est_norm = "Pagado / Conciliado" if "PAGADO" in est_raw else "Pendiente en Tiempo"
-                    tot_on = round(float(r[8] or 0.0), 2)
-                    sub_on = round(tot_on / (1.0 + (iva_pct_sede / 100.0)), 2) if tot_on > 0 else 0.0
-                    iva_on = round(tot_on - sub_on, 2)
-
-                    movimientos.append({
-                        "Fecha / Periodo": dt_cr.strftime("%Y-%m-%d %H:%M"),
-                        "Referencia / Folio": str(r[0] or ""),
-                        "Matrícula": str(r[3] or "S/M"),
-                        "Estudiante": str(r[2] or ""),
-                        "Total IVA Incluido ($ MXN)": tot_on,
-                        "Subtotal ($ MXN)": sub_on,
-                        f"IVA {iva_pct_sede:.0f}% ($ MXN)": iva_on,
-                        "Canal": f"Pasarela en Línea (Bloque {int(r[4] or 1)}/9)",
-                        "Estatus": est_norm,
-                        "Socio Afiliado": str(r[11] or "Directo"),
-                        "Comisión ($ MXN)": round(float(r[12] or 0.0), 2),
-                        "Huella SHA-256": str(r[13] or "")[:16] + "...",
-                    })
+                return cur_c.fetchall()
         except Exception:
-            pass
+            return []
         finally:
             try:
-                conn.close()
+                conn_c.close()
             except Exception:
                 pass
+
+    # 2. Cargar operaciones de pasarela en línea (cei_transacciones_online)
+    for r in _fetch_transacciones_online_rows():
+        dt_cr = r[14].astimezone(ZoneInfo("America/Hermosillo")) if r[14] else ahora_son
+        est_raw = str(r[10] or "INICIADA").upper()
+        est_norm = "Pagado / Conciliado" if "PAGADO" in est_raw else "Pendiente en Tiempo"
+        tot_on = round(float(r[8] or 0.0), 2)
+        sub_on = round(tot_on / (1.0 + (iva_pct_sede / 100.0)), 2) if tot_on > 0 else 0.0
+        iva_on = round(tot_on - sub_on, 2)
+
+        movimientos.append({
+            "Fecha / Periodo": dt_cr.strftime("%Y-%m-%d %H:%M"),
+            "Referencia / Folio": str(r[0] or ""),
+            "Matrícula": str(r[3] or "S/M"),
+            "Estudiante": str(r[2] or ""),
+            "Total IVA Incluido ($ MXN)": tot_on,
+            "Subtotal ($ MXN)": sub_on,
+            f"IVA {iva_pct_sede:.0f}% ($ MXN)": iva_on,
+            "Canal": f"Pasarela en Línea (Bloque {int(r[4] or 1)}/9)",
+            "Estatus": est_norm,
+            "Socio Afiliado": str(r[11] or "Directo"),
+            "Comisión ($ MXN)": round(float(r[12] or 0.0), 2),
+            "Huella SHA-256": str(r[13] or "")[:16] + "...",
+        })
 
     # 3. Incorporar movimientos de cartera y pagos acreditados desde generar_estado_financiero_global_pg()
     for idx_r, row_ef in enumerate(ef_global.get("rows") or []):
@@ -641,120 +647,14 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
             "Socio Afiliado": aff_r,
             "Comisión ($ MXN)": com_r,
             "Huella SHA-256": hashlib.sha256(f"{ref_r}|{est_r}|{tot_r:.2f}".encode("utf-8")).hexdigest()[:16] + "...",
-        })    # 2. Cargar operaciones de pasarela en línea (cei_transacciones_online)
-    conn = _open_fin_pg()
-    if conn:
-        try:
-            with conn.cursor() as cur:
-                cur.execute("""
-                    SELECT referencia_interna, stripe_session_id, usuario_estudiante, matricula,
-                           bloque_numero, monto_base_mxn, iva_mxn, recargo_mxn, monto_total_mxn,
-                           metodo_pago, estatus_pasarela, socio_afiliado, comision_afiliado_mxn,
-                           huella_sha256, created_at
-                    FROM cei_transacciones_online
-                    ORDER BY id DESC;
-                """)
-                for r in cur.fetchall():
-                    dt_cr = r[14].astimezone(ZoneInfo("America/Hermosillo")) if r[14] else ahora_son
-                    est_raw = str(r[10] or "INICIADA").upper()
-                    est_norm = "Pagado / Conciliado" if "PAGADO" in est_raw else "Pendiente en Tiempo"
-                    base_on = round(float(r[5] or 0.0) + float(r[7] or 0.0), 2)
-                    if base_on <= 0 and float(r[8] or 0.0) > 0:
-                        base_on = round(float(r[8]) / (1.0 + (iva_pct_sede / 100.0)), 2)
-                    iva_on = round(base_on * (iva_pct_sede / 100.0), 2)
-                    tot_on = round(base_on + iva_on, 2)
-
-                    movimientos.append({
-                        "Fecha / Periodo": dt_cr.strftime("%Y-%m-%d %H:%M"),
-                        "Referencia / Folio": str(r[0] or ""),
-                        "Matrícula": str(r[3] or "S/M"),
-                        "Estudiante": str(r[2] or ""),
-                        "Base Ciclo ($ MXN)": base_on,
-                        f"IVA {iva_pct_sede:.0f}% ($ MXN)": iva_on,
-                        "Total IVA Incluido ($ MXN)": tot_on,
-                        "Canal": f"Pasarela en Línea (Bloque {int(r[4] or 1)}/9)",
-                        "Estatus": est_norm,
-                        "Socio Afiliado": str(r[11] or "Directo"),
-                        "Comisión ($ MXN)": round(float(r[12] or 0.0), 2),
-                        "Huella SHA-256": str(r[13] or "")[:16] + "...",
-                    })
-        except Exception:
-            pass
-        finally:
-            try:
-                conn.close()
-            except Exception:
-                pass
-
-    # 3. Incorporar movimientos de cartera y pagos acreditados desde generar_estado_financiero_global_pg()
-    for idx_r, row_ef in enumerate(ef_global.get("rows") or []):
-        if not isinstance(row_ef, dict):
-            continue
-        mat_r = str(row_ef.get("ID / Matrícula") or row_ef.get("Matricula") or "S/M").strip()
-        est_r = str(row_ef.get("Estudiante") or row_ef.get("Usuario") or "").strip()
-        if not est_r:
-            continue
-        stat_ef = str(row_ef.get("Estatus Financiero") or row_ef.get("Estatus") or "").strip()
-        if "Pagado" in stat_ef or "Corriente" in stat_ef:
-            stat_norm = "Pagado / Conciliado"
-        elif "Moratorio" in stat_ef or "Vencid" in stat_ef:
-            stat_norm = "Moratorio / Vencido"
-        else:
-            stat_norm = "Pendiente en Tiempo"
-
-        def _parse_money_col(keys_candidates: tuple) -> float:
-            for kc in keys_candidates:
-                if kc in row_ef and row_ef[kc] is not None:
-                    c_num = re.sub(r"[^0-9.\-]", "", str(row_ef[kc]).replace(",", ""))
-                    try:
-                        v_n = float(c_num) if c_num else 0.0
-                        if v_n != 0.0:
-                            return v_n
-                    except Exception:
-                        pass
-            for k_col, raw_v in row_ef.items():
-                kl = str(k_col).lower().strip()
-                if any(cand.lower() in kl for cand in keys_candidates) and raw_v is not None:
-                    c_num = re.sub(r"[^0-9.\-]", "", str(raw_v).replace(",", ""))
-                    try:
-                        v_n = float(c_num) if c_num else 0.0
-                        if v_n != 0.0:
-                            return v_n
-                    except Exception:
-                        pass
-            return 0.0
-
-        # El monto del ciclo es la Base, y el Total es Base + IVA
-        base_r = round(_parse_money_col(("Mensualidad", "Base", "Subtotal", "Monto", "Importe", "Total", "Pagado", "Saldo")), 2)
-        iva_r = round(base_r * (iva_pct_sede / 100.0), 2)
-        tot_r = round(base_r + iva_r, 2)
-        com_r = round(_parse_money_col(("Comisión", "Comision")), 2)
-
-        blq_r = str(row_ef.get("Bloque Actual") or row_ef.get("Ciclo") or row_ef.get("Bloque") or "Ciclo Activo")
-        aff_r = str(row_ef.get("Socio Afiliado") or row_ef.get("Afiliado") or "Directo").strip() or "Directo"
-        f_r = str(row_ef.get("Último Pago") or row_ef.get("Fecha Pago") or row_ef.get("Fecha Inicio") or hoy_dt).strip()
-        ref_r = f"CEI-CARTERA-{mat_r}-{idx_r + 1}"
-
-        movimientos.append({
-            "Fecha / Periodo": f_r,
-            "Referencia / Folio": ref_r,
-            "Matrícula": mat_r,
-            "Estudiante": est_r,
-            "Base Ciclo ($ MXN)": base_r,
-            f"IVA {iva_pct_sede:.0f}% ($ MXN)": iva_r,
-            "Total IVA Incluido ($ MXN)": tot_r,
-            "Canal": f"Cobranza Institucional CEI ({blq_r})",
-            "Estatus": stat_norm,
-            "Socio Afiliado": aff_r,
-            "Comisión ($ MXN)": com_r,
-            "Huella SHA-256": hashlib.sha256(f"{ref_r}|{est_r}|{tot_r:.2f}".encode("utf-8")).hexdigest()[:16] + "...",
         })
 
     # 4. KPIs Globales de Tesorería (combinando histórico auditado + online en vivo)
     ing_hist_ef = float(ef_global.get("ingresos_cobrados_hist") or 0.0)
     com_hist_ef = float(ef_global.get("comisiones_generadas_hist") or 0.0)
     ing_online_extra = sum(
-        m["Total ($ MXN)"] for m in movimientos
+        float(m.get("Total IVA Incluido ($ MXN)") or m.get("Total ($ MXN)") or 0.0)
+        for m in movimientos
         if m["Canal"].startswith("Pasarela") and m["Estatus"] == "Pagado / Conciliado"
     )
     ing_total_vivo = round(ing_hist_ef + ing_online_extra, 2)
@@ -821,6 +721,7 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
         except Exception:
             pass
 
+
     df_mov = pd.DataFrame(movimientos)
     if not df_mov.empty:
         if busq_tes:
@@ -859,7 +760,7 @@ def render_visor_tesoreria_pagos_cei(usuario_actual: str, is_owner: bool = False
         )
 
 
-
+@st.cache_resource(show_spinner=False)
 def ensure_dispersiones_comisiones_schema():
     """Crea la tabla inmutable cei_dispersiones_comisiones para auditoría fiscal y contable del Owner."""
     conn = _open_fin_pg()
@@ -887,6 +788,30 @@ def ensure_dispersiones_comisiones_schema():
     finally:
         try:
             conn.close()
+        except Exception:
+            pass
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _fetch_dispersiones_comisiones_rows():
+    conn_d = _open_fin_pg()
+    if not conn_d:
+        return []
+    try:
+        with conn_d.cursor() as cur_d:
+            cur_d.execute("""
+                SELECT folio_poliza, socio_afiliado, monto_dispersado_mxn,
+                       metodo_dispersion, ejecutado_por, huella_sha256, created_at
+                FROM cei_dispersiones_comisiones
+                ORDER BY id DESC
+                LIMIT 500;
+            """)
+            return cur_d.fetchall()
+    except Exception:
+        return []
+    finally:
+        try:
+            conn_d.close()
         except Exception:
             pass
 
@@ -932,6 +857,10 @@ def ejecutar_dispersion_comision_owner(
                     f"Liquidación de comisiones devengadas corte {ahora_son.strftime('%Y-%m-%d %H:%M')} Sonora",
                     huella,
                 ))
+        try:
+            _fetch_dispersiones_comisiones_rows.clear()
+        except Exception:
+            pass
         return True, f"✅ Póliza **{folio_pol}** ejecutada por **`${monto_val:,.2f} MXN`** para **{soc_clean}** (SHA-256: `{huella[:16]}...`)."
     except Exception as e_d:
         return False, f"Error al registrar póliza de dispersión: {e_d}"
@@ -970,40 +899,24 @@ def render_panel_dispersion_owner_cei(
         devengado_por_socio[soc] = round(devengado_por_socio.get(soc, 0.0) + com_m, 2)
         alumnos_por_socio.setdefault(soc, set()).add(str(m.get("Estudiante") or ""))
 
-    # 2. Consultar dispersiones ya ejecutadas en PostgreSQL
+    # 2. Consultar dispersiones ya ejecutadas en PostgreSQL (con caché de 60s)
     dispersado_por_socio: dict[str, float] = {}
     historial_polizas = []
-    conn = _open_fin_pg()
-    if conn:
-        try:
-            with conn.cursor() as cur:
-                cur.execute("""
-                    SELECT folio_poliza, socio_afiliado, monto_dispersado_mxn,
-                           metodo_dispersion, ejecutado_por, huella_sha256, created_at
-                    FROM cei_dispersiones_comisiones
-                    ORDER BY id DESC;
-                """)
-                for r in cur.fetchall():
-                    soc_db = str(r[1] or "").strip()
-                    m_db = round(float(r[2] or 0.0), 2)
-                    dispersado_por_socio[soc_db] = round(dispersado_por_socio.get(soc_db, 0.0) + m_db, 2)
-                    dt_p = r[6].astimezone(ZoneInfo("America/Hermosillo")) if r[6] else datetime.now(ZoneInfo("America/Hermosillo"))
-                    historial_polizas.append({
-                        "Fecha y Hora": dt_p.strftime("%Y-%m-%d %H:%M:%S"),
-                        "Folio Póliza": str(r[0] or ""),
-                        "Socio Afiliado": soc_db,
-                        "Monto Dispersado ($ MXN)": m_db,
-                        "Método": str(r[3] or ""),
-                        "Autorizado Por": str(r[4] or ""),
-                        "Sello SHA-256": str(r[5] or "")[:16] + "...",
-                    })
-        except Exception:
-            pass
-        finally:
-            try:
-                conn.close()
-            except Exception:
-                pass
+    for r in _fetch_dispersiones_comisiones_rows():
+        soc_db = str(r[1] or "").strip()
+        m_db = round(float(r[2] or 0.0), 2)
+        dispersado_por_socio[soc_db] = round(dispersado_por_socio.get(soc_db, 0.0) + m_db, 2)
+        dt_p = r[6].astimezone(ZoneInfo("America/Hermosillo")) if r[6] else datetime.now(ZoneInfo("America/Hermosillo"))
+        historial_polizas.append({
+            "Fecha y Hora": dt_p.strftime("%Y-%m-%d %H:%M:%S"),
+            "Folio Póliza": str(r[0] or ""),
+            "Socio Afiliado": soc_db,
+            "Monto Dispersado ($ MXN)": m_db,
+            "Método": str(r[3] or ""),
+            "Autorizado Por": str(r[4] or ""),
+            "Sello SHA-256": str(r[5] or "")[:16] + "...",
+        })
+
 
     todos_socios = sorted(set(devengado_por_socio.keys()) | set(dispersado_por_socio.keys()))
     if not todos_socios:
