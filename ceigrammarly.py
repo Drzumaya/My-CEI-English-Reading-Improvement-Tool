@@ -3984,9 +3984,10 @@ def build_whatsapp_recordatorio_estudiante(est_info: dict, nombre_alumno: str, t
     wa_url = (
         f"https://wa.me{phone_clean}?text={urllib.parse.quote(msg)}"
         if phone_clean
-        else f"https://wa.me?text={urllib.parse.quote(msg)}"
+        else f"https://wa.me{urllib.parse.quote(msg)}"
     )
     return msg, wa_url
+
 
 
 def build_whatsapp_aviso_pago_owner(
