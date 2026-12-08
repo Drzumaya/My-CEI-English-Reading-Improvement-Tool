@@ -10290,21 +10290,14 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                             f"https://whatsapp.com{digs_r}&text={enc_r}"
                                             if digs_r else f"https://whatsapp.com{enc_r}"
                                         )
-                                        url_mob_wa = (
-                                            f"https://whatsapp.com{digs_r}&text={enc_r}"
-                                            if digs_r else f"https://whatsapp.com{enc_r}"
+                                        st.link_button(
+                                            "💻 Enviar por WhatsApp Web",
+                                            url=url_web_wa,
+                                            type="primary",
+                                            width="stretch",
                                         )
-                                        st.markdown(
-                                            f'<a href="{html_lib.escape(url_web_wa, quote=True)}" target="_blank" rel="noopener noreferrer" '
-                                            f'style="display:block;width:100%;text-align:center;background:#16a34a;color:#ffffff;'
-                                            f'font-weight:700;font-size:13px;padding:8px 10px;border-radius:8px;'
-                                            f'text-decoration:none;margin-bottom:5px;">💻 Enviar por WhatsApp Web</a>'
-                                            f'<a href="{html_lib.escape(url_mob_wa, quote=True)}" target="_blank" rel="noopener noreferrer" '
-                                            f'style="display:block;width:100%;text-align:center;background:#0f172a;color:#38bdf8;'
-                                            f'font-weight:700;font-size:12px;padding:6px 10px;border-radius:8px;'
-                                            f'text-decoration:none;border:1px solid #38bdf8;">📱 Abrir en App Móvil</a>',
-                                            unsafe_allow_html=True,
-                                        )
+                                        with st.expander("📋 Ver / Copiar texto"):
+                                            st.code(msg_r_txt, language="text")
 
 
                         if avisos_encontrados == 0:
