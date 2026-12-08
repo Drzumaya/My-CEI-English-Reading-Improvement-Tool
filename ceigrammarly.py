@@ -10276,12 +10276,33 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                             f"Boletín: {'✅ Activo' if est_r.get('descarga_permitida', True) else '🔒 Pausado'}"
                                         )
                                     with rw2:
-                                        wa_href = html_lib.escape(wa_link_est or "https://wa.me", quote=True)
+                                    with rw2:
+                                        digs_r = "".join(ch for ch in str(est_r.get("telefono_whatsapp") or "") if ch.isdigit())
+                                        if len(digs_r) == 10:
+                                            digs_r = "52" + digs_r
+                                        msg_r_txt, _ = build_whatsapp_recordatorio_estudiante(
+                                            est_r,
+                                            nombre_alumno=nom_al,
+                                            telefono_alumno=digs_r,
+                                        )
+                                        enc_r = urllib.parse.quote(msg_r_txt)
+                                        url_web_wa = (
+                                            f"https://whatsapp.com{digs_r}&text={enc_r}"
+                                            if digs_r else f"https://whatsapp.com{enc_r}"
+                                        )
+                                        url_mob_wa = (
+                                            f"https://whatsapp.com{digs_r}&text={enc_r}"
+                                            if digs_r else f"https://whatsapp.com{enc_r}"
+                                        )
                                         st.markdown(
-                                            f'<a href="{wa_href}" target="_blank" rel="noopener noreferrer" '
+                                            f'<a href="{html_lib.escape(url_web_wa, quote=True)}" target="_blank" rel="noopener noreferrer" '
                                             f'style="display:block;width:100%;text-align:center;background:#16a34a;color:#ffffff;'
-                                            f'font-weight:700;font-size:13.5px;padding:9px 12px;border-radius:8px;'
-                                            f'text-decoration:none;border:1px solid #15803d;">📲 Enviar Aviso WhatsApp</a>',
+                                            f'font-weight:700;font-size:13px;padding:8px 10px;border-radius:8px;'
+                                            f'text-decoration:none;margin-bottom:5px;">💻 Enviar por WhatsApp Web</a>'
+                                            f'<a href="{html_lib.escape(url_mob_wa, quote=True)}" target="_blank" rel="noopener noreferrer" '
+                                            f'style="display:block;width:100%;text-align:center;background:#0f172a;color:#38bdf8;'
+                                            f'font-weight:700;font-size:12px;padding:6px 10px;border-radius:8px;'
+                                            f'text-decoration:none;border:1px solid #38bdf8;">📱 Abrir en App Móvil</a>',
                                             unsafe_allow_html=True,
                                         )
 
