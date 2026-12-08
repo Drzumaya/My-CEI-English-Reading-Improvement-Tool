@@ -10275,7 +10275,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                             f"Recargo desde: {est_r.get('fecha_recargo', '—')}  •  "
                                             f"Boletín: {'✅ Activo' if est_r.get('descarga_permitida', True) else '🔒 Pausado'}"
                                         )
-                                    with rw2:
+                                 
                                     with rw2:
                                         digs_r = "".join(ch for ch in str(est_r.get("telefono_whatsapp") or "") if ch.isdigit())
                                         if len(digs_r) == 10:
