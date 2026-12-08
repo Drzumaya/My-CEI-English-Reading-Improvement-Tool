@@ -1383,6 +1383,127 @@ def load_lessons_history_pg() -> list[dict]:
         return []
 
 
+@st.cache_data(ttl=45, show_spinner=False)
+def fetch_student_gradebook_pg(target_usuario: str) -> dict:
+    """Calcula promedios y rúbrica oficial (Quiz 35%, Audio 25%, Video 25%, Resumen APA 7 15%)."""
+    default_res = {
+        "matricula": "CEI-2026-0000",
+        "nivel_cefr": "B1 (Intermediate)",
+        "grado": "",
+        "records": [],
+        "topic_summary": [],
+        "overall_avg": 0.0,
+        "quiz_avg": 0.0,
+        "oral_avg": 0.0,
+        "video_avg": 0.0,
+        "summary_avg": 0.0,
+        "rubric_weights": {
+            "Quiz": 35,
+            "Audio": 25,
+            "Ver Video": 25,
+            "Resumen APA 7": 15
+        }
+    }
+    ensure_video_summary_schema_pg()
+    try:
+        with pg_session(dict_rows=True) as cur:
+            cur.execute("""
+                SELECT id,
+                       COALESCE(NULLIF(TRIM(matricula), ''), 'CEI-2026-' || LPAD(id::text, 4, '0')) AS matricula,
+                       COALESCE(nivel_cefr, 'B1') AS nivel_cefr,
+                       COALESCE(grado_academico, 'Licenciatura / Universidad') AS grado_academico
+                FROM users_padron
+                WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
+                LIMIT 1;
+            """, (target_usuario.strip(),))
+            u_row = cur.fetchone() or {}
+
+            cur.execute("""
+                SELECT
+                    f.folio,
+                    f.tema,
+                    f.cefr_level,
+                    f.best_quiz_score,
+                    COALESCE(f.best_speaking_score, -1) AS speaking_score,
+                    COALESCE(f.video_score_100, -1) AS video_score,
+                    COALESCE(f.summary_score_100, -1) AS summary_score,
+                    TO_CHAR(f.created_at AT TIME ZONE 'America/Hermosillo', 'YYYY-MM-DD HH24:MI') AS fecha
+                FROM lessons_folios f
+                JOIN users_padron u ON f.user_id = u.id
+                WHERE LOWER(TRIM(u.usuario)) = LOWER(TRIM(%s))
+                ORDER BY f.created_at DESC;
+            """, (target_usuario.strip(),))
+            rows = cur.fetchall()
+    except Exception:
+        return default_res
+
+    default_res["matricula"] = str(u_row.get("matricula") or "CEI-2026-0000")
+    default_res["nivel_cefr"] = str(u_row.get("nivel_cefr") or "B1")
+    default_res["grado"] = str(u_row.get("grado_academico") or "")
+
+    records = []
+    q_vals, o_vals, v_vals, s_vals, tot_vals = [], [], [], [], []
+    by_topic: dict[str, list[float]] = {}
+
+    for r in rows:
+        q_num = _extract_numeric_score(str(r.get("best_quiz_score") or ""))
+        o_num = float(r.get("speaking_score") if r.get("speaking_score") is not None else -1)
+        v_num = float(r.get("video_score") if r.get("video_score") is not None else -1)
+        s_num = float(r.get("summary_score") if r.get("summary_score") is not None else -1)
+
+        q_eff = max(0.0, q_num)
+        o_eff = max(0.0, o_num)
+        v_eff = max(0.0, v_num)
+        s_eff = max(0.0, s_num)
+
+        if q_num >= 0:
+            q_vals.append(q_eff)
+        if o_num >= 0:
+            o_vals.append(o_eff)
+        if v_num > 0:
+            v_vals.append(v_eff)
+        if s_num > 0:
+            s_vals.append(s_eff)
+
+        nota_final = round((q_eff * 0.35) + (o_eff * 0.25) + (v_eff * 0.25) + (s_eff * 0.15), 2)
+        tot_vals.append(nota_final)
+
+        topico = str(r.get("tema") or "General").strip() or "General"
+        by_topic.setdefault(topico, []).append(nota_final)
+
+        records.append({
+            "Folio": str(r.get("folio") or ""),
+            "Grammar_Topic": topico,
+            "Nivel_CEFR": str(r.get("cefr_level") or default_res["nivel_cefr"]),
+            "Quiz (35%)": f"{q_eff:.1f}%" if q_num >= 0 else "Pendiente",
+            "Audio (25%)": f"{o_eff:.1f}%" if o_num >= 0 else "Pendiente",
+            "Video (25%)": f"{v_eff:.1f}%" if v_num > 0 else "Pendiente",
+            "Resumen APA 7 (15%)": f"{s_eff:.1f}%" if s_num > 0 else "Pendiente",
+            "Promedio (%)": nota_final,
+            "Fecha": str(r.get("fecha") or ""),
+        })
+
+    topic_summary = [
+        {
+            "Grammar Topic": k,
+            "Lecciones": len(vals),
+            "Dominio (%)": round(sum(vals) / len(vals), 2),
+        }
+        for k, vals in by_topic.items()
+        if vals
+    ]
+
+    default_res["records"] = records
+    default_res["topic_summary"] = topic_summary
+    default_res["overall_avg"] = round(sum(tot_vals) / len(tot_vals), 2) if tot_vals else 0.0
+    default_res["quiz_avg"] = round(sum(q_vals) / len(q_vals), 2) if q_vals else 0.0
+    default_res["oral_avg"] = round(sum(o_vals) / len(o_vals), 2) if o_vals else 0.0
+    default_res["video_avg"] = round(sum(v_vals) / len(v_vals), 2) if v_vals else 0.0
+    default_res["summary_avg"] = round(sum(s_vals) / len(s_vals), 2) if s_vals else 0.0
+    return default_res
+
+   
+
     def _parse_quiz_pct(score_str: str) -> float | None:
         m = re.search(r"\((\d+(?:\.\d+)?)%\)", str(score_str or ""))
         if m:
