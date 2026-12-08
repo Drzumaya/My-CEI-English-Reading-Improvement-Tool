@@ -354,10 +354,22 @@ def _obtener_ice_servers_cloudflare() -> list[dict]:
         with urllib.request.urlopen(req, timeout=6) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             ice_srv = data.get("iceServers")
-            if isinstance(ice_srv, list) and ice_srv:
-                return ice_srv
-            if isinstance(ice_srv, dict):
-                return [ice_srv]
+            srv_list = ice_srv if isinstance(ice_srv, list) else ([ice_srv] if isinstance(ice_srv, dict) else [])
+            clean_srvs = []
+            for item in srv_list:
+                if not isinstance(item, dict):
+                    continue
+                urls_raw = item.get("urls") or []
+                if isinstance(urls_raw, str):
+                    urls_raw = [urls_raw]
+                # Filtrar puerto :53 porque Chrome y Safari lo bloquean (ERR_UNSAFE_PORT)
+                urls_ok = [u for u in urls_raw if ":53?" not in u and not u.endswith(":53")]
+                if urls_ok:
+                    nuevo_item = dict(item)
+                    nuevo_item["urls"] = urls_ok
+                    clean_srvs.append(nuevo_item)
+            if clean_srvs:
+                return base_stun + clean_srvs
     except Exception:
         pass
     return base_stun
