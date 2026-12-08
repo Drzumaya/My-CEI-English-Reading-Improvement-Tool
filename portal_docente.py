@@ -201,7 +201,12 @@ def build_whatsapp_recordatorio_cfdi(nombre_docente: str, telefono_docente: str,
         f"correspondiente al periodo *{periodo_actual}* en *Mi Portal Docente CEI*, a fin de programar tu pago en tiempo y forma. 💼✅"
     )
     encoded = urllib.parse.quote(msg)
-    return f"https://wa.me{digs}?text={encoded}" if digs else f"https://wa.me?text={encoded}"
+    return (
+        f"https://whatsapp.com{digs}&text={encoded}"
+        if digs
+        else f"https://whatsapp.com{encoded}"
+    )
+
 # ==============================================================================
 # BLOQUE 2A — CABECERA DOCENTE, FICHA Y ALERTAS FISCALES
 # ==============================================================================
@@ -400,7 +405,11 @@ def render_portal_docente_cei(
                                         f"Llevas *{int(cnt_f or 0)} lecciones* con promedio de *{float(avg_f or 0.0):.1f}%*. "
                                         f"¡Sigue practicando esta semana para alcanzar tu meta! 🚀 {app_pub}"
                                     )
-                                    wa_u = f"https://wa.me{digs}?text={urllib.parse.quote(msg_w)}" if digs else f"https://wa.me?text={urllib.parse.quote(msg_w)}"
+                                    wa_u = (
+                                        f"https://whatsapp.com{digs}&text={urllib.parse.quote(msg_w)}"
+                                        if digs
+                                        else f"https://whatsapp.com{urllib.parse.quote(msg_w)}"
+                                    )
                                     st.link_button("📲 Motivar por WhatsApp", url=wa_u, width="stretch")
 
                             with c_d2:
