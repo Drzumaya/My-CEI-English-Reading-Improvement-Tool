@@ -6207,7 +6207,7 @@ if not tiene_leccion_activa:
                         st.rerun()
                 with c_edu_cal:
                     if st.button(
-                        "📊 Mis Calificaciones y Progreso",
+                        "📊 Mis Calificaciones y Boletín",
                         type="secondary",
                         width="stretch",
                         key="btn_inside_edu_view_grades"
@@ -6224,8 +6224,8 @@ if not tiene_leccion_activa:
                             st.session_state["active_admin_workspace"] = dest_adm_cal
                             st.session_state["sb_stage5_admin_mod"] = dest_adm_cal
                         else:
-                            st.session_state["active_student_workspace"] = "📊 Mis Calificaciones y Progreso"
-                            st.session_state["sb_stage5_student_mod"] = "📊 Mis Calificaciones y Progreso"
+                            st.session_state["active_student_workspace"] = "📊 Mis Calificaciones y Boletín"
+                            st.session_state["sb_stage5_est_mod"] = "📊 Mis Calificaciones y Boletín"
                         st.rerun()
 
 
@@ -7423,13 +7423,16 @@ tiene_acceso_admin_portal = bool(
     or can("Ver_Visor_Pagos")
 )
 
-# Apertura directa si el usuario entra por enlace de invitación ZUMI (?zumi_sala=...)
-if str(st.query_params.get("zumi_sala") or "").strip():
+# Apertura directa solo si el usuario entra por enlace de invitación ZUMI (?zumi_sala=...)
+zumi_invite_param = str(st.query_params.get("zumi_sala") or "").strip()
+if zumi_invite_param:
     st.session_state["active_stage_5"] = "PORTAL"
     if tiene_acceso_admin_portal:
         st.session_state["active_admin_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
     else:
         st.session_state["active_student_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+elif not tiene_acceso_admin_portal and st.session_state.get("active_student_workspace") == "📹 ZUMI (Videollamada en Vivo)":
+    st.session_state["active_student_workspace"] = "💳 Mis Pagos (9 Bloques)"
 
 if is_owner:
     try:
@@ -7489,7 +7492,6 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                 "📚 Ver Lecciones Creadas",
             ]
 
-
             if is_owner or can("Gestionar_Compliance_Legal"):
                 opciones_p_adm.append("⚖️ Compliance y Vigilancia Legal")
             if is_owner:
@@ -7545,7 +7547,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
             )
             st.stop()
 
-        if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
+       if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
             from pagos_online_cei import render_visor_tesoreria_pagos_cei
             render_visor_tesoreria_pagos_cei(
                 usuario_actual=usr_portal_act,
@@ -7594,7 +7596,6 @@ if st.session_state.get("active_stage_5") == "PORTAL":
             es_prepa_rvoe_est = False
 
         opciones_p_est = [
-            "📹 ZUMI (Videollamada en Vivo)",
             "💳 Mis Pagos (9 Bloques)",
             "📅 Mi Asistencia y Puntualidad",
             "📊 Mis Calificaciones y Boletín",
@@ -7602,6 +7603,8 @@ if st.session_state.get("active_stage_5") == "PORTAL":
             "🎧 Mis Audios y Pronunciación",
             "📘 Guía, Plan y Categoría"
         ]
+        if str(st.query_params.get("zumi_sala") or "").strip():
+            opciones_p_est.insert(0, "📹 ZUMI (Videollamada en Vivo)")
         if es_prepa_rvoe_est:
             opciones_p_est.insert(0, "🏛️ Mi Preparatoria RVOE (SEC Sonora / SEP)")
 
