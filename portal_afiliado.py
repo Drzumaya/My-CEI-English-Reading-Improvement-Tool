@@ -537,8 +537,17 @@ try:
                     f"Vas en *{bloq}/9 bloques* y categoría *{g_est['categoria_label']}*. "
                     f"Recuerda mantener al corriente tu siguiente bloque para conservar tus beneficios y seguir sumando hacia *Oro*. {app_pub}"
                 )
-                wa_mot = f"https://wa.me{digs}?text={urllib.parse.quote(msg_mot)}" if digs else f"https://wa.me?text={urllib.parse.quote(msg_mot)}"
-                wa_pag = f"https://wa.me{digs}?text={urllib.parse.quote(msg_pag)}" if digs else f"https://wa.me?text={urllib.parse.quote(msg_pag)}"
+                wa_mot = (
+                    f"https://whatsapp.com{digs}&text={urllib.parse.quote(msg_mot)}"
+                    if digs
+                    else f"https://whatsapp.com{urllib.parse.quote(msg_mot)}"
+                )
+                wa_pag = (
+                    f"https://whatsapp.com{digs}&text={urllib.parse.quote(msg_pag)}"
+                    if digs
+                    else f"https://whatsapp.com{urllib.parse.quote(msg_pag)}"
+                )
+
 
                 with st.container(border=True):
                     st.markdown(
