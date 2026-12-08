@@ -5853,26 +5853,6 @@ with col_logout:
         st.session_state["active_student_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
         st.rerun()
 
-    if st.button(
-        "📊 Calificaciones",
-        type="secondary",
-        width="stretch",
-        key="btn_top_header_calificaciones",
-        help="Abrir Visor de Calificaciones y Boletas Académicas CEI",
-    ):
-        st.session_state["active_stage_5"] = "PORTAL"
-        st.session_state["show_lesson_creator"] = False
-        st.session_state["creator_missing_fields"] = []
-        dest_adm_cal = (
-            "🧑‍🏫 Plantilla y Portal Docente"
-            if (is_faculty_desktop and not es_admin_o_staff and not is_owner)
-            else "🏛️ Control Escolar RVOE (SEC Sonora / SEP)"
-        )
-        st.session_state["active_admin_workspace"] = dest_adm_cal
-        st.session_state["sb_stage5_admin_mod"] = dest_adm_cal
-        st.session_state["active_student_workspace"] = "📊 Mis Calificaciones y Avance"
-        st.session_state["sb_stage5_student_mod"] = "📊 Mis Calificaciones y Avance"
-        st.rerun()
 
     if puede_ver_qr_hdr:
         mostrar_qr_hdr_now = st.toggle(
@@ -6208,7 +6188,7 @@ if not tiene_leccion_activa:
         if puede_ver_panel_educativo:
             abierto_creador = bool(st.session_state.get("show_lesson_creator"))
             with st.container(border=True):
-                c_edu_gen, c_edu_sep = st.columns([1.2, 2.4])
+                c_edu_gen, c_edu_cal, c_edu_sep = st.columns([1.2, 1.35, 1.85])
                 with c_edu_gen:
                     lbl_gen_inner = "✖️ Cerrar Creador de Lección" if abierto_creador else "✨ GENERAR LECCIÓN"
                     if st.button(
@@ -6220,9 +6200,28 @@ if not tiene_leccion_activa:
                         st.session_state["show_lesson_creator"] = not abierto_creador
                         st.session_state["creator_missing_fields"] = []
                         st.rerun()
+                with c_edu_cal:
+                    if st.button(
+                        "📊 Ver Calificaciones y Progreso",
+                        type="secondary",
+                        width="stretch",
+                        key="btn_inside_edu_view_grades"
+                    ):
+                        st.session_state["active_stage_5"] = "PORTAL"
+                        st.session_state["show_lesson_creator"] = False
+                        st.session_state["creator_missing_fields"] = []
+                        dest_adm_cal = (
+                            "🧑‍🏫 Plantilla y Portal Docente"
+                            if solo_docente
+                            else "🏛️ Control Escolar RVOE (SEC Sonora / SEP)"
+                        )
+                        st.session_state["active_admin_workspace"] = dest_adm_cal
+                        st.session_state["sb_stage5_admin_mod"] = dest_adm_cal
+                        st.session_state["active_student_workspace"] = "📊 Mis Calificaciones y Progreso"
+                        st.session_state["sb_stage5_student_mod"] = "📊 Mis Calificaciones y Progreso"
+                        st.rerun()
                 with c_edu_sep:
                     st.caption("Crea una lección nueva con IA o selecciona abajo una lección guardada por Folio para abrirla.")
-
 
 # Si un Docente abrió MI PORTAL DOCENTE CEI (o entró desde la App Móvil Docentes), renderizarlo directamente
 portal_q_param = str(st.query_params.get("portal") or "").strip().lower()
