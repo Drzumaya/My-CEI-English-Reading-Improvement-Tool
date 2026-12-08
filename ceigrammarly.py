@@ -5021,11 +5021,9 @@ if verify_folio:
             st.error(f"Error al verificar certificado: {e}")
 
         st.write("")
-        c_vb1, c_vb2 = st.columns(2)
-        with c_vb1:
-            if st.button("✖️ Cerrar Verificación", type="secondary", width="stretch", key="btn_close_verify_cert"):
-                st.session_state["portal_verificacion_cerrado"] = True
-                st.rerun()
+        if st.button("✖️ Cerrar Verificación", type="secondary", width="stretch", key="btn_close_verify_cert"):
+            st.session_state["portal_verificacion_cerrado"] = True
+            st.rerun()
     st.stop()
 
 # ==============================================================================
@@ -5087,15 +5085,11 @@ if verify_bol_param:
         st.error(f"Error al verificar boletín en Supabase: {e_vb}")
 
     st.write("")
-    c_bb1, c_bb2 = st.columns(2)
-    with c_bb1:
-        if st.button("✖️ Cerrar Verificación", type="secondary", width="stretch", key="btn_close_verify_bol"):
-            st.session_state["portal_verificacion_cerrado"] = True
-            st.rerun()
-    with c_bb2:
-        pub_app_bol = str(st.secrets.get("PUBLIC_APP_URL") or "https://streamlit.app").strip()
-        st.link_button("🎓 Ir a Plataforma CEI", url=pub_app_bol, type="primary", width="stretch")
+    if st.button("✖️ Cerrar Verificación", type="secondary", width="stretch", key="btn_close_verify_bol"):
+        st.session_state["portal_verificacion_cerrado"] = True
+        st.rerun()
     st.stop()
+
 
 
 def _sign_session_token(usuario: str, clave: str) -> str:
