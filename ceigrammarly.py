@@ -10257,6 +10257,11 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                     nombre_alumno=nom_al,
                                     telefono_alumno=est_r.get("telefono_whatsapp", "")
                                 )
+                                wa_link_est = re.sub(
+                                    r"https://wa\.me(\d+)/?\?text=",
+                                    r"https://wa.me",
+                                    str(wa_link_est or ""),
+                                )
                                 etq_badge = "🔴 Semana 5+ (Recargo Activo)" if es_mora else "🟡 4ta Semana (Ventana de Pago)"
                                 with st.container(border=True):
                                     rw1, rw2 = st.columns([2.6, 1.2])
@@ -10271,11 +10276,6 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                             f"Boletín: {'✅ Activo' if est_r.get('descarga_permitida', True) else '🔒 Pausado'}"
                                         )
                                     with rw2:
-                                        wa_link_est = re.sub(
-                                            r"https://wa\.me(\d+)/?\?text=",
-                                            r"https://wa.me",
-                                            str(wa_link_est or ""),
-                                        )
                                         st.link_button("📲 Enviar Aviso WhatsApp", url=wa_link_est or "https://wa.me", width="stretch")
 
                         if avisos_encontrados == 0:
