@@ -2281,7 +2281,8 @@ def create_official_gradebook_pdf(student_name: str, gb_data: dict, topic_filter
     def _short_cell(val_str: str) -> str:
         s = str(val_str or "").strip()
         if "%" in s:
-            return s.split("%") + "%"
+            return s.split("%")[0] + "%"
+
         return "Pend."
 
     for r_item in recs_pdf:
