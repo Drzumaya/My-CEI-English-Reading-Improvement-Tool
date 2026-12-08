@@ -5858,13 +5858,20 @@ with col_logout:
         type="secondary",
         width="stretch",
         key="btn_top_header_calificaciones",
-        help="Abrir Visor de Calificaciones y Progreso Académico CEI",
+        help="Abrir Visor de Calificaciones y Boletas Académicas CEI",
     ):
         st.session_state["active_stage_5"] = "PORTAL"
         st.session_state["show_lesson_creator"] = False
         st.session_state["creator_missing_fields"] = []
-        st.session_state["active_admin_workspace"] = "📊 Calificaciones y Boletas"
-        st.session_state["active_student_workspace"] = "📊 Mis Calificaciones y Progreso"
+        dest_adm_cal = (
+            "🧑‍🏫 Plantilla y Portal Docente"
+            if (is_faculty_desktop and not es_admin_o_staff and not is_owner)
+            else "🏛️ Control Escolar RVOE (SEC Sonora / SEP)"
+        )
+        st.session_state["active_admin_workspace"] = dest_adm_cal
+        st.session_state["sb_stage5_admin_mod"] = dest_adm_cal
+        st.session_state["active_student_workspace"] = "📊 Mis Calificaciones y Avance"
+        st.session_state["sb_stage5_student_mod"] = "📊 Mis Calificaciones y Avance"
         st.rerun()
 
     if puede_ver_qr_hdr:
