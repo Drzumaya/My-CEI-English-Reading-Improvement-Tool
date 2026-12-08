@@ -3990,6 +3990,7 @@ def build_whatsapp_recordatorio_estudiante(est_info: dict, nombre_alumno: str, t
 
 
 
+
 def build_whatsapp_aviso_pago_owner(
     nombre_alumno: str,
     usuario_alumno: str,
@@ -4016,6 +4017,7 @@ def build_whatsapp_aviso_pago_owner(
         else f"https://wa.me{urllib.parse.quote(msg)}"
     )
     return msg, wa_url
+
 
 # ==============================================================================
 # PARTE 10A — MITAD 2A: EVALUACIÓN FINANCIERA DE 9 BLOQUES Y MATRÍCULA (PARTE 1)
@@ -6884,7 +6886,7 @@ def build_whatsapp_motivacion_racha(
     )
     if tel_clean:
         return f"https://wa.me{tel_clean}?text={urllib.parse.quote(msg)}"
-    return f"https://wa.me?text={urllib.parse.quote(msg)}"
+    return f"https://wa.me{urllib.parse.quote(msg)}"
 
 
 def get_student_inscription_url_pg() -> str:
@@ -8112,7 +8114,12 @@ if st.session_state.get("active_student_workspace"):
                                                 monto_pagado=res_rep.get("monto", monto_ui),
                                                 referencia=ref_p_est
                                             )
-                                            st.session_state["last_wa_owner_url"] = wa_owner_url or "https://wa.me"
+                                            wa_owner_clean = re.sub(
+                                                r"https://wa\.me(\d+)/?\?text=",
+                                                r"https://wa.me",
+                                                str(wa_owner_url or ""),
+                                            )
+                                            st.session_state["last_wa_owner_url"] = wa_owner_clean or "https://wa.me"
                                             st.session_state["last_folio_reportado"] = res_rep.get("folio_pago", "")
                                             st.session_state["last_bloque_reportado"] = b_elegido.get("bloque_num", 1)
                                             st.session_state["last_audit_msg"] = res_rep.get("msg", "✅ Comprobante guardado.")
@@ -8129,6 +8136,7 @@ if st.session_state.get("active_student_workspace"):
                                     type="primary",
                                     width="stretch"
                                 )
+
                                 if st.button(
                                     "✅ Confirmar envío de WhatsApp",
                                     type="secondary",
@@ -10227,6 +10235,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                             else:
                                                 st.error(res_rej.get("msg", "Error al rechazar comprobante."))
 
+
                         st.divider()
                         st.markdown("##### 📲 Radar de Avisos WhatsApp (4ta Semana de Pago y 5ta Semana con Recargo)")
                         padron_radar = load_padron_records() or []
@@ -10259,7 +10268,13 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                             f"Boletín: {'✅ Activo' if est_r.get('descarga_permitida', True) else '🔒 Pausado'}"
                                         )
                                     with rw2:
+                                        wa_link_est = re.sub(
+                                            r"https://wa\.me(\d+)/?\?text=",
+                                            r"https://wa.me",
+                                            str(wa_link_est or ""),
+                                        )
                                         st.link_button("📲 Enviar Aviso WhatsApp", url=wa_link_est or "https://wa.me", width="stretch")
+
                         if avisos_encontrados == 0:
                             st.info("🟢 Todos los estudiantes se encuentran al corriente en semanas 1 a 3.")
                     else:
@@ -10399,7 +10414,14 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                 f"- **TOTAL A REGISTRAR:** **`${total_vivo:,.2f} MXN`**"
                             )
                             _, wa_est_url = build_whatsapp_recordatorio_estudiante(estado_f, est_objetivo, nuevo_tel_wa)
+                            wa_est_url = re.sub(
+                                r"https://wa\.me(\d+)/?\?text=",
+                                r"https://wa.me",
+                                str(wa_est_url or ""),
+                            )
                             st.link_button("📲 Enviar Recordatorio WhatsApp al Estudiante", url=wa_est_url or "https://wa.me", width="stretch")
+
+
 
                             if estado_f.get("ciclo_pagado"):
                                 st.success(f"✅ Bloque {estado_f.get('ciclo_a_cobrar', 1)} registrado como Pagado.")
@@ -10934,10 +10956,10 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                     f"Ingresa aquí a tu plataforma: {app_link_pub}"
                                 )
                                 wa_pago_link = (
-                                    f"https://wa.me{digits_tel}?text={urllib.parse.quote(msg_pago_wa)}"
-                                    if digits_tel else f"https://wa.me?text={urllib.parse.quote(msg_pago_wa)}"
+                                    f"https://whatsapp.com{digits_tel}&text={urllib.parse.quote(msg_pago_wa)}"
+                                    if digits_tel
+                                    else f"https://whatsapp.com{urllib.parse.quote(msg_pago_wa)}"
                                 )
-
 
                                 with st.container(border=True):
                                     st.markdown(
@@ -10954,17 +10976,22 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                         f"💰 **Comisión generada:** **`${com_est:,.2f}`**"
                                         + (f" *(Último pago: `{info_pago.get('ultimo_pago')}`)*" if info_pago.get("ultimo_pago") else "")
                                     )
+                                    wa_mot_link = re.sub(
+                                        r"https://wa\.me/?(\d+)/?\?text=",
+                                        r"https://whatsapp.com",
+                                        str(wa_mot_link or ""),
+                                    )
                                     c_b1, c_b2 = st.columns(2)
                                     with c_b1:
                                         st.link_button(
                                             "🔥 Motivar Meta Oro (WhatsApp)",
-                                            url=wa_mot_link or "https://wa.me",
+                                            url=wa_mot_link or "https://whatsapp.com",
                                             width="stretch"
                                         )
                                     with c_b2:
                                         st.link_button(
                                             "💳 Seguimiento Pago (WhatsApp)",
-                                            url=wa_pago_link or "https://wa.me",
+                                            url=wa_pago_link or "https://whatsapp.com",
                                             width="stretch"
                                         )
 
