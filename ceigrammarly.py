@@ -5026,9 +5026,6 @@ if verify_folio:
             if st.button("✖️ Cerrar Verificación", type="secondary", width="stretch", key="btn_close_verify_cert"):
                 st.session_state["portal_verificacion_cerrado"] = True
                 st.rerun()
-        with c_vb2:
-            pub_app_v = str(st.secrets.get("PUBLIC_APP_URL") or "https://streamlit.app").strip()
-            st.link_button("🎓 Ir a Plataforma CEI", url=pub_app_v, type="primary", width="stretch")
     st.stop()
 
 # ==============================================================================
