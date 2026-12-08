@@ -1095,8 +1095,10 @@ def save_lesson_to_postgres(folio: str, usuario_name: str, tema: str, cefr: str,
         """, (f_clean, uid, u_clean, tema, cefr, grado, texto, pdf_link))
     try:
         load_lessons_history_pg.clear()
+        fetch_student_gradebook_pg.clear()
     except Exception:
         pass
+
 
 
 def save_quiz_and_best_score_pg(folio: str, nota_actual: str, quiz_items: list, user_ans: dict) -> tuple[bool, str, str]:
@@ -1127,6 +1129,7 @@ def save_quiz_and_best_score_pg(folio: str, nota_actual: str, quiz_items: list, 
             """, (json.dumps(quiz_items, ensure_ascii=False), f_clean))
             try:
                 load_lessons_history_pg.clear()
+                fetch_student_gradebook_pg.clear()
             except Exception:
                 pass
             return False, "", prev_best_str
@@ -1149,6 +1152,7 @@ def save_quiz_and_best_score_pg(folio: str, nota_actual: str, quiz_items: list, 
             ))
             try:
                 load_lessons_history_pg.clear()
+                fetch_student_gradebook_pg.clear()
             except Exception:
                 pass
             msg = f"🏆 ¡Nueva mejor calificación guardada en Supabase para `{f_clean}`: **{nota_actual}**!"
@@ -1175,8 +1179,10 @@ def save_best_speaking_pg(folio: str, score_pct: int):
                 WHERE UPPER(TRIM(folio)) = %s;
             """, (score_val, eval_json, f_clean))
         load_lessons_history_pg.clear()
+        fetch_student_gradebook_pg.clear()
     except Exception:
         pass
+
 
 # ==============================================================================
 # PARTE 4B: CONSULTA DE FOLIOS, VIDEO/APA 7 Y LIBRETA POR GRAMMAR TOPIC (PG)
@@ -1263,11 +1269,13 @@ def save_video_and_summary_pg(
                     fol
                 ))
         load_lessons_history_pg.clear()
+        fetch_student_gradebook_pg.clear()
         return True
     except Exception:
         return False
 
 
+@st.cache_data(ttl=60, show_spinner=False)
 def fetch_lesson_by_folio(folio_code: str) -> dict | None:
     folio_clean = str(folio_code or "").strip().upper()
     if not folio_clean:
@@ -1322,11 +1330,10 @@ def fetch_lesson_by_folio(folio_code: str) -> dict | None:
     return None
 
 
-@st.cache_data(ttl=30, show_spinner=False)
-def load_lessons_history_pg() -> list[dict]:
-    ensure_video_summary_schema_pg()
+@st.cache_resource(show_spinner=False)
+def _sync_lessons_user_ids_once():
     try:
-        with pg_session(dict_rows=True) as cur:
+        with pg_session() as cur:
             cur.execute("""
                 ALTER TABLE lessons_folios
                 ADD COLUMN IF NOT EXISTS usuario TEXT DEFAULT '';
@@ -1339,6 +1346,17 @@ def load_lessons_history_pg() -> list[dict]:
                   AND TRIM(COALESCE(f.usuario, '')) <> ''
                   AND LOWER(TRIM(f.usuario)) = LOWER(TRIM(u.usuario));
             """)
+    except Exception:
+        pass
+    return True
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def load_lessons_history_pg() -> list[dict]:
+    ensure_video_summary_schema_pg()
+    _sync_lessons_user_ids_once()
+    try:
+        with pg_session(dict_rows=True) as cur:
             cur.execute("""
                 SELECT
                     f.folio AS "Folio",
@@ -1346,11 +1364,11 @@ def load_lessons_history_pg() -> list[dict]:
                     f.tema AS "Tema",
                     f.cefr_level AS "Nivel_CEFR",
                     f.academic_grade AS "Grado_Academico",
-                    f.lesson_text AS "Texto",
-                    f.quiz_data AS "Quiz_JSON",
+                    '' AS "Texto",
+                    NULL AS "Quiz_JSON",
                     f.best_quiz_score AS "Mejor_Calificacion_PDF",
                     f.best_speaking_score AS "Speaking_Score",
-                    f.speaking_eval_json AS "Speaking_Eval",
+                    NULL AS "Speaking_Eval",
                     COALESCE(f.video_score_100, 0) AS "Video_Score",
                     COALESCE(f.summary_score_100, 0) AS "Summary_Score",
                     f.pdf_link AS "PDF_Link",
@@ -1363,60 +1381,6 @@ def load_lessons_history_pg() -> list[dict]:
             return cur.fetchall()
     except Exception:
         return []
-
-@st.cache_data(ttl=45, show_spinner=False)
-def fetch_student_gradebook_pg(target_usuario: str) -> dict:
-    """Calcula promedios y rúbrica oficial (Quiz 35%, Audio 25%, Video 25%, Resumen APA 7 15%)."""
-    default_res = {
-        "matricula": "CEI-2026-0000",
-        "nivel_cefr": "B1 (Intermediate)",
-        "grado": "",
-        "records": [],
-        "topic_summary": [],
-        "overall_avg": 0.0,
-        "quiz_avg": 0.0,
-        "oral_avg": 0.0,
-        "video_avg": 0.0,
-        "summary_avg": 0.0,
-        "rubric_weights": {
-            "Quiz": 35,
-            "Audio": 25,
-            "Ver Video": 25,
-            "Resumen APA 7": 15
-        }
-    }
-    ensure_video_summary_schema_pg()
-    try:
-        with pg_session(dict_rows=True) as cur:
-            cur.execute("""
-                SELECT id,
-                       COALESCE(NULLIF(TRIM(matricula), ''), 'CEI-2026-' || LPAD(id::text, 4, '0')) AS matricula,
-                       COALESCE(nivel_cefr, 'B1') AS nivel_cefr,
-                       COALESCE(grado_academico, 'Licenciatura / Universidad') AS grado_academico
-                FROM users_padron
-                WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
-                LIMIT 1;
-            """, (target_usuario.strip(),))
-            u_row = cur.fetchone() or {}
-
-            cur.execute("""
-                SELECT
-                    f.folio,
-                    f.tema,
-                    f.cefr_level,
-                    f.best_quiz_score,
-                    COALESCE(f.best_speaking_score, -1) AS speaking_score,
-                    COALESCE(f.video_score_100, -1) AS video_score,
-                    COALESCE(f.summary_score_100, -1) AS summary_score,
-                    TO_CHAR(f.created_at AT TIME ZONE 'America/Hermosillo', 'YYYY-MM-DD HH24:MI') AS fecha
-                FROM lessons_folios f
-                JOIN users_padron u ON f.user_id = u.id
-                WHERE LOWER(TRIM(u.usuario)) = LOWER(TRIM(%s))
-                ORDER BY f.created_at DESC;
-            """, (target_usuario.strip(),))
-            rows = cur.fetchall()
-    except Exception:
-        return default_res
 
 
     def _parse_quiz_pct(score_str: str) -> float | None:
@@ -3769,6 +3733,15 @@ def migrar_sheets_a_supabase() -> dict:
                 spk_num, str(r.get("PDF_Link", ""))
             ))
             resumen["folios"] += 1
+    try:
+        load_padron_records.clear()
+        load_lessons_history_pg.clear()
+        fetch_lesson_by_folio.clear()
+        fetch_student_gradebook_pg.clear()
+    except Exception:
+        pass
+
+
 # ==============================================================================
 # PARTE 9B: MIGRACIÓN (CERTIFICADOS / CONFIG) Y AJUSTES GLOBALES DE COBRANZA
 # ==============================================================================
