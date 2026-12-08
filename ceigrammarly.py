@@ -6215,7 +6215,7 @@ if not tiene_leccion_activa:
                         st.session_state["active_stage_5"] = "PORTAL"
                         st.session_state["show_lesson_creator"] = False
                         st.session_state["creator_missing_fields"] = []
-                        if tiene_acceso_admin_portal:
+                        if es_admin_o_staff or solo_docente:
                             dest_adm_cal = (
                                 "🧑‍🏫 Plantilla y Portal Docente"
                                 if solo_docente
@@ -6227,6 +6227,7 @@ if not tiene_leccion_activa:
                             st.session_state["active_student_workspace"] = "📊 Mis Calificaciones y Progreso"
                             st.session_state["sb_stage5_student_mod"] = "📊 Mis Calificaciones y Progreso"
                         st.rerun()
+
 
 
 
