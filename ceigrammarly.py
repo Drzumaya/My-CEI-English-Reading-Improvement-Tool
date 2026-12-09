@@ -7649,7 +7649,9 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                 is_owner=is_owner,
                 es_docente_o_admin=True,
             )
-            st.stop()
+            if not st.session_state.get("zumi_panel_central_activo", False):
+                st.stop()
+
 
         if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
             from pagos_online_cei import render_visor_tesoreria_pagos_cei
@@ -7742,11 +7744,13 @@ if st.session_state.get("active_stage_5") == "PORTAL":
             from zumi_videollamadas_cei import render_centro_zumi_cei
             render_centro_zumi_cei(
                 usuario_actual=usr_portal_act,
-                rol_actual="Estudiante",
-                is_owner=False,
-                es_docente_o_admin=False,
+                rol_actual=str(st.session_state.get("user_role") or "Docente"),
+                is_owner=is_owner,
+                es_docente_o_admin=True,
             )
-            st.stop()
+            if not st.session_state.get("zumi_panel_central_activo", False):
+                st.stop()
+
 
         if st.session_state.get("active_student_workspace") == "🏛️ Mi Preparatoria RVOE (SEC Sonora / SEP)":
             from control_escolar_rvoe import render_portal_estudiante_prepa_rvoe
