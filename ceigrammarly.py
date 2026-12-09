@@ -7702,7 +7702,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
             "🎧 Mis Audios y Pronunciación",
             "📘 Guía, Plan y Categoría"
         ]
-        if str(st.query_params.get("zumi_sala") or "").strip():
+        if str(st.query_params.get("zumi_sala") or "").strip() or can("Ver_Boton_ZUMI"):
             opciones_p_est.insert(0, "📹 ZUMI (Videollamada en Vivo)")
         if es_prepa_rvoe_est:
             opciones_p_est.insert(0, "🏛️ Mi Preparatoria RVOE (SEC Sonora / SEP)")
@@ -7762,6 +7762,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
                 nivel_cefr_actual=str(st.session_state.get("selected_cefr") or "B1")
             )
             st.stop()
+
 
 
 # TARJETA DE GAMIFICACIÓN: RACHA SEMANAL E INSIGNIAS DEL ESTUDIANTE
