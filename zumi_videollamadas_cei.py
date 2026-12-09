@@ -1056,7 +1056,7 @@ def _render_sala_webrtc_zumi(
     _zumi_python_pg_bridge()
 
 
- with st.expander("📖 Mostrar Trabajo de la App CEI al Docente en Vivo (1 Clic • Celular / Tablet)", expanded=False):
+    with st.expander("📖 Mostrar Trabajo de la App CEI al Docente en Vivo (1 Clic • Celular / Tablet)", expanded=False):
         if not es_moderador:
             texto_cei_actual = (
                 st.session_state.get("user_input_text")
@@ -1095,6 +1095,7 @@ def _render_sala_webrtc_zumi(
                             st.info(data["text"])
                 except Exception:
                     pass
+
 
 
 
