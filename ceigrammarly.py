@@ -7693,8 +7693,6 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
             if not st.session_state.get("zumi_panel_central_activo", False):
                 st.stop()
 
-
-
         if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
             from pagos_online_cei import render_visor_tesoreria_pagos_cei
             render_visor_tesoreria_pagos_cei(
