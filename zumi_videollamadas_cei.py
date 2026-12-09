@@ -377,85 +377,7 @@ def _obtener_ice_servers_cloudflare() -> list[dict]:
 
 
 
-def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, last_id: int):
-    """Puente servidor-a-servidor entre el navegador y PostgreSQL (100% inmune a bloqueos móviles)."""
-    conn = _open_zumi_pg()
-    if conn is None:
-        return [], last_id, "⚠️ Sin conexión PG"
-    rows_out = []
-    max_id = last_id
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS cei_zumi_signals (
-                    id BIGSERIAL PRIMARY KEY,
-                    codigo_sala TEXT NOT NULL,
-                    sender_id TEXT NOT NULL,
-                    target_id TEXT DEFAULT '',
-                    payload_json TEXT NOT NULL,
-                    created_at TIMESTAMPTZ DEFAULT NOW()
-                )
-                """
-            )
-            if outbox_json:
-                try:
-                    pkts = json.loads(outbox_json)
-                    if isinstance(pkts, list):
-                        for p in pkts[-25:]:
-                            if isinstance(p, dict):
-                                cur.execute(
-                                    """
-                                    INSERT INTO cei_zumi_signals (codigo_sala, sender_id, target_id, payload_json)
-                                    VALUES (%s, %s, %s, %s)
-                                    """,
-                                    (sala_clean, my_peer_id, str(p.get("to") or ""), json.dumps(p)),
-                                )
-                except Exception:
-                    pass
 
-            if last_id <= 0:
-                cur.execute(
-                    """
-                    SELECT id, sender_id, target_id, payload_json
-                    FROM cei_zumi_signals
-                    WHERE codigo_sala = %s
-                      AND created_at >= NOW() - INTERVAL '30 seconds'
-                    ORDER BY id ASC LIMIT 80
-                    """,
-                    (sala_clean,),
-                )
-            else:
-                cur.execute(
-                    """
-                    SELECT id, sender_id, target_id, payload_json
-                    FROM cei_zumi_signals
-                    WHERE codigo_sala = %s AND id > %s
-                    ORDER BY id ASC LIMIT 80
-                    """,
-                    (sala_clean, last_id),
-                )
-            for rid, sid, tid, pjson in cur.fetchall():
-                if rid > max_id:
-                    max_id = rid
-                if sid == my_peer_id:
-                    continue
-                if tid and tid != my_peer_id:
-                    continue
-                rows_out.append({"id": rid, "json": pjson})
-        conn.commit()
-        return rows_out, max_id, "🟢 Puente CEI Activo"
-    except Exception as exc:
-        try:
-            conn.rollback()
-        except Exception:
-            pass
-        return [], last_id, f"⚠️ PG: {str(exc)[:30]}"
-    finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
 
 def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, last_id: int):
     """Puente servidor-a-servidor entre el navegador y PostgreSQL (100% inmune a bloqueos móviles)."""
@@ -1242,51 +1164,58 @@ def _render_sala_webrtc_zumi(
     )
     components.html(zumi_html, height=altura_px, scrolling=False)
 
-    @st.fragment(run_every=1.2)
+    @st.fragment(run_every=1.5)
     def _zumi_python_pg_bridge():
-        box_key = f"zumi_bridge_io_{my_peer_id}"
-        raw_val = st.text_input(
-            "zumi_bridge_io",
-            value="",
-            key=box_key,
-            label_visibility="collapsed",
+        raw_cmd = st.query_params.get("zcmd", "")
+        if raw_cmd and raw_cmd != st.session_state.get("_zumi_last_zcmd", ""):
+            st.session_state["_zumi_last_zcmd"] = raw_cmd
+            try:
+                cmd = json.loads(raw_cmd)
+                ctype = cmd.get("type")
+                if ctype == "send":
+                    enviar_senal_webrtc_pg(
+                        codigo_sala=codigo_sala,
+                        remitente=cmd.get("from", nombre_participante),
+                        destinatario=cmd.get("to", "*"),
+                        tipo_senal=cmd.get("kind", "ping"),
+                        payload_dict=cmd.get("payload", {}),
+                    )
+                elif ctype == "leave":
+                    limpiar_senales_sala_pg(codigo_sala=codigo_sala, usuario=nombre_participante)
+                    st.session_state["zumi_sala_activa"] = ""
+                    st.session_state["zumi_panel_central_activo"] = False
+                    if "zumi_sala" in st.query_params:
+                        del st.query_params["zumi_sala"]
+                    if "zcmd" in st.query_params:
+                        del st.query_params["zcmd"]
+                    st.rerun()
+            except Exception:
+                pass
+
+        last_id = int(st.session_state.get(f"_zumi_last_id_{codigo_sala}", 0))
+        nuevas = leer_senales_webrtc_pg(
+            codigo_sala=codigo_sala,
+            destinatario=nombre_participante,
+            ultimo_id=last_id,
         )
-        incoming_rows, new_last_id, bridge_st = _zumi_pg_bridge_sync(
-            sala_clean=sala_clean,
-            my_peer_id=my_peer_id,
-            outbox_json=raw_val,
-            last_id=int(st.session_state.get(last_id_key, 0)),
-        )
-        st.session_state[last_id_key] = new_last_id
-        in_json = json.dumps(incoming_rows).replace("</", "<\\/")
-        pump_js = r"""<script>
-        (function() {
-          try {
-            const p = window.parent;
-            if (!p.__zumiBridge) p.__zumiBridge = { outbox: [], inbox: [] };
-            const inc = __IN_JSON__;
-            if (Array.isArray(inc) && inc.length > 0) {
-              for (const item of inc) p.__zumiBridge.inbox.push(item);
-            }
-            const out = p.__zumiBridge.outbox.splice(0, 25);
-            const inp = p.document.querySelector('input[aria-label="zumi_bridge_io"]');
-            if (inp) {
-              inp.style.display = 'none';
-              if (inp.parentElement) inp.parentElement.style.display = 'none';
-              const nextVal = out.length > 0 ? JSON.stringify(out) : '';
-              if (inp.value !== nextVal) {
-                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-                setter.call(inp, nextVal);
-                inp.dispatchEvent(new Event('input', { bubbles: true }));
-                inp.dispatchEvent(new Event('change', { bubbles: true }));
-              }
-            }
-          } catch (e) {}
-        })();
-        </script>""".replace("__IN_JSON__", in_json)
-        components.html(pump_js, height=0)
+        if nuevas:
+            max_id = max(int(m["id"]) for m in nuevas)
+            st.session_state[f"_zumi_last_id_{codigo_sala}"] = max_id
+            in_json = json.dumps(nuevas)
+            pump_js = """<script>
+            (function(){
+              var msgs = __IN_JSON__;
+              try {
+                if (window.parent && window.parent.__zumiBridge) {
+                  window.parent.__zumiBridge.inQueue.push.apply(window.parent.__zumiBridge.inQueue, msgs);
+                }
+              } catch(e){}
+            })();
+            </script>""".replace("__IN_JSON__", in_json)
+            components.html(pump_js, height=0)
 
     _zumi_python_pg_bridge()
+
 
 
     with st.expander("📖 Mostrar Trabajo de la App CEI al Docente en Vivo (1 Clic • Celular / Tablet)", expanded=False):
@@ -1521,6 +1450,7 @@ def render_centro_zumi_cei(
                 st.rerun()
 
     sala_en_curso = str(st.session_state.get("zumi_sala_activa") or "").strip()
+    sala_en_curso = str(st.session_state.get("zumi_sala_activa") or "").strip()
     if sala_en_curso:
         registrar_ingreso_zumi_pg(
             codigo_sala=sala_en_curso,
@@ -1528,27 +1458,44 @@ def render_centro_zumi_cei(
             rol=rol_actual,
         )
         link_invitacion = f"{base_url}/?zumi_sala={sala_en_curso}"
-        with st.container(border=True):
-            c_st_z1, c_st_z2 = st.columns([2.4, 1.2])
-            with c_st_z1:
-                st.success(
-                    f"🟢 **Conectado al Aula Virtual ZUMI:** `{sala_en_curso}` • "
-                    f"Asistencia registrada automáticamente para **{usuario_actual}**."
-                )
-            with c_st_z2:
-                ver_leccion_en_zumi = st.toggle(
-                    "📖 Mostrar Lección CEI aquí",
-                    value=bool(st.session_state.get("zumi_ver_leccion_inline", False)),
-                    key="tgl_zumi_ver_leccion_inline",
-                    help="Mantiene las cámaras arriba y abre la lección del estudiante abajo dentro de ZUMI",
-                )
-                st.session_state["zumi_ver_leccion_inline"] = ver_leccion_en_zumi
+        panel_central_abierto = bool(st.session_state.get("zumi_panel_central_activo", False))
 
         if puede_crear_sala:
+            lbl_btn_panel_zumi = (
+                "✖️ CERRAR PANEL EDUCATIVO"
+                if panel_central_abierto
+                else "📤 COMPARTIR PANEL EDUCATIVO"
+            )
+        else:
+            lbl_btn_panel_zumi = (
+                "✖️ CERRAR MI PANEL ESTUDIANTIL"
+                if panel_central_abierto
+                else "📤 COMPARTIR MI PANEL ESTUDIANTIL"
+            )
+
+        with st.container(border=True):
+            c_st_z1, c_st_z2 = st.columns([2.1, 1.5])
+            with c_st_z1:
+                st.success(
+                    f"🟢 **Aula Virtual ZUMI:** `{sala_en_curso}` • "
+                    f"Asistencia activa para **{usuario_actual}**."
+                )
+            with c_st_z2:
+                if st.button(
+                    lbl_btn_panel_zumi,
+                    type="primary" if not panel_central_abierto else "secondary",
+                    width="stretch",
+                    key="btn_toggle_zumi_panel_central",
+                    help="Despliega u oculta todas las funciones del Panel Educativo / Estudiantil en el centro de ZUMI",
+                ):
+                    st.session_state["zumi_panel_central_activo"] = not panel_central_abierto
+                    st.rerun()
+
+        if puede_crear_sala and not panel_central_abierto:
             st.code(link_invitacion, language="text")
             st.caption("📲 Copia y envía este enlace por WhatsApp a tus estudiantes para que entren directo a esta clase.")
 
-        altura_camaras = 320 if ver_leccion_en_zumi else 680
+        altura_camaras = 310 if panel_central_abierto else 680
         try:
             _render_sala_webrtc_zumi(
                 codigo_sala=sala_en_curso,
@@ -1559,6 +1506,12 @@ def render_centro_zumi_cei(
         except Exception as _err_sala:
             st.error(f"⚠️ Error al cargar el aula virtual ZUMI: {_err_sala}")
 
+        if panel_central_abierto:
+            st.divider()
+            st.markdown(
+                "#### 🎓 Panel Educativo / Estudiantil Activo dentro de ZUMI "
+                "(Usa **🖥️ Pantalla** arriba para proyectarlo en vivo a la clase)"
+            )
         if ver_leccion_en_zumi:
             with st.container(border=True):
                 st.markdown("#### 📖 Visor de Lección CEI en Vivo (Dentro de ZUMI)")
