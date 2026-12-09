@@ -7666,7 +7666,6 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                 index=idx_def_adm,
                 key="sb_stage5_admin_mod"
             )
-
             if st.session_state.get("active_stage_5") == "PORTAL":
                 st.session_state["active_admin_workspace"] = sel_adm
                 if sel_adm == "🗄️ Respaldo Institucional":
@@ -7707,6 +7706,7 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                 nivel_cefr_actual=str(st.session_state.get("selected_cefr") or "B1")
             )
             st.stop()
+
 
 
         if st.session_state.get("active_admin_workspace") == "🏛️ Control Escolar RVOE (SEC Sonora / SEP)":
