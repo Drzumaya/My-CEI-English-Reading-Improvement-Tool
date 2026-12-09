@@ -650,6 +650,7 @@ def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
     return salida
 
 
+
 def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
