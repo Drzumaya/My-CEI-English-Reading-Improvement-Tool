@@ -457,98 +457,226 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
         except Exception:
             pass
 
+def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, last_id: int):
+    """Puente servidor-a-servidor entre el navegador y PostgreSQL (100% inmune a bloqueos móviles)."""
+    conn = _open_zumi_pg()
+    if conn is None:
+        return [], last_id, "⚠️ Sin conexión PG"
+    rows_out = []
+    max_id = last_id
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS cei_zumi_signals (
+                    id BIGSERIAL PRIMARY KEY,
+                    codigo_sala TEXT NOT NULL,
+                    sender_id TEXT NOT NULL,
+                    target_id TEXT DEFAULT '',
+                    payload_json TEXT NOT NULL,
+                    created_at TIMESTAMPTZ DEFAULT NOW()
+                )
+                """
+            )
+            if outbox_json:
+                try:
+                    pkts = json.loads(outbox_json)
+                    if isinstance(pkts, list):
+                        for p in pkts[-25:]:
+                            if isinstance(p, dict):
+                                cur.execute(
+                                    """
+                                    INSERT INTO cei_zumi_signals (codigo_sala, sender_id, target_id, payload_json)
+                                    VALUES (%s, %s, %s, %s)
+                                    """,
+                                    (sala_clean, my_peer_id, str(p.get("to") or ""), json.dumps(p)),
+                                )
+                except Exception:
+                    pass
+
+            if last_id <= 0:
+                cur.execute(
+                    """
+                    SELECT id, sender_id, target_id, payload_json
+                    FROM cei_zumi_signals
+                    WHERE codigo_sala = %s
+                      AND created_at >= NOW() - INTERVAL '30 seconds'
+                    ORDER BY id ASC LIMIT 80
+                    """,
+                    (sala_clean,),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT id, sender_id, target_id, payload_json
+                    FROM cei_zumi_signals
+                    WHERE codigo_sala = %s AND id > %s
+                    ORDER BY id ASC LIMIT 80
+                    """,
+                    (sala_clean, last_id),
+                )
+            for rid, sid, tid, pjson in cur.fetchall():
+                if rid > max_id:
+                    max_id = rid
+                if sid == my_peer_id:
+                    continue
+                if tid and tid != my_peer_id:
+                    continue
+                rows_out.append({"id": rid, "json": pjson})
+        conn.commit()
+        return rows_out, max_id, "🟢 Puente CEI Activo"
+    except Exception as exc:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return [], last_id, f"⚠️ PG: {str(exc)[:30]}"
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
     es_moderador: bool = False,
     altura_px: int = 690,
 ):
-    """ZUMI de CEI: Aula Virtual Limpia con Arranque Seguro de Cámara en Mac y Móvil."""
-    from urllib.parse import quote
-
-    st.markdown(
-        """
-        <style>
-        #MainMenu, header, footer, [data-testid="stToolbar"], [data-testid="stDecoration"],
-        [data-testid="stStatusWidget"], .viewerBadge_container__1QSob,
-        .styles_viewerBadge__1yB5_, div[class*="viewerBadge"] {
-            display: none !important;
-            visibility: hidden !important;
-        }
-        .block-container { padding-top: 0.7rem !important; }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+    """Motor WebRTC Multi-Participante Nativo con Puente Unificado Python-PostgreSQL + Cloudflare TURN."""
+    import os
 
     sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
-    rol_txt = "🎓 Anfitrión / Docente CEI" if es_moderador else "👤 Estudiante CEI"
-    sala_alnum = re.sub(r"[^a-zA-Z0-9]", "", sala_clean) or "GENERAL"
-    room_code = f"CEI{sala_alnum}"[:28]
-    label_url = quote(str(nombre_participante or "Participante CEI"))
-    app_title_url = quote("ZUMI de CEI")
 
-    reset_key = f"zumi_zoom_nonce_{sala_clean}"
-    if reset_key not in st.session_state:
-        st.session_state[reset_key] = 0
+    peer_ss_key = f"zumi_fixed_peer_{sala_clean}_{es_moderador}"
+    if peer_ss_key not in st.session_state:
+        prefix_p = "host_" if es_moderador else "stu_"
+        st.session_state[peer_ss_key] = prefix_p + hashlib.sha256(
+            f"{nombre_participante}:{time.time()}:{os.urandom(4).hex()}".encode()
+        ).hexdigest()[:10]
+    my_peer_id = st.session_state[peer_ss_key]
 
-    host_domain = "vdo" + ".ninja"
-    # URL embebida sin &webcam&mic forzado para permitir selección manual de cámara dentro del iframe
-    vdo_embed_url = (
-        f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=24&quality=1"
-        f"&v={st.session_state[reset_key]}"
+    last_id_key = f"zumi_last_sig_id_{my_peer_id}"
+    if last_id_key not in st.session_state:
+        st.session_state[last_id_key] = 0
+
+    user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
+    sala_esc = html_lib.escape(sala_clean, quote=True)
+    badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
+    is_host_js = "true" if es_moderador else "false"
+    base_app, _ = _get_zumi_urls_from_secrets()
+    invite_url_esc = html_lib.escape(f"{base_app}/?zumi_sala={sala_clean}", quote=True)
+    invite_btn_html = (
+        '<button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>'
+        if es_moderador
+        else ""
     )
-    # URL directa en ventana superior (libera 100% permisos de cámara/micrófono y TURN móvil sin iframe)
-    vdo_direct_url = (
-        f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&webcam&mic&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=24&quality=1"
-    )
+    ice_servers_json = json.dumps(_obtener_ice_servers_cloudflare()).replace("</", "<\\/")
 
-    c_hdr, c_dir, c_rst = st.columns([3.1, 1.5, 1.0])
-    with c_hdr:
-        st.markdown(
-            f"""
-            <div style="background:linear-gradient(90deg,#0f172a,#1d4ed8);color:#f8fafc;padding:10px 16px;
-            border-radius:12px;border:1.5px solid #38bdf8;margin-bottom:8px;display:flex;
-            justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-              <div style="font-weight:800;font-size:14px;">📹 ZUMI de CEI • Sala: <span style="color:#38bdf8;">{html_lib.escape(sala_clean)}</span></div>
-              <div style="font-size:12px;background:rgba(255,255,255,0.16);padding:4px 12px;border-radius:999px;font-weight:700;">
-                {rol_txt}: {html_lib.escape(str(nombre_participante or "Participante CEI"))}
-              </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with c_dir:
-        st.link_button(
-            "🎥 Abrir Cámara Directa",
-            url=vdo_direct_url,
-            type="primary",
-            use_container_width=True,
-            help="Abre el aula fuera del marco de Streamlit para liberar cámara, micrófono y conexión móvil P2P/TURN al 100%",
-        )
-    with c_rst:
-        if st.button("🔄 Reiniciar", key=f"btn_zoom_rst_{sala_clean}", use_container_width=True):
-            st.session_state[reset_key] += 1
-            st.rerun()
+    zumi_html = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  * {{ box-sizing:border-box; margin:0; padding:0; }}
+  html, body {{ width:100%; height:100%; overflow:hidden; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#0b1120; color:#f8fafc; display:flex; flex-direction:column; }}
+  .ztop {{ flex-shrink:0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; background:linear-gradient(90deg,#0f172a,#1d4ed8); padding:8px 14px; border-bottom:2px solid #38bdf8; }}
+  .zpill {{ background:rgba(255,255,255,0.16); padding:3px 10px; border-radius:999px; font-size:11px; font-weight:700; }}
+  .zmain {{ flex:1 1 auto; min-height:0; display:flex; width:100%; background:#090d16; overflow:hidden; }}
+  .zgrid {{ flex:1 1 auto; display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:10px; padding:10px; overflow-y:auto; }}
+  .ztile {{ position:relative; background:#111827; border:1.5px solid #1e293b; border-radius:12px; overflow:hidden; min-height:210px; display:flex; align-items:center; justify-content:center; cursor:pointer; }}
+  .ztile.host {{ border-color:#38bdf8; }}
+  .ztile video {{ width:100%; height:100%; object-fit:cover; background:#000; }}
+  #localVideo.mirror {{ transform: scaleX(-1); }}
+  .ztag {{ position:absolute; bottom:10px; left:10px; background:rgba(15,23,42,0.88); padding:4px 10px; border-radius:8px; font-size:11.5px; font-weight:700; border:1px solid #334155; }}
+  .zhand {{ position:absolute; top:10px; right:10px; background:#eab308; color:#0f172a; padding:4px 10px; border-radius:999px; font-size:11px; font-weight:800; display:none; }}
+  .zside {{ width:275px; flex-shrink:0; background:#1e293b; border-left:2px solid #38bdf8; padding:10px; display:none; flex-direction:column; gap:8px; }}
+  .zside textarea {{ flex:1; width:100%; background:#0f172a; color:#f8fafc; border:1px solid #475569; border-radius:8px; padding:8px; font-size:13px; resize:none; }}
+  #chatFeed {{ flex:1; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:8px; overflow-y:auto; font-size:12px; display:flex; flex-direction:column; gap:6px; }}
+  #shareOverlay {{ position:fixed; inset:0; background:rgba(9,13,22,0.86); display:none; flex-direction:column; justify-content:flex-end; align-items:center; z-index:120; padding:14px; }}
+  .ssheet {{ width:100%; max-width:760px; background:#1e293b; border:1.5px solid #38bdf8; border-radius:16px; padding:14px; }}
+  .scarousel {{ display:flex; gap:10px; overflow-x:auto; padding:8px 2px; scroll-behavior:smooth; }}
+  .scard {{ flex:0 0 165px; background:#0f172a; border:1.5px solid #334155; border-radius:12px; padding:12px; text-align:center; cursor:pointer; }}
+  .scard:hover {{ border-color:#38bdf8; background:#172554; }}
+  .zdock {{ flex-shrink:0; min-height:54px; display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:6px; background:#111827; padding:8px; border-top:2px solid #1e293b; }}
+  .zbtn {{ border:1px solid #334155; background:#1e293b; color:#f8fafc; border-radius:8px; padding:6px 10px; font-size:11.5px; font-weight:700; cursor:pointer; }}
+  .zbtn:hover {{ background:#2563eb; border-color:#60a5fa; }}
+  .zbtn.on {{ background:#1d4ed8; border-color:#60a5fa; }}
+  .zbtn.muted {{ background:#b91c1c; border-color:#ef4444; }}
+  .zbtn.hangup {{ background:#dc2626; border-color:#f87171; }}
+</style>
+</head>
+<body>
+  <div class="ztop">
+    <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:8px;">
+      <span>📹 ZUMI CEI</span>
+      <span class="zpill">Sala: {sala_esc}</span>
+      <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Conectando aula...</span>
+    </div>
+    <span class="zpill">{badge_rol}: {user_esc}</span>
+  </div>
 
-    components.html(
-        f"""
-        <div style="position:relative; resize:both; overflow:hidden; width:100%; height:{altura_px}px; min-height:360px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;">
-          <iframe
-            src="{vdo_embed_url}"
-            allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; picture-in-picture *"
-            allowfullscreen="true"
-            style="width:100%; height:100%; border:none; background:#0b1120;"
-          ></iframe>
-        </div>
-        """,
-        height=altura_px + 12,
-        scrolling=False,
-    )
+  <div class="zmain">
+    <div class="zgrid" id="videoGrid">
+      <div class="ztile {'host' if es_moderador else ''}" id="localTile" onclick="this.style.gridColumn=(this.style.gridColumn==='1 / -1')?'':'1 / -1'">
+        <video id="localVideo" class="mirror" autoplay muted playsinline></video>
+        <div class="zhand" id="localHand">✋ Mano</div>
+        <div class="ztag" id="localTag">🎙️ Audio On • 📷 {user_esc} (Tú)</div>
+      </div>
+    </div>
 
-    with st.expander("📖 Mostrar Trabajo de la App CEI al Docente en Vivo (1 Clic • Celular / Tablet)", expanded=False):
+    <div class="zside" id="sideChat">
+      <div style="font-weight:800;font-size:13px;color:#38bdf8;">💬 Chat en Vivo</div>
+      <div id="chatFeed"><div style="color:#94a3b8;">Sala {sala_esc} lista.</div></div>
+      <div style="display:flex;gap:5px;">
+        <input id="chatInput" type="text" placeholder="Escribe..." style="flex:1;padding:6px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:12px;" onkeydown="if(event.key==='Enter')sendChat()">
+        <button type="button" class="zbtn on" onclick="sendChat()">Enviar</button>
+      </div>
+    </div>
+
+    <div class="zside" id="sideBoard">
+      <div style="font-weight:800;font-size:13px;color:#38bdf8;">📝 Pizarra en Vivo</div>
+      <textarea id="zumiNotes" placeholder="Vocabulario o notas..."></textarea>
+      <button type="button" class="zbtn" onclick="copyNotes()">📋 Copiar Notas</button>
+    </div>
+  </div>
+
+  <div id="shareOverlay" onclick="if(event.target===this)this.style.display='none'">
+    <div class="ssheet">
+  <div id="shareOverlay" onclick="if(event.target===this)this.style.display='none'">
+    <div class="ssheet">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <span style="font-weight:800;font-size:13px;color:#38bdf8;">🖥️ Elige ventana o recurso a compartir</span>
+        <button type="button" class="zbtn" onclick="document.getElementById('shareOverlay').style.display='none'">✖️</button>
+      </div>
+      <div class="scarousel">
+        <div class="scard" onclick="startSurface('window')"><div style="font-size:26px;">🪟</div><b>Ventana Abierta</b><div style="font-size:10px;color:#94a3b8;">Selecciona una app abierta</div></div>
+        <div class="scard" onclick="startSurface('browser')"><div style="font-size:26px;">🌐</div><b>Pestaña Web</b><div style="font-size:10px;color:#94a3b8;">Lección o sitio abierto</div></div>
+        <div class="scard" onclick="startSurface('monitor')"><div style="font-size:26px;">🖥️</div><b>Pantalla Completa</b><div style="font-size:10px;color:#94a3b8;">Todo el escritorio HD</div></div>
+        <div class="scard" onclick="document.getElementById('shareOverlay').style.display='none';togglePanel('sideBoard','btnBoard')"><div style="font-size:26px;">📝</div><b>Pizarra</b><div style="font-size:10px;color:#94a3b8;">Notas en vivo</div></div>
+        <div class="scard" onclick="flipCam()"><div style="font-size:26px;">🔄</div><b>Cambiar Cámara</b><div style="font-size:10px;color:#94a3b8;">Frontal / Trasera móvil</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="zdock">
+    <button type="button" class="zbtn" id="btnMic" onclick="toggleMic()">🎙️ Audio</button>
+    <button type="button" class="zbtn" id="btnCam" onclick="toggleCam()">📷 Cámara</button>
+    <button type="button" class="zbtn" id="btnScreen" onclick="handleScreenBtnClick()">🖥️ Pantalla</button>
+    <button type="button" class="zbtn" id="btnHand" onclick="toggleHand()">✋ Mano</button>
+    <button type="button" class="zbtn" id="btnCC" onclick="toggleCC()">🔤 CC EN</button>
+    <button type="button" class="zbtn" onclick="sendPulse('✅ Entiendo')">✅ Entiendo</button>
+    <button type="button" class="zbtn" id="btnChat" onclick="togglePanel('sideChat','btnChat')">💬 Chat</button>
+    <button type="button" class="zbtn" id="btnBoard" onclick="togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
+    {invite_btn_html}
+    <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
+  </div>
+
+  <script>
+
+ with st.expander("📖 Mostrar Trabajo de la App CEI al Docente en Vivo (1 Clic • Celular / Tablet)", expanded=False):
         if not es_moderador:
             texto_cei_actual = (
                 st.session_state.get("user_input_text")
