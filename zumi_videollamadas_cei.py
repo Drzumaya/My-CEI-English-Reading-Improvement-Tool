@@ -1451,6 +1451,7 @@ def render_centro_zumi_cei(
 
     sala_en_curso = str(st.session_state.get("zumi_sala_activa") or "").strip()
     sala_en_curso = str(st.session_state.get("zumi_sala_activa") or "").strip()
+    sala_en_curso = str(st.session_state.get("zumi_sala_activa") or "").strip()
     if sala_en_curso:
         registrar_ingreso_zumi_pg(
             codigo_sala=sala_en_curso,
@@ -1486,7 +1487,7 @@ def render_centro_zumi_cei(
                     type="primary" if not panel_central_abierto else "secondary",
                     width="stretch",
                     key="btn_toggle_zumi_panel_central",
-                    help="Despliega u oculta todas las funciones del Panel Educativo / Estudiantil en el centro de ZUMI",
+                    help="Despliega u oculta todas las funciones del Panel Educativo / Estudiantil en la parte central de ZUMI",
                 ):
                     st.session_state["zumi_panel_central_activo"] = not panel_central_abierto
                     st.rerun()
