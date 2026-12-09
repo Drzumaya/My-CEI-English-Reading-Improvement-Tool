@@ -9571,6 +9571,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                     "Editar_Permisos": "🔐 Editar Matriz de Permisos",
                     "Editar_Terminos_Afiliacion": "📜 Editar Términos Legales (Doc/Soc/Est)",
                     "Mostrar_QR_App_Header": "📲 Mostrar QR Apps en Cabecera",
+                    "Ver_Boton_ZUMI": "📹 Ver Botón ZUMI (Videollamadas CEI)",
                     "Emitir_Certificados": "🏅 Emitir Certificados Oficiales",
                     "Revocar_Certificados": "🚫 Revocar / Reactivar Certificados",
                     "Gestionar_IVA_Mensualidad": "💳 Gestionar Cobranza Mensual e IVA",
@@ -9601,7 +9602,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                     clave_perfil_bd = "Total" if tipo_sel_perm.startswith("Owner") else tipo_sel_perm
                     caps_base_tipo = dict(PERMISSIONS_MATRIX.get(clave_perfil_bd) or {})
 
-                    todas_capacidades = list(dict.fromkeys(list(CAPABILITY_COLS) + list(CAPACIDADES_DELEGABLES_OWNER)))
+                    todas_capacidades = list(dict.fromkeys(list(CAPABILITY_COLS) + list(CAPACIDADES_DELEGABLES_OWNER) + ["Ver_Boton_ZUMI"]))
                     st.caption(f"Marca o desmarca las casillas para añadir o quitar permisos al tipo **{tipo_sel_perm}**:")
 
                     cols_tipo = st.columns(3)
@@ -9628,6 +9629,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
 
 
 
+
                 # ==============================================================================
                 # PARTE 14C — PARTE 2 DE 2: DELEGACIÓN POR USUARIO Y MATRIZ RBAC (DOCENTE / SOCIO)
                 # ==============================================================================
@@ -9637,7 +9639,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                         st.markdown("##### 2️⃣ Delegación Individual de Capacidades por Usuario (Exclusivo Owner)")
                         st.caption(
                             "Activa o retira permisos granulares (como **Panel Educativo**, **Portal Docente**, "
-                            "**Portal Socios Afiliados**, **Control Escolar RVOE**, **Compliance Legal** o **Editar Términos**) "
+                            "**Portal Socios Afiliados**, **Control Escolar RVOE**, **Compliance Legal**, **Botón ZUMI** o **Editar Términos**) "
                             "a un usuario específico sin alterar el perfil de los demás."
                         )
                         curr_owner_clean = str(st.session_state.get("current_user") or "").strip().lower()
@@ -9684,6 +9686,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                 "Editar_Permisos": "🔐 Editar Matriz de Permisos",
                                 "Editar_Terminos_Afiliacion": "📜 Editar Términos Legales (Doc/Soc/Est)",
                                 "Mostrar_QR_App_Header": "📲 Mostrar QR Apps en Cabecera",
+                                "Ver_Boton_ZUMI": "📹 Ver Botón ZUMI (Videollamadas CEI)",
                                 "Emitir_Certificados": "🏅 Emitir Certificados Oficiales",
                                 "Gestionar_IVA_Mensualidad": "💳 Gestionar Cobranza Mensual e IVA",
                                 "Editar_Fecha_Inicio_Curso": "📅 Editar Fecha de Inicio de Curso"
@@ -9695,6 +9698,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                 "Descargar_App_Docente_APK",
                                 "Descargar_App_Socio_APK",
                                 "Gestionar_Control_Escolar_RVOE",
+                                "Ver_Boton_ZUMI",
                             ]:
                                 if extra_cap not in lista_caps_delegables:
                                     lista_caps_delegables.append(extra_cap)
@@ -9718,7 +9722,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                     ok_d, msg_d = save_user_delegated_caps_pg(
                                         u_del_sel,
                                         nuevas_caps_u,
-                                        str(st.session_state.current_user or "Owner")
+                                        str(st.session_state.get("current_user") or "Owner")
                                     )
                                     if ok_d:
                                         st.cache_data.clear()
@@ -9732,7 +9736,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                     ok_c, msg_c = save_user_delegated_caps_pg(
                                         u_del_sel,
                                         caps_vacias,
-                                        str(st.session_state.current_user or "Owner")
+                                        str(st.session_state.get("current_user") or "Owner")
                                     )
                                     if ok_c:
                                         st.cache_data.clear()
@@ -9764,9 +9768,11 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                         )
                         cols_chk = st.columns(4)
                         checks_vals = {}
-                        for i, cap in enumerate(CAPABILITY_COLS):
+                        caps_form_perfil = list(dict.fromkeys(list(CAPABILITY_COLS) + ["Ver_Boton_ZUMI"]))
+                        for i, cap in enumerate(caps_form_perfil):
                             with cols_chk[i % 4]:
-                                checks_vals[cap] = st.checkbox(cap.replace("_", " "), value=False, key=f"chk_{cap}")
+                                lbl_form_cap = etiquetas_rbac_globales.get(cap, cap.replace("_", " "))
+                                checks_vals[cap] = st.checkbox(lbl_form_cap, value=False, key=f"chk_{cap}")
 
                         if st.form_submit_button("💾 Guardar Perfil en Supabase", type="primary"):
                             perfil_limpio = nombre_perfil.strip()
@@ -9785,6 +9791,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                         st.error(f"Error al guardar perfil: {e_perf}")
                             else:
                                 st.warning("⚠️ Escribe un nombre válido para el perfil.")
+
 
 
         # 14.4 PESTAÑA DATOS DEL INSTITUTO
