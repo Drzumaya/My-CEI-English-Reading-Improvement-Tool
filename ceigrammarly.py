@@ -5937,7 +5937,8 @@ with col_logout:
     es_perfil_staff_o_doc = is_owner or can("Ver_Portal_Docente") or can("Ver_Panel_Admin") or (
         curr_r_clean in ["teacher", "docente", "admin", "administrador", "propietario", "owner"]
     )
-    if es_perfil_staff_o_doc:
+    puede_ver_zumi_hdr = is_owner or can("Ver_Boton_ZUMI")
+    if puede_ver_zumi_hdr:
         if st.button(
             "📹 ZUMI",
             type="primary",
@@ -5948,10 +5949,13 @@ with col_logout:
             st.session_state["active_stage_5"] = "PORTAL"
             st.session_state["show_lesson_creator"] = False
             st.session_state["creator_missing_fields"] = []
-            st.session_state["active_admin_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
-            st.session_state["sb_stage5_admin_mod"] = "📹 ZUMI (Videollamada en Vivo)"
+            if es_perfil_staff_o_doc:
+                st.session_state["active_admin_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+                st.session_state["sb_stage5_admin_mod"] = "📹 ZUMI (Videollamada en Vivo)"
+            else:
+                st.session_state["active_student_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+                st.session_state["sb_stage5_est_mod"] = "📹 ZUMI (Videollamada en Vivo)"
             st.rerun()
-
 
 
     if puede_ver_qr_hdr:
