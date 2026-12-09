@@ -6213,6 +6213,16 @@ if not tiene_leccion_activa:
         except Exception:
             pass
 
+   
+    _en_zumi_activo = (
+        st.session_state.get("active_admin_workspace") == "📹 ZUMI (Videollamada en Vivo)"
+        or st.session_state.get("active_student_workspace") == "📹 ZUMI (Videollamada en Vivo)"
+    )
+    _panel_zumi_abierto = bool(st.session_state.get("zumi_panel_central_activo", False))
+
+    if _en_zumi_activo and _panel_zumi_abierto:
+        en_vista_portal = False
+
     if en_vista_portal:
         if puede_ver_panel_educativo:
             if st.button(
@@ -6220,11 +6230,20 @@ if not tiene_leccion_activa:
                 type="secondary",
                 key="btn_volver_panel_educativo_desde_portal"
             ):
-                st.session_state["active_stage_5"] = "READING"
-                st.session_state["active_admin_workspace"] = None
-                st.session_state["active_student_workspace"] = None
+                if str(st.session_state.get("zumi_sala_activa") or "").strip():
+                    st.session_state["active_stage_5"] = "PORTAL"
+                    st.session_state["zumi_panel_central_activo"] = True
+                    if tiene_acceso_admin_portal or is_owner or es_admin_o_staff or is_faculty_desktop:
+                        st.session_state["active_admin_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+                    else:
+                        st.session_state["active_student_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+                else:
+                    st.session_state["active_stage_5"] = "READING"
+                    st.session_state["active_admin_workspace"] = None
+                    st.session_state["active_student_workspace"] = None
+                    st.session_state["zumi_panel_central_activo"] = False
                 st.rerun()
-    else:
+    elif not _en_zumi_activo:
         if puede_ver_panel_educativo:
             if es_alumno_rvoe_prepa:
                 c_init1, c_init2, c_init3 = st.columns([1.2, 1.35, 1.2])
@@ -6257,6 +6276,7 @@ if not tiene_leccion_activa:
                         st.session_state["creator_missing_fields"] = []
                         st.session_state["active_student_workspace"] = "🏛️ Mi Preparatoria RVOE (SEC Sonora / SEP)"
                         st.rerun()
+
 
             col_dest_portal = c_init3 if c_init3 is not None else c_init2
             with col_dest_portal:
@@ -7547,8 +7567,28 @@ if is_owner:
         )
     except Exception:
         pass
+       
+_zumi_modo_activo = (
+    st.session_state.get("active_stage_5") == "PORTAL"
+    and (
+        st.session_state.get("active_admin_workspace") == "📹 ZUMI (Videollamada en Vivo)"
+        or st.session_state.get("active_student_workspace") == "📹 ZUMI (Videollamada en Vivo)"
+    )
+)
+_zumi_panel_abierto = bool(st.session_state.get("zumi_panel_central_activo", False))
 
-if st.session_state.get("active_stage_5") == "PORTAL":
+if _zumi_modo_activo and _zumi_panel_abierto:
+    from zumi_videollamadas_cei import render_centro_zumi_cei
+    _usr_zumi_act = str(st.session_state.get("current_user") or usuario).strip()
+    _es_doc_zumi = bool(tiene_acceso_admin_portal or is_owner or es_admin_o_staff or is_faculty_desktop)
+    render_centro_zumi_cei(
+        usuario_actual=_usr_zumi_act,
+        rol_actual=str(st.session_state.get("user_role") or ("Docente" if _es_doc_zumi else "Estudiante")),
+        is_owner=bool(is_owner),
+        es_docente_o_admin=_es_doc_zumi,
+    )
+
+elif st.session_state.get("active_stage_5") == "PORTAL":
     lbl_volver_edu = (
         "🔙 CERRAR Y VOLVER A LA LECCIÓN"
         if bool(str(st.session_state.get("generated_text") or "").strip())
@@ -7556,6 +7596,7 @@ if st.session_state.get("active_stage_5") == "PORTAL":
     )
     usr_portal_act = str(st.session_state.get("current_user") or usuario).strip()
     dir_inst_act = str(st.session_state.get("institute_address") or "Agua Prieta, Sonora, México")
+
 
     # MODO PANTALLA LIMPIA EXCLUSIVA PARA RESPALDO INSTITUCIONAL
     if (is_owner or es_admin_o_staff) and st.session_state.get("active_admin_workspace") == "🗄️ Respaldo Institucional":
@@ -8465,7 +8506,6 @@ if st.session_state.get("active_student_workspace"):
                 r for r in regs_all
                 if str(r.get("Usuario") or "").strip().lower() in ids_est_ws
             ]
-
             if not mis_lecciones:
                 st.info("Aún no tienes lecciones guardadas. Presiona **🔙 CERRAR Y VOLVER AL PANEL EDUCATIVO** arriba para generar tu primera lección con IA.")
             else:
@@ -8486,8 +8526,13 @@ if st.session_state.get("active_student_workspace"):
                                 st.session_state.selected_cefr = normalize_cefr(row_l.get("Nivel_CEFR", "B1"))
                                 st.session_state.selected_academic_grade = str(row_l.get("Grado_Academico", "Licenciatura / Universidad"))
                                 st.session_state.study_mode_active = False
-                                st.session_state["active_student_workspace"] = None
-                                st.session_state["active_stage_5"] = "READING"
+                                if str(st.session_state.get("zumi_sala_activa") or "").strip():
+                                    st.session_state["active_student_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+                                    st.session_state["active_stage_5"] = "PORTAL"
+                                    st.session_state["zumi_panel_central_activo"] = True
+                                else:
+                                    st.session_state["active_student_workspace"] = None
+                                    st.session_state["active_stage_5"] = "READING"
                                 st.rerun()
 
         elif vista_est_sel == "🎧 Mis Audios y Pronunciación":
@@ -8540,9 +8585,15 @@ if st.session_state.get("active_student_workspace"):
                     st.session_state.current_folio = str(row_aud.get("Folio") or "")
                     st.session_state.selected_cefr = normalize_cefr(row_aud.get("Nivel_CEFR", "B1"))
                     st.session_state.study_mode_active = True
-                    st.session_state["active_student_workspace"] = None
-                    st.session_state["active_stage_5"] = "READING"
+                    if str(st.session_state.get("zumi_sala_activa") or "").strip():
+                        st.session_state["active_student_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+                        st.session_state["active_stage_5"] = "PORTAL"
+                        st.session_state["zumi_panel_central_activo"] = True
+                    else:
+                        st.session_state["active_student_workspace"] = None
+                        st.session_state["active_stage_5"] = "READING"
                     st.rerun()
+
 
     st.divider()
     st.markdown(
@@ -9586,6 +9637,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                     "Editar_Terminos_Afiliacion": "📜 Editar Términos Legales (Doc/Soc/Est)",
                     "Mostrar_QR_App_Header": "📲 Mostrar QR Apps en Cabecera",
                     "Ver_Boton_ZUMI": "📹 Ver Botón ZUMI (Videollamadas CEI)",
+                    "Compartir_Panel_En_ZUMI": "📤 Compartir Panel Educativo/Estudiantil dentro de ZUMI",
                     "Emitir_Certificados": "🏅 Emitir Certificados Oficiales",
                     "Revocar_Certificados": "🚫 Revocar / Reactivar Certificados",
                     "Gestionar_IVA_Mensualidad": "💳 Gestionar Cobranza Mensual e IVA",
@@ -9657,7 +9709,8 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                         st.markdown("##### 2️⃣ Delegación Individual de Capacidades por Usuario (Exclusivo Owner)")
                         st.caption(
                             "Activa o retira permisos granulares (como **Panel Educativo**, **Portal Docente**, "
-                            "**Portal Socios Afiliados**, **Control Escolar RVOE**, **Compliance Legal**, **Botón ZUMI** o **Editar Términos**) "
+                            "**Portal Socios Afiliados**, **Control Escolar RVOE**, **Compliance Legal**, **Botón ZUMI**, "
+                            "**Compartir Panel en ZUMI** o **Editar Términos**) "
                             "a un usuario específico sin alterar el perfil de los demás."
                         )
                         curr_owner_clean = str(st.session_state.get("current_user") or "").strip().lower()
@@ -9705,6 +9758,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                 "Editar_Terminos_Afiliacion": "📜 Editar Términos Legales (Doc/Soc/Est)",
                                 "Mostrar_QR_App_Header": "📲 Mostrar QR Apps en Cabecera",
                                 "Ver_Boton_ZUMI": "📹 Ver Botón ZUMI (Videollamadas CEI)",
+                                "Compartir_Panel_En_ZUMI": "📤 Compartir Panel Educativo/Estudiantil dentro de ZUMI",
                                 "Emitir_Certificados": "🏅 Emitir Certificados Oficiales",
                                 "Gestionar_IVA_Mensualidad": "💳 Gestionar Cobranza Mensual e IVA",
                                 "Editar_Fecha_Inicio_Curso": "📅 Editar Fecha de Inicio de Curso"
@@ -9717,6 +9771,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                                 "Descargar_App_Socio_APK",
                                 "Gestionar_Control_Escolar_RVOE",
                                 "Ver_Boton_ZUMI",
+                                "Compartir_Panel_En_ZUMI",
                             ]:
                                 if extra_cap not in lista_caps_delegables:
                                     lista_caps_delegables.append(extra_cap)
@@ -10117,14 +10172,27 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                             key="sb_admin_open_specific_folio"
                         )
                     with c_op2:
-                        st.write("")
-                        if st.button("📂 Abrir Lección en Visor", type="primary", width="stretch", key="btn_admin_open_folio_go"):
-                            f_go = mapa_abrir_aud[sel_f_open_lbl]
-                            st.session_state["current_folio"] = f_go
-                            st.session_state["generated_text"] = ""
-                            st.session_state["url_folio_checked"] = False
-                            st.session_state["active_admin_workspace"] = None
-                            st.session_state["active_stage_5"] = "READING"
+                        if st.button(
+                            "📖 Abrir Folio",
+                            type="primary",
+                            width="stretch",
+                            key="btn_admin_open_specific_folio"
+                        ):
+                            row_f_sel = mapa_abrir_aud[sel_f_open_lbl]
+                            st.session_state.generated_text = str(row_f_sel.get("Texto", ""))
+                            st.session_state.current_folio = str(row_f_sel.get("Folio") or "").strip()
+                            st.session_state.selected_cefr = normalize_cefr(row_f_sel.get("Nivel_CEFR", "B1"))
+                            st.session_state.selected_academic_grade = str(
+                                row_f_sel.get("Grado_Academico", "Licenciatura / Universidad")
+                            )
+                            st.session_state.study_mode_active = False
+                            if str(st.session_state.get("zumi_sala_activa") or "").strip():
+                                st.session_state["active_admin_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+                                st.session_state["active_stage_5"] = "PORTAL"
+                                st.session_state["zumi_panel_central_activo"] = True
+                            else:
+                                st.session_state["active_admin_workspace"] = None
+                                st.session_state["active_stage_5"] = "READING"
                             st.rerun()
 
         # 14.4B PESTAÑA AUTOACTUALIZACIÓN DE LIBRERÍAS (SIN REVISAR CÓDIGO)
