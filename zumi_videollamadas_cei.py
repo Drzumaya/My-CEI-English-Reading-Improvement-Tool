@@ -539,39 +539,89 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
 
 
 def _cargar_lecciones_para_zumi_stage() -> list:
-    """Obtiene las lecciones guardadas por Folio desde PostgreSQL."""
-    conn_l = _open_zumi_pg()
+    """Carga los folios guardados desde PostgreSQL (idéntico al selector de CEI) y la lección activa."""
     salida = []
+    vistas = set()
+
+    # 1. Incluir primero la lección activa si el usuario ya tiene una abierta en CEI
+    txt_activa = str(st.session_state.get("generated_text") or "").strip()
+    if txt_activa:
+        fol_act = str(st.session_state.get("current_lesson_folio") or st.session_state.get("selected_folio") or "ACTIVA").strip()
+        top_act = str(st.session_state.get("selected_grammar_topic") or st.session_state.get("selected_cefr") or "Lección Activa CEI").strip()
+        salida.append({
+            "folio": fol_act,
+            "label": f"📌 [{fol_act}] {top_act} (En curso)",
+            "title": f"{fol_act} • {top_act}",
+            "text": txt_activa,
+        })
+        vistas.add(fol_act)
+
+    # 2. Consultar automáticamente la tabla real de lecciones/folios en Supabase PostgreSQL
+    conn_l = _open_zumi_pg()
     if not conn_l:
         return salida
     try:
         with conn_l.cursor() as cur_l:
             cur_l.execute("""
-                SELECT table_name FROM information_schema.tables
+                SELECT table_name
+                FROM information_schema.tables
                 WHERE table_schema = 'public'
-                  AND table_name IN ('saved_lessons', 'cei_lessons', 'lessons', 'lecciones_cei')
-                LIMIT 1;
+                  AND (
+                      table_name ILIKE '%leccion%'
+                      OR table_name ILIKE '%lesson%'
+                      OR table_name ILIKE '%folio%'
+                  )
+                ORDER BY table_name ASC;
             """)
-            row_t = cur_l.fetchone()
-            if row_t:
-                tbl = row_t[0]
-                cur_l.execute(f"SELECT * FROM {tbl} ORDER BY 1 DESC LIMIT 60;")
-                cols = [d[0] for d in cur_l.description]
-                for idx_r, r in enumerate(cur_l.fetchall()):
-                    d = dict(zip(cols, r))
-                    fol = str(d.get("folio") or d.get("Folio") or d.get("id") or f"LEC-{idx_r+1}").strip()
-                    top = str(d.get("grammar_topic") or d.get("topic") or d.get("titulo") or "Lección CEI").strip()
-                    usr = str(d.get("usuario") or d.get("student") or d.get("username") or "").strip()
-                    txt = str(
-                        d.get("generated_text")
-                        or d.get("reading_text")
-                        or d.get("contenido")
-                        or d.get("text")
-                        or ""
-                    ).strip()
-                    if txt:
-                        lbl = f"[{fol}] {top}" + (f" — {usr}" if usr else "")
-                        salida.append({"folio": fol, "label": lbl, "title": f"{fol} • {top}", "text": txt})
+            tablas_cand = [
+                str(r[0]) for r in cur_l.fetchall()
+                if not any(x in str(r[0]).lower() for x in ("zumi", "calif", "grade", "log", "audit", "pago"))
+            ]
+
+            for tbl in tablas_cand:
+                try:
+                    cur_l.execute(f'SELECT * FROM "{tbl}" ORDER BY 1 DESC LIMIT 80;')
+                    cols = [d[0] for d in cur_l.description]
+                    for idx_r, r in enumerate(cur_l.fetchall()):
+                        d = dict(zip(cols, r))
+                        fol = str(
+                            d.get("folio") or d.get("Folio") or d.get("codigo_folio")
+                            or d.get("lesson_folio") or d.get("id") or f"FOL-{idx_r+1}"
+                        ).strip()
+                        if fol in vistas:
+                            continue
+                        top = str(
+                            d.get("grammar_topic") or d.get("tema") or d.get("topic")
+                            or d.get("titulo") or d.get("title") or d.get("nivel_cefr") or "Lección CEI"
+                        ).strip()
+                        usr = str(
+                            d.get("usuario") or d.get("student") or d.get("creado_por")
+                            or d.get("username") or d.get("author") or ""
+                        ).strip()
+                        txt = str(
+                            d.get("generated_text") or d.get("texto_generado") or d.get("reading_text")
+                            or d.get("contenido") or d.get("texto") or d.get("leccion")
+                            or d.get("content") or d.get("text") or ""
+                        ).strip()
+                        if not txt:
+                            for k_col, v_val in d.items():
+                                if isinstance(v_val, str) and len(v_val.strip()) > 60 and k_col.lower() not in ("folio", "usuario", "titulo"):
+                                    txt = v_val.strip()
+                                    break
+                        if txt:
+                            vistas.add(fol)
+                            lbl = f"[{fol}] {top}" + (f" — {usr}" if usr else "")
+                            salida.append({
+                                "folio": fol,
+                                "label": lbl,
+                                "title": f"{fol} • {top}",
+                                "text": txt,
+                            })
+                    if len(salida) > 1:
+                        break
+                except Exception:
+                    conn_l.rollback()
+                    continue
     except Exception:
         pass
     finally:
@@ -580,6 +630,7 @@ def _cargar_lecciones_para_zumi_stage() -> list:
         except Exception:
             pass
     return salida
+
 
 
 def _render_sala_webrtc_zumi(
