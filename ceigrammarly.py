@@ -7683,8 +7683,8 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                 )
 
         if st.session_state.get("active_admin_workspace") == "📹 ZUMI (Videollamada en Vivo)":
-            from zumi_videollamadas_cei import render_centro_zumi_cei
-            render_centro_zumi_cei(
+            import zumi_videollamadas_cei as _zumi_mod
+            _zumi_mod.render_centro_zumi_cei(
                 usuario_actual=usr_portal_act,
                 rol_actual=str(st.session_state.get("user_role") or "Docente"),
                 is_owner=is_owner,
@@ -7692,6 +7692,7 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
             )
             if not st.session_state.get("zumi_panel_central_activo", False):
                 st.stop()
+
 
 
         if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
