@@ -9625,7 +9625,7 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                         try:
                             upsert_permission_profile_pg(clave_perfil_bd, nuevos_permisos_tipo)
                             st.cache_data.clear()
-                            msg_ok_tp = f"✅ Cambios guardados: permisos del tipo **{tipo_sel_perm}** actualizados correctamente en Supabase."
+                            msg_ok_tp = f"✅ Cambios guardados: permisos del tipo **{tipo_sel_perm}** actualizados correctamente."
                             st.session_state["msg_permisos_tipo_guardado"] = msg_ok_tp
                             st.toast(msg_ok_tp, icon="✅")
                             st.rerun()
