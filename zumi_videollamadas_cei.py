@@ -464,7 +464,6 @@ def _render_sala_webrtc_zumi(
     altura_px: int = 690,
 ):
     """ZUMI de CEI: Aula Virtual Limpia con Arranque Seguro de Cámara en Mac y Móvil."""
-    import base64
     from urllib.parse import quote
 
     st.markdown(
@@ -494,14 +493,19 @@ def _render_sala_webrtc_zumi(
         st.session_state[reset_key] = 0
 
     host_domain = "vdo" + ".ninja"
-    # Sin &autostart forzado para evitar Camera failed to load en Safari/Mac
-    vdo_url = (
+    # URL embebida sin &webcam&mic forzado para permitir selección manual de cámara dentro del iframe
+    vdo_embed_url = (
         f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
-        f"&webcam&mic&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=24&quality=1"
+        f"&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=24&quality=1"
         f"&v={st.session_state[reset_key]}"
     )
+    # URL directa en ventana superior (libera 100% permisos de cámara/micrófono y TURN móvil sin iframe)
+    vdo_direct_url = (
+        f"https://{host_domain}/?room={room_code}&label={label_url}&title={app_title_url}"
+        f"&webcam&mic&hideheader&ssmirror=0&grid&ssb&pip&fs&zoom&chat&maxframerate=24&quality=1"
+    )
 
-    c_hdr, c_rst = st.columns([4.2, 1.1])
+    c_hdr, c_dir, c_rst = st.columns([3.1, 1.5, 1.0])
     with c_hdr:
         st.markdown(
             f"""
@@ -516,8 +520,16 @@ def _render_sala_webrtc_zumi(
             """,
             unsafe_allow_html=True,
         )
+    with c_dir:
+        st.link_button(
+            "🎥 Abrir Cámara Directa",
+            url=vdo_direct_url,
+            type="primary",
+            use_container_width=True,
+            help="Abre el aula fuera del marco de Streamlit para liberar cámara, micrófono y conexión móvil P2P/TURN al 100%",
+        )
     with c_rst:
-        if st.button("🔄 Reiniciar Video", key=f"btn_zoom_rst_{sala_clean}", use_container_width=True):
+        if st.button("🔄 Reiniciar", key=f"btn_zoom_rst_{sala_clean}", use_container_width=True):
             st.session_state[reset_key] += 1
             st.rerun()
 
@@ -525,7 +537,7 @@ def _render_sala_webrtc_zumi(
         f"""
         <div style="position:relative; resize:both; overflow:hidden; width:100%; height:{altura_px}px; min-height:360px; border:1.5px solid #38bdf8; border-radius:12px; background:#0b1120;">
           <iframe
-            src="{vdo_url}"
+            src="{vdo_embed_url}"
             allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; picture-in-picture *"
             allowfullscreen="true"
             style="width:100%; height:100%; border:none; background:#0b1120;"
@@ -575,7 +587,6 @@ def _render_sala_webrtc_zumi(
                             st.info(data["text"])
                 except Exception:
                     pass
-
 
 
 
