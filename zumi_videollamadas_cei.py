@@ -573,6 +573,169 @@ def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
 
 
 
+def _asegurar_tabla_senales_zumi_pg() -> None:
+    conn = _open_zumi_pg()
+    if conn is None:
+        return
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS zumi_webrtc_senales (
+                        id SERIAL PRIMARY KEY,
+                        codigo_sala VARCHAR(64) NOT NULL,
+                        remitente VARCHAR(160) NOT NULL,
+                        destinatario VARCHAR(160) NOT NULL DEFAULT '*',
+                        tipo_senal VARCHAR(40) NOT NULL,
+                        payload_json TEXT NOT NULL DEFAULT '{}',
+                        creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_zumi_webrtc_sala_id
+                    ON zumi_webrtc_senales (codigo_sala, id);
+                    """
+                )
+    except Exception:
+        pass
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def enviar_senal_webrtc_pg(
+    codigo_sala: str,
+    remitente: str,
+    destinatario: str,
+    tipo_senal: str,
+    payload_dict: dict,
+) -> None:
+    _asegurar_tabla_senales_zumi_pg()
+    conn = _open_zumi_pg()
+    if conn is None:
+        return
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    DELETE FROM zumi_webrtc_senales
+                    WHERE creado_en < NOW() - INTERVAL '2 hours';
+                    """
+                )
+                cur.execute(
+                    """
+                    INSERT INTO zumi_webrtc_senales
+                    (codigo_sala, remitente, destinatario, tipo_senal, payload_json)
+                    VALUES (%s, %s, %s, %s, %s);
+                    """,
+                    (
+                        str(codigo_sala or "").strip(),
+                        str(remitente or "").strip(),
+                        str(destinatario or "*").strip(),
+                        str(tipo_senal or "ping").strip(),
+                        json.dumps(payload_dict or {}),
+                    ),
+                )
+    except Exception:
+        pass
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def leer_senales_webrtc_pg(
+    codigo_sala: str,
+    destinatario: str,
+    ultimo_id: int = 0,
+) -> list:
+    _asegurar_tabla_senales_zumi_pg()
+    conn = _open_zumi_pg()
+    if conn is None:
+        return []
+    mensajes = []
+    dest_clean = str(destinatario or "").strip()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, remitente, destinatario, tipo_senal, payload_json
+                FROM zumi_webrtc_senales
+                WHERE codigo_sala = %s
+                  AND id > %s
+                  AND LOWER(TRIM(remitente)) <> LOWER(TRIM(%s))
+                  AND (destinatario = '*' OR LOWER(TRIM(destinatario)) = LOWER(TRIM(%s)))
+                ORDER BY id ASC
+                LIMIT 50;
+                """,
+                (
+                    str(codigo_sala or "").strip(),
+                    int(ultimo_id or 0),
+                    dest_clean,
+                    dest_clean,
+                ),
+            )
+            filas = cur.fetchall() or []
+            for row in filas:
+                try:
+                    pl = json.loads(row[4] or "{}")
+                except Exception:
+                    pl = {}
+                mensajes.append(
+                    {
+                        "id": int(row[0]),
+                        "from": str(row[1] or ""),
+                        "to": str(row[2] or "*"),
+                        "kind": str(row[3] or ""),
+                        "payload": pl,
+                    }
+                )
+    except Exception:
+        pass
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return mensajes
+
+
+def limpiar_senales_sala_pg(codigo_sala: str, usuario: str) -> None:
+    conn = _open_zumi_pg()
+    if conn is None:
+        return
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    DELETE FROM zumi_webrtc_senales
+                    WHERE codigo_sala = %s
+                      AND (LOWER(TRIM(remitente)) = LOWER(TRIM(%s)) OR LOWER(TRIM(destinatario)) = LOWER(TRIM(%s)));
+                    """,
+                    (
+                        str(codigo_sala or "").strip(),
+                        str(usuario or "").strip(),
+                        str(usuario or "").strip(),
+                    ),
+                )
+    except Exception:
+        pass
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+
 def _render_sala_webrtc_zumi(
     codigo_sala: str,
     nombre_participante: str,
