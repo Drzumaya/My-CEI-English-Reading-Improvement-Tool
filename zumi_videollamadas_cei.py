@@ -959,6 +959,7 @@ def _render_sala_webrtc_zumi(
       setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
     }}
 
+
     function createPeerConn(remoteId) {{
       if (pcs[remoteId]) return pcs[remoteId];
       const pc = new RTCPeerConnection(ICE_CFG);
