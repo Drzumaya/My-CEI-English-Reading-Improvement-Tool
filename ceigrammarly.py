@@ -7688,16 +7688,10 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                     on_click=_cerrar_panel_y_volver_leccion
                 )
 
-        if st.session_state.get("active_admin_workspace") == "📹 ZUMI (Videollamada en Vivo)":
-            import zumi_videollamadas_cei as _zumi_mod
-            _zumi_mod.render_centro_zumi_cei(
-                usuario_actual=usr_portal_act,
-                rol_actual=str(st.session_state.get("user_role") or "Docente"),
-                is_owner=is_owner,
-                es_docente_o_admin=True,
-            )
-            if not st.session_state.get("zumi_panel_central_activo", False):
-                st.stop()
+        if st.session_state.get("active_student_workspace") == "📹 ZUMI (Videollamada en Vivo)":
+            import zumi_videollamadas_cei as _zumi_est_mod; _zumi_est_mod.render_centro_zumi_cei(usuario_actual=usr_portal_act, rol_actual=str(st.session_state.get("user_role") or "Estudiante"), is_owner=False, es_docente_o_admin=False)
+            if not st.session_state.get("zumi_panel_central_activo", False): st.stop()
+
  
         if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
             from pagos_online_cei import render_visor_tesoreria_pagos_cei
