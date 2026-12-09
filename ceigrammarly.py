@@ -7744,9 +7744,9 @@ if st.session_state.get("active_stage_5") == "PORTAL":
             from zumi_videollamadas_cei import render_centro_zumi_cei
             render_centro_zumi_cei(
                 usuario_actual=usr_portal_act,
-                rol_actual=str(st.session_state.get("user_role") or "Docente"),
-                is_owner=is_owner,
-                es_docente_o_admin=True,
+                rol_actual=str(st.session_state.get("user_role") or "Estudiante"),
+                is_owner=False,
+                es_docente_o_admin=False,
             )
             if not st.session_state.get("zumi_panel_central_activo", False):
                 st.stop()
