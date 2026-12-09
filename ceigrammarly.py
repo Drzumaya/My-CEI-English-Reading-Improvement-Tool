@@ -23,7 +23,6 @@ from zoneinfo import ZoneInfo
 from deep_translator import GoogleTranslator
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
-from google import genai
 from google.genai import types
 from google.oauth2 import service_account
 import gspread
@@ -529,7 +528,8 @@ CAPABILITY_COLS = [
     "Gestionar_Comisiones_Afiliados",
     "Gestionar_IVA_Mensualidad",
     "Gestionar_Pagos_Cobranza",
-    "Editar_Terminos_Afiliacion"
+    "Editar_Terminos_Afiliacion",
+    "Ver_Boton_ZUMI"
 ]
 
 
@@ -549,7 +549,8 @@ DEFAULT_PERMISSIONS_MATRIX = {
         "Gestionar_Usuarios": True,
         "Emitir_Certificados": True,
         "Previsualizar_A1_C2": True,
-        "Reuso_Ilimitado_Folios": True
+        "Reuso_Ilimitado_Folios": True,
+        "Ver_Boton_ZUMI": True
     },
     "Docente": {
         **{c: False for c in CAPABILITY_COLS},
@@ -561,7 +562,8 @@ DEFAULT_PERMISSIONS_MATRIX = {
         "Ver_Comisiones_Pagos_Docente": True,
         "Pasar_Lista_Asistencia": True,
         "Previsualizar_A1_C2": True,
-        "Reuso_Ilimitado_Folios": True
+        "Reuso_Ilimitado_Folios": True,
+        "Ver_Boton_ZUMI": True
     },
     "Certificador": {
         **{c: False for c in CAPABILITY_COLS},
@@ -582,12 +584,15 @@ DEFAULT_PERMISSIONS_MATRIX = {
         "Previsualizar_A1_C2": True,
         "Reuso_Ilimitado_Folios": True
     },
+    "Estudiante": {
+        **{c: False for c in CAPABILITY_COLS},
+        "Ver_Panel_Educativo": True
+    },
     "Basico": {
         **{c: False for c in CAPABILITY_COLS},
         "Ver_Panel_Educativo": True
     }
 }
-
 
 
 
