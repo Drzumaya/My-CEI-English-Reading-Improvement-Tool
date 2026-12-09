@@ -7670,6 +7670,7 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                 st.session_state["active_admin_workspace"] = sel_adm
                 if sel_adm == "🗄️ Respaldo Institucional":
                     st.rerun()
+                   
         with col_mod_back:
             st.write("")
             if is_owner or can("Ver_Panel_Educativo"):
