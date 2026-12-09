@@ -676,6 +676,386 @@ def _render_sala_webrtc_zumi(
 
   <script>
 
+    const SALA_ID = '{sala_esc}';
+    const MY_ID = '{my_peer_id}';
+    const IS_HOST = {is_host_js};
+    const MY_NAME = '{user_esc}';
+    const ICE_CFG = {{
+      iceServers: {ice_servers_json}
+    }};
+
+    let localStream = null, activeScreenStream = null;
+    let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
+    const pcs = {{}}, peerNames = {{}}, pendingIce = {{}}, seenSigIds = new Set();
+
+    function setPill(t, bg) {{ const p = document.getElementById('connPill'); if (p) {{ p.innerText = t; p.style.background = bg; }} }}
+    function addChat(s, t) {{ const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }}
+
+    function getBridgeState() {{
+      try {{
+        if (!window.parent.__zumiBridge) {{
+          window.parent.__zumiBridge = {{ outbox: [], inbox: [] }};
+        }}
+        return window.parent.__zumiBridge;
+      }} catch (e) {{
+        if (!window.__zumiBridge) window.__zumiBridge = {{ outbox: [], inbox: [] }};
+        return window.__zumiBridge;
+      }}
+    }}
+
+    function startWssChannel() {{
+      setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+      postSignal({{ type: 'join' }});
+    }}
+
+    function postSignal(payload) {{
+      const full = Object.assign({{ from: MY_ID, name: MY_NAME, isHost: IS_HOST }}, payload);
+      const st = getBridgeState();
+      st.outbox.push(full);
+      if (st.outbox.length > 40) st.outbox = st.outbox.slice(-40);
+    }}
+
+    async function pollSignals() {{
+      const st = getBridgeState();
+      while (st.inbox.length > 0) {{
+        const pkt = st.inbox.shift();
+        if (!pkt) continue;
+        if (pkt.id && seenSigIds.has(pkt.id)) continue;
+        if (pkt.id) seenSigIds.add(pkt.id);
+        let m = null;
+        try {{ m = (typeof pkt.json === 'string') ? JSON.parse(pkt.json) : pkt.json; }} catch (e) {{ continue; }}
+        if (!m || m.from === MY_ID) continue;
+        if (m.to && m.to !== MY_ID) continue;
+        await processMsg(m);
+      }}
+    }}
+
+    function unlockAudio() {{
+      document.querySelectorAll('#videoGrid video').forEach(v => {{
+        if (v.id !== 'localVideo') {{ v.muted = false; v.volume = 1.0; v.play().catch(() => {{}}); }}
+      }});
+      const ab = document.getElementById('audioBtnFloat'); if (ab) ab.style.display = 'none';
+    }}
+    document.addEventListener('click', unlockAudio, {{ passive: true }});
+
+    function showPulse(pid, txt) {{
+      const tile = (pid === MY_ID) ? document.getElementById('localTile') : document.getElementById('tile_' + pid);
+      if (!tile) return;
+      let b = document.getElementById('pulse_' + pid);
+      if (!b) {{ b = document.createElement('div'); b.id = 'pulse_' + pid; b.style.cssText = 'position:absolute;top:10px;left:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;z-index:20;'; tile.appendChild(b); }}
+      b.innerText = txt; b.style.display = 'block';
+      clearTimeout(b._t); b._t = setTimeout(() => b.style.display = 'none', 7000);
+    }}
+    function sendPulse(lbl) {{ showPulse(MY_ID, lbl); postSignal({{ type: 'pulse', status: lbl }}); }}
+
+    function showCC(s, txt) {{
+      let box = document.getElementById('ccBar');
+      if (!box) {{ box = document.createElement('div'); box.id = 'ccBar'; box.style.cssText = 'position:fixed;bottom:62px;left:50%;transform:translateX(-50%);background:rgba(11,17,32,0.92);border:1px solid #38bdf8;color:#fff;padding:6px 14px;border-radius:10px;font-size:13px;max-width:90%;z-index:80;'; document.body.appendChild(box); }}
+      box.innerHTML = '<b style="color:#38bdf8;">CC [' + s + ']:</b> ' + String(txt).replace(/</g, '&lt;');
+      box.style.display = 'block'; clearTimeout(box._t); box._t = setTimeout(() => box.style.display = 'none', 6000);
+    }}
+
+    function toggleCC() {{
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {{ showCC('ZUMI', 'Subtítulos en vivo disponibles en Chrome/Android.'); return; }}
+      ccOn = !ccOn; document.getElementById('btnCC').classList.toggle('on', ccOn);
+      if (ccOn) {{
+        rec = new SR(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+        rec.onresult = e => {{
+          let tr = ''; for (let i = e.resultIndex; i < e.results.length; i++) tr += e.results[i][0].transcript;
+          if (tr.trim()) {{ showCC(MY_NAME, tr.trim()); if (e.results[e.results.length - 1].isFinal) postSignal({{ type: 'cc', text: tr.trim() }}); }}
+        }};
+        rec.onend = () => {{ if (ccOn) try {{ rec.start(); }} catch (e) {{}} }};
+        try {{ rec.start(); }} catch (e) {{}}
+      }} else if (rec) try {{ rec.stop(); }} catch (e) {{}}
+    }}
+
+    function attachRemoteStream(pid, stream) {{
+      let t = document.getElementById('tile_' + pid);
+      if (!t) {{
+        t = document.createElement('div');
+        t.className = 'ztile' + (pid.startsWith('host_') ? ' host' : '');
+        t.id = 'tile_' + pid;
+        t.onclick = () => {{ unlockAudio(); t.style.gridColumn = (t.style.gridColumn === '1 / -1') ? '' : '1 / -1'; }};
+        const lbl = peerNames[pid] || (pid.startsWith('host_') ? '🎓 Docente CEI' : '👤 Estudiante CEI');
+        t.innerHTML = '<video id="vid_' + pid + '" autoplay playsinline></video><div class="zhand" id="hand_' + pid + '">✋ Mano</div><div class="ztag" id="tag_' + pid + '">' + lbl + '</div>';
+        document.getElementById('videoGrid').appendChild(t);
+      }}
+      const v = document.getElementById('vid_' + pid);
+      if (v) {{
+        if (v.srcObject !== stream) v.srcObject = stream;
+        v.muted = false; v.volume = 1.0;
+        v.play().catch(() => {{
+          let ab = document.getElementById('audioBtnFloat');
+          if (!ab) {{
+            ab = document.createElement('button'); ab.id = 'audioBtnFloat'; ab.type = 'button';
+            ab.innerText = '🔊 Toca aquí para escuchar el audio de la clase';
+            ab.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);background:#eab308;color:#0f172a;border:none;border-radius:999px;padding:8px 18px;font-weight:800;font-size:12.5px;z-index:110;cursor:pointer;';
+            ab.onclick = unlockAudio; document.body.appendChild(ab);
+          }}
+          ab.style.display = 'block';
+        }});
+      }}
+      setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
+    }}
+    function dropRemote(pid) {{
+      if (pcs[pid]) {{
+        try {{ pcs[pid].close(); }} catch (e) {{}}
+        delete pcs[pid];
+      }}
+      const t = document.getElementById('tile_' + pid);
+      if (t) t.remove();
+      setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+    }}
+
+    function createPeerConn(remoteId) {{
+      if (pcs[remoteId]) return pcs[remoteId];
+      const pc = new RTCPeerConnection(ICE_CFG);
+      pcs[remoteId] = pc;
+      const sendStream = activeScreenStream || localStream;
+      if (sendStream) sendStream.getTracks().forEach(trk => pc.addTrack(trk, sendStream));
+      pc.onicecandidate = ev => {{ if (ev.candidate) postSignal({{ type: 'ice', to: remoteId, candidate: ev.candidate }}); }};
+      const remoteStream = new MediaStream();
+      pc.ontrack = ev => {{
+        if (ev.streams && ev.streams[0]) {{
+          attachRemoteStream(remoteId, ev.streams[0]);
+        }} else if (ev.track) {{
+          remoteStream.addTrack(ev.track);
+          attachRemoteStream(remoteId, remoteStream);
+        }}
+      }};
+      pc.oniceconnectionstatechange = () => {{
+        const st = pc.iceConnectionState;
+        if (st === 'connected' || st === 'completed') {{
+          setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
+        }} else if (st === 'checking') {{
+          setPill('🔄 ICE verificando ruta...', '#0284c7');
+        }} else if (st === 'failed') {{
+          dropRemote(remoteId);
+        }}
+      }};
+      pc.onconnectionstatechange = () => {{
+        if (pc.connectionState === 'connected') setPill('🟢 Conectado P2P (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
+        else if (pc.connectionState === 'connecting') setPill('🔄 Enlazando media...', '#0284c7');
+        else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') dropRemote(remoteId);
+      }};
+      return pc;
+    }}
+
+    async function flushIce(remoteId) {{
+      const pc = pcs[remoteId];
+      const q = pendingIce[remoteId] || [];
+      while (pc && pc.remoteDescription && q.length > 0) {{
+        const cand = q.shift();
+        try {{ await pc.addIceCandidate(new RTCIceCandidate(cand)); }} catch (e) {{}}
+      }}
+    }}
+
+    async function initiateOffer(remoteId) {{
+      if (pcs[remoteId]) {{
+        const st = pcs[remoteId].connectionState;
+        if (st === 'connected' || st === 'connecting') return;
+        try {{ pcs[remoteId].close(); }} catch (e) {{}}
+        delete pcs[remoteId];
+      }}
+      setPill('🔄 Oferta → ' + remoteId.slice(0, 7), '#0284c7');
+      const pc = createPeerConn(remoteId);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      postSignal({{ type: 'offer', to: remoteId, sdp: offer }});
+    }}
+
+    async function processMsg(m) {{
+      if (!m || m.from === MY_ID) return;
+      peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
+      const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
+
+      if (m.type === 'join') {{
+        postSignal({{ type: 'welcome', to: m.from }});
+        if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
+      }} else if (m.type === 'welcome' && m.to === MY_ID) {{
+        if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
+      }} else if (m.type === 'offer' && m.to === MY_ID) {{
+        if (pcs[m.from] && pcs[m.from].connectionState === 'connected') return;
+        if (pcs[m.from]) {{
+          try {{ pcs[m.from].close(); }} catch (e) {{}}
+          delete pcs[m.from];
+        }}
+        setPill('🔄 Recibiendo enlace...', '#0284c7');
+        const pc = createPeerConn(m.from);
+        await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
+        await flushIce(m.from);
+        const ans = await pc.createAnswer();
+        await pc.setLocalDescription(ans);
+        postSignal({{ type: 'answer', to: m.from, sdp: ans }});
+      }} else if (m.type === 'answer' && m.to === MY_ID) {{
+        const pc = pcs[m.from];
+        if (pc && !pc.remoteDescription) {{
+          await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
+          await flushIce(m.from);
+        }}
+      }} else if (m.type === 'ice' && m.to === MY_ID && m.candidate) {{
+        if (!pendingIce[m.from]) pendingIce[m.from] = [];
+        pendingIce[m.from].push(m.candidate);
+        await flushIce(m.from);
+      }} else if (m.type === 'chat') {{
+        addChat(m.name, m.text);
+      }} else if (m.type === 'hand') {{
+        const hb = document.getElementById('hand_' + m.from); if (hb) hb.style.display = m.raised ? 'block' : 'none';
+      }} else if (m.type === 'pulse') {{
+        showPulse(m.from, m.status);
+      }} else if (m.type === 'cc') {{
+        showCC(m.name, m.text);
+      }} else if (m.type === 'bye') {{
+        dropRemote(m.from);
+      }}
+    }}
+
+    async function initRoom() {{
+      try {{
+        localStream = await navigator.mediaDevices.getUserMedia({{ video: true, audio: true }});
+        document.getElementById('localVideo').srcObject = localStream;
+      }} catch (e) {{
+        try {{
+          localStream = await navigator.mediaDevices.getUserMedia({{ video: true, audio: false }});
+          document.getElementById('localVideo').srcObject = localStream;
+        }} catch (e2) {{
+          const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; localStream = cv.captureStream(5);
+        }}
+      }}
+      startWssChannel();
+      setInterval(pollSignals, 400);
+      setInterval(() => {{ if (Object.keys(pcs).length === 0) postSignal({{ type: 'join' }}); }}, 8000);
+    }}
+
+    function toggleMic() {{ if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }}
+    function toggleCam() {{ if (!localStream) return; camOn = !camOn; localStream.getVideoTracks().forEach(t => t.enabled = camOn); const b = document.getElementById('btnCam'); b.innerText = camOn ? '📷 Cámara' : '🚫 Off'; b.classList.toggle('muted', !camOn); }}
+    function toggleHand() {{ handOn = !handOn; document.getElementById('localHand').style.display = handOn ? 'block' : 'none'; document.getElementById('btnHand').classList.toggle('on', handOn); postSignal({{ type: 'hand', raised: handOn }}); }}
+    function togglePanel(pid, bid) {{ ['sideChat', 'sideBoard'].forEach((p, i) => {{ const e = document.getElementById(p), b = document.getElementById(['btnChat', 'btnBoard'][i]); const open = (p === pid && e.style.display !== 'flex'); e.style.display = open ? 'flex' : 'none'; b.classList.toggle('on', open); }}); }}
+    function sendChat() {{ const i = document.getElementById('chatInput'), t = i.value.trim(); if (!t) return; addChat(MY_NAME, t); postSignal({{ type: 'chat', text: t }}); i.value = ''; }}
+    function copyNotes() {{ const t = document.getElementById('zumiNotes').value; if (navigator.clipboard && t) navigator.clipboard.writeText(t); }}
+    function copyInvite() {{
+      if (!IS_HOST) return;
+      const b = document.getElementById('btnInvite');
+      if (b && navigator.clipboard) {{ navigator.clipboard.writeText('{invite_url_esc}'); b.innerText = '✅ Copiado'; setTimeout(() => b.innerText = '🔗 Invitar', 2000); }}
+    }}
+
+    function handleScreenBtnClick() {{
+      if (activeScreenStream) stopScreenShare();
+      else document.getElementById('shareOverlay').style.display = 'flex';
+    }}
+
+    function stopScreenShare() {{
+      if (activeScreenStream) {{ try {{ activeScreenStream.getTracks().forEach(t => t.stop()); }} catch (e) {{}} activeScreenStream = null; }}
+      const btn = document.getElementById('btnScreen'); btn.innerText = '🖥️ Pantalla'; btn.classList.remove('muted');
+      const vid = document.getElementById('localVideo'); vid.style.display = 'block'; vid.srcObject = localStream;
+      if (frontCam) vid.classList.add('mirror');
+      const oldB = document.getElementById('screenActiveBanner'); if (oldB) oldB.remove();
+      const ct = localStream && localStream.getVideoTracks()[0];
+      Object.values(pcs).forEach(pc => {{ const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && ct) s.replaceTrack(ct); }});
+    }}
+
+    async function startSurface(surf) {{
+      document.getElementById('shareOverlay').style.display = 'none';
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {{ showCC('ZUMI', '📱 Compartir pantalla disponible en Mac/PC.'); return; }}
+      try {{
+        const ss = await navigator.mediaDevices.getDisplayMedia({{ video: {{ displaySurface: surf }} }});
+        activeScreenStream = ss;
+        const st = ss.getVideoTracks()[0];
+        const btn = document.getElementById('btnScreen'); btn.innerText = '🛑 Detener Pantalla'; btn.classList.add('muted');
+        const vid = document.getElementById('localVideo');
+        vid.classList.remove('mirror');
+        if (surf === 'monitor') {{
+          vid.style.display = 'none';
+          const tile = document.getElementById('localTile');
+          if (tile && !document.getElementById('screenActiveBanner')) {{
+            const b = document.createElement('div'); b.id = 'screenActiveBanner';
+            b.style.cssText = 'padding:18px;text-align:center;color:#38bdf8;font-weight:800;font-size:13px;';
+            b.innerHTML = '🖥️ Proyectando pantalla a la clase<br><span style="font-size:11px;color:#94a3b8;">Pulsa «🛑 Detener Pantalla» para volver a tu cámara</span>';
+            tile.appendChild(b);
+          }}
+        }} else {{ vid.srcObject = ss; }}
+        Object.values(pcs).forEach(pc => {{ const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s) s.replaceTrack(st); }});
+        st.onended = () => stopScreenShare();
+      }} catch (e) {{ activeScreenStream = null; }}
+    }}
+
+    async function flipCam() {{
+      document.getElementById('shareOverlay').style.display = 'none'; frontCam = !frontCam;
+      try {{
+        const ns = await navigator.mediaDevices.getUserMedia({{ video: {{ facingMode: frontCam ? 'user' : 'environment' }}, audio: true }});
+        if (localStream) localStream.getTracks().forEach(t => t.stop());
+        localStream = ns;
+        const lv = document.getElementById('localVideo');
+        lv.srcObject = ns;
+        lv.classList.toggle('mirror', frontCam);
+        const vt = ns.getVideoTracks()[0];
+        Object.values(pcs).forEach(pc => {{ const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && vt) s.replaceTrack(vt); }});
+      }} catch (e) {{}}
+    }}
+
+    function hangUp() {{
+      postSignal({{ type: 'bye' }});
+      try {{ if (localStream) localStream.getTracks().forEach(t => t.stop()); Object.values(pcs).forEach(pc => pc.close()); }} catch (e) {{}}
+      document.body.innerHTML = '<div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#0b1120;color:#fff;gap:12px;"><div style="font-size:40px;">📴</div><h2>Llamada finalizada</h2><button onclick="window.location.reload()" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">🔄 Volver a entrar</button></div>';
+    }}
+
+    window.addEventListener('load', initRoom);
+  </script>
+</body>
+</html>"""
+    if hasattr(st, "iframe"):
+        st.iframe(zumi_html, height=altura_px)
+    else:
+        components.html(zumi_html, height=altura_px, scrolling=False)
+
+    @st.fragment(run_every=1.2)
+    def _zumi_python_pg_bridge():
+        box_key = f"zumi_bridge_io_{my_peer_id}"
+        raw_val = st.text_input(
+            "zumi_bridge_io",
+            value="",
+            key=box_key,
+            label_visibility="collapsed",
+        )
+        incoming_rows, new_last_id, bridge_st = _zumi_pg_bridge_sync(
+            sala_clean=sala_clean,
+            my_peer_id=my_peer_id,
+            outbox_json=raw_val,
+            last_id=int(st.session_state.get(last_id_key, 0)),
+        )
+        st.session_state[last_id_key] = new_last_id
+        in_json = json.dumps(incoming_rows).replace("</", "<\\/")
+        pump_js = f"""<script>
+        (function() {{
+          try {{
+            const p = window.parent;
+            if (!p.__zumiBridge) p.__zumiBridge = {{ outbox: [], inbox: [] }};
+            const inc = {in_json};
+            if (Array.isArray(inc) && inc.length > 0) {{
+              for (const item of inc) p.__zumiBridge.inbox.push(item);
+            }}
+            const out = p.__zumiBridge.outbox.splice(0, 25);
+            const inp = p.document.querySelector('input[aria-label="zumi_bridge_io"]');
+            if (inp) {{
+              inp.style.display = 'none';
+              if (inp.parentElement) inp.parentElement.style.display = 'none';
+              const nextVal = out.length > 0 ? JSON.stringify(out) : '';
+              if (inp.value !== nextVal) {{
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                setter.call(inp, nextVal);
+                inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+              }}
+            }}
+          }} catch (e) {{}}
+        }})();
+        </script>"""
+        components.html(pump_js, height=0)
+
+    _zumi_python_pg_bridge()
+
+
  with st.expander("📖 Mostrar Trabajo de la App CEI al Docente en Vivo (1 Clic • Celular / Tablet)", expanded=False):
         if not es_moderador:
             texto_cei_actual = (
