@@ -7693,7 +7693,6 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
             if not st.session_state.get("zumi_panel_central_activo", False):
                 st.stop()
 
-
         if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
             from pagos_online_cei import render_visor_tesoreria_pagos_cei
             render_visor_tesoreria_pagos_cei(
@@ -7708,6 +7707,7 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                 nivel_cefr_actual=str(st.session_state.get("selected_cefr") or "B1")
             )
             st.stop()
+
 
         if st.session_state.get("active_admin_workspace") == "🏛️ Control Escolar RVOE (SEC Sonora / SEP)":
             from control_escolar_rvoe import render_control_escolar_rvoe_cei
