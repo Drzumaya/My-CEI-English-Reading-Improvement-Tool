@@ -681,6 +681,11 @@ CEFR_GRAMMAR_TOPICS = {
 
 @st.cache_resource
 def init_gemini_client():
+    try:
+        from google import genai
+    except Exception as _err_genai:
+        st.error(f"⚠️ No se pudo importar google-genai: {_err_genai}")
+        return None
     api_key = str(
         st.secrets.get("GEMINI_API_KEY", "")
         or next((sec["GEMINI_API_KEY"] for sec in st.secrets.values() if isinstance(sec, dict) and "GEMINI_API_KEY" in sec), "")
@@ -691,6 +696,7 @@ def init_gemini_client():
     return genai.Client(api_key=api_key)
 
 client = init_gemini_client()
+
 
 @st.cache_resource(show_spinner=False)
 def get_google_workbook():
