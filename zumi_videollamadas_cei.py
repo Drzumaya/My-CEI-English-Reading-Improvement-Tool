@@ -538,10 +538,22 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
             pass
 
 
-def _cargar_lecciones_para_zumi_stage() -> list:
-    """Carga los folios guardados desde PostgreSQL (idéntico al selector de CEI) y la lección activa."""
+def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
+    """Carga únicamente los folios guardados por el usuario activo desde PostgreSQL."""
     salida = []
     vistas = set()
+
+    ids_usuario = {
+        str(x).strip().lower()
+        for x in [
+            usuario_filtro,
+            st.session_state.get("current_user"),
+            st.session_state.get("username"),
+            st.session_state.get("user_name"),
+            st.session_state.get("nombre_completo"),
+        ]
+        if str(x or "").strip()
+    }
 
     # 1. Incluir primero la lección activa si el usuario ya tiene una abierta en CEI
     txt_activa = str(st.session_state.get("generated_text") or "").strip()
@@ -556,7 +568,7 @@ def _cargar_lecciones_para_zumi_stage() -> list:
         })
         vistas.add(fol_act)
 
-    # 2. Consultar automáticamente la tabla real de lecciones/folios en Supabase PostgreSQL
+    # 2. Consultar en PostgreSQL únicamente las lecciones creadas por este usuario
     conn_l = _open_zumi_pg()
     if not conn_l:
         return salida
@@ -580,10 +592,21 @@ def _cargar_lecciones_para_zumi_stage() -> list:
 
             for tbl in tablas_cand:
                 try:
-                    cur_l.execute(f'SELECT * FROM "{tbl}" ORDER BY 1 DESC LIMIT 80;')
+                    cur_l.execute(f'SELECT * FROM "{tbl}" ORDER BY 1 DESC LIMIT 120;')
                     cols = [d[0] for d in cur_l.description]
                     for idx_r, r in enumerate(cur_l.fetchall()):
                         d = dict(zip(cols, r))
+                        autores_fila = set()
+                        for k_c, v_c in d.items():
+                            kl = k_c.lower()
+                            if any(tag in kl for tag in ("usuario", "user", "cread", "autor", "author", "student", "alumno")):
+                                val_s = str(v_c or "").strip().lower()
+                                if val_s:
+                                    autores_fila.add(val_s)
+
+                        if ids_usuario and autores_fila and not (ids_usuario & autores_fila):
+                            continue
+
                         fol = str(
                             d.get("folio") or d.get("Folio") or d.get("codigo_folio")
                             or d.get("lesson_folio") or d.get("id") or f"FOL-{idx_r+1}"
@@ -593,10 +616,6 @@ def _cargar_lecciones_para_zumi_stage() -> list:
                         top = str(
                             d.get("grammar_topic") or d.get("tema") or d.get("topic")
                             or d.get("titulo") or d.get("title") or d.get("nivel_cefr") or "Lección CEI"
-                        ).strip()
-                        usr = str(
-                            d.get("usuario") or d.get("student") or d.get("creado_por")
-                            or d.get("username") or d.get("author") or ""
                         ).strip()
                         txt = str(
                             d.get("generated_text") or d.get("texto_generado") or d.get("reading_text")
@@ -610,10 +629,9 @@ def _cargar_lecciones_para_zumi_stage() -> list:
                                     break
                         if txt:
                             vistas.add(fol)
-                            lbl = f"[{fol}] {top}" + (f" — {usr}" if usr else "")
                             salida.append({
                                 "folio": fol,
-                                "label": lbl,
+                                "label": f"[{fol}] {top}",
                                 "title": f"{fol} • {top}",
                                 "text": txt,
                             })
@@ -630,7 +648,6 @@ def _cargar_lecciones_para_zumi_stage() -> list:
         except Exception:
             pass
     return salida
-
 
 
 def _render_sala_webrtc_zumi(
@@ -669,7 +686,7 @@ def _render_sala_webrtc_zumi(
         else ""
     )
     ice_servers_json = json.dumps(_obtener_ice_servers_cloudflare()).replace("</", "<\\/")
-    lecciones_json = json.dumps(_cargar_lecciones_para_zumi_stage()).replace("</", "<\\/")
+    lecciones_json = json.dumps(_cargar_lecciones_para_zumi_stage(usuario_filtro=nombre_participante)).replace("</", "<\\/")
 
     zumi_html = r"""<!DOCTYPE html>
 <html lang="es">
