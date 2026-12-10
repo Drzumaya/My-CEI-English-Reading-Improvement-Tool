@@ -1718,7 +1718,7 @@ def render_centro_zumi_cei(
         )
         link_invitacion = f"{base_url}/?zumi_sala={sala_en_curso}"
         panel_central_abierto = bool(st.session_state.get("zumi_panel_central_activo", False))
-
+ 
         with st.container(border=True):
             st.success(
                 f"🟢 **Aula Virtual ZUMI:** `{sala_en_curso}` • "
