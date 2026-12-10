@@ -1670,6 +1670,10 @@ def _render_sala_webrtc_zumi(
   .zpill{background:rgba(255,255,255,0.16);padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700}
   .zmain{flex:1 1 auto;min-height:0;display:flex;width:100%;background:#090d16;overflow:hidden;position:relative}
   .zgrid{flex:1 1 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;padding:10px;overflow-y:auto}
+  .zgrid.screen-sharing{display:flex!important;flex-direction:row!important;gap:10px}
+  .zgrid.screen-sharing .ztile.is-screen{flex:1 1 auto!important;height:100%!important;min-width:0!important}
+  .zgrid.screen-sharing .cam-strip{width:230px;flex-shrink:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto}
+  .zgrid.screen-sharing .cam-strip .ztile{min-height:145px!important;height:145px!important;flex-shrink:0}
   .ztile{position:relative;background:#111827;border:1.5px solid #1e293b;border-radius:12px;overflow:hidden;min-height:220px;display:flex;align-items:center;justify-content:center;transition:all .2s ease}
   .ztile.host{border-color:#38bdf8}
   .ztile.maximized{position:fixed!important;top:46px!important;left:0!important;right:0!important;bottom:54px!important;width:100%!important;height:calc(100% - 100px)!important;z-index:80!important;border-radius:0!important;border:2px solid #38bdf8!important}
@@ -2029,10 +2033,51 @@ def _render_sala_webrtc_zumi(
       }
     }
 
+    async function floatTilePiP(videoId) {
+      const v = document.getElementById(videoId);
+      if (!v) return;
+      try {
+        if (document.pictureInPictureElement === v) {
+          await document.exitPictureInPicture();
+        } else if (document.pictureInPictureEnabled && v.readyState >= 2) {
+          await v.requestPictureInPicture();
+        }
+      } catch (e) {}
+    }
+
+    function applyScreenLayout(active) {
+      const grid = document.getElementById('videoGrid');
+      const localTile = document.getElementById('localTile');
+      if (!grid || !localTile) return;
+      let strip = document.getElementById('camStripSide');
+
+      if (active) {
+        grid.classList.add('screen-sharing');
+        localTile.classList.add('is-screen');
+        localTile.classList.remove('cam-mode');
+        if (!strip) {
+          strip = document.createElement('div');
+          strip.id = 'camStripSide';
+          strip.className = 'cam-strip';
+          grid.appendChild(strip);
+        }
+        document.querySelectorAll('#videoGrid > .ztile').forEach(t => {
+          if (t.id !== 'localTile') strip.appendChild(t);
+        });
+      } else {
+        grid.classList.remove('screen-sharing');
+        localTile.classList.remove('is-screen');
+        localTile.classList.add('cam-mode');
+        if (strip) {
+          while (strip.firstChild) grid.appendChild(strip.firstChild);
+          strip.remove();
+        }
+      }
+    }
+
     async function toggleScreen() {
       const btn = document.getElementById('btnScreen');
       const vid = document.getElementById('localVideo');
-      const tile = document.getElementById('localTile');
       if (activeScreenStream) {
         try { activeScreenStream.getTracks().forEach(t => t.stop()); } catch (e) {}
         activeScreenStream = null;
@@ -2040,7 +2085,10 @@ def _render_sala_webrtc_zumi(
         btn.classList.remove('muted');
         vid.srcObject = localStream;
         if (frontCam) vid.classList.add('mirror');
-        if (tile) tile.classList.add('cam-mode');
+        applyScreenLayout(false);
+        if (document.pictureInPictureElement) {
+          try { await document.exitPictureInPicture(); } catch (e) {}
+        }
         const ct = localStream && localStream.getVideoTracks()[0];
         Object.values(pcs).forEach(pc => {
           const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
@@ -2060,16 +2108,22 @@ def _render_sala_webrtc_zumi(
         btn.classList.add('muted');
         vid.classList.remove('mirror');
         vid.srcObject = ss;
-        if (tile) tile.classList.remove('cam-mode');
+        applyScreenLayout(true);
+        const ct = ss.getVideoTracks()[0];
         Object.values(pcs).forEach(pc => {
           const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
-          if (s) s.replaceTrack(st);
+          if (s) s.replaceTrack(ct);
         });
+        const remoteVid = document.querySelector('#camStripSide video') || document.querySelector('#videoGrid video:not(#localVideo)');
+        if (remoteVid && document.pictureInPictureEnabled && remoteVid.readyState >= 2) {
+          remoteVid.requestPictureInPicture().catch(() => {});
+        }
         st.onended = () => toggleScreen();
       } catch (e) {
         activeScreenStream = null;
       }
     }
+
 
     async function flipCam() {
       frontCam = !frontCam;
