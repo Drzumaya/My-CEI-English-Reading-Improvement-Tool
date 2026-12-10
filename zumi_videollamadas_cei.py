@@ -771,7 +771,48 @@ def _render_sala_webrtc_zumi(
         if es_moderador
         else ""
     )
-    ice_servers_json = json.dumps(_obtener_ice_servers_cloudflare()).replace("</", "<\\/")
+     ice_servers_list = [
+        {"urls": "stun:https://google.com"},
+        {"urls": "stun:https://google.com"},
+        {"urls": "stun:https://google.com"},
+        {"urls": "stun:https://cloudflare.com"},
+    ]
+    try:
+        turn_url = str(st.secrets.get("TURN_URL") or "").strip()
+        turn_user = str(st.secrets.get("TURN_USERNAME") or "").strip()
+        turn_pass = str(st.secrets.get("TURN_PASSWORD") or "").strip()
+        if turn_url:
+            ice_servers_list.append({
+                "urls": turn_url,
+                "username": turn_user,
+                "credential": turn_pass,
+            })
+        else:
+            # Servidor TURN público gratuito OpenRelay de respaldo para cruce NAT móvil <-> Mac
+            ice_servers_list.extend([
+                {
+                    "urls": "turn:openrelay.metered.ca:80",
+                    "username": "openrelayproject",
+                    "credential": "openrelayproject",
+                },
+                {
+                    "urls": "turn:openrelay.metered.ca:443",
+                    "username": "openrelayproject",
+                    "credential": "openrelayproject",
+                },
+                {
+                    "urls": "turn:openrelay.metered.ca:443?transport=tcp",
+                    "username": "openrelayproject",
+                    "credential": "openrelayproject",
+                },
+            ])
+    try:
+        cf_servers = _obtener_ice_servers_cloudflare() or []
+        if isinstance(cf_servers, list) and cf_servers:
+            ice_servers_list = cf_servers + ice_servers_list
+    except Exception:
+        pass
+    ice_servers_json = json.dumps(ice_servers_list).replace("</", "<\\/")
     lecciones_json = json.dumps(_cargar_lecciones_para_zumi_stage(usuario_filtro=nombre_participante)).replace("</", "<\\/")
 
     zumi_html = r"""<!DOCTYPE html>
@@ -986,9 +1027,11 @@ def _render_sala_webrtc_zumi(
       try {
         var payloadStr = JSON.stringify(cmdObj);
         var p = window.parent;
+        if (!p.__zumiBridge) p.__zumiBridge = { outbox: [], inbox: [], inQueue: [] };
+        p.__zumiBridge.lastCmd = payloadStr;
         var u = new URL(p.location.href);
         u.searchParams.set("zcmd", payloadStr);
-        p.history.pushState({}, "", u.toString());
+        p.history.replaceState({}, "", u.toString());
         p.dispatchEvent(new PopStateEvent("popstate"));
       } catch (err) {}
     }
@@ -1034,12 +1077,19 @@ def _render_sala_webrtc_zumi(
       setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
       postSignal({ type: 'join' });
 
+      // Re-anunciar presencia cada 4s mientras no haya conexión cerrada entre dispositivos
+      setInterval(function() {
+        if (Object.keys(pcs).length === 0) {
+          postSignal({ type: 'join' });
+        }
+      }, 4000);
+
       setInterval(async function() {
         try {
           const st = getBridgeState();
           // 1. Enviar señales salientes (join, offer, answer, ice, chat, lesson_open) a Python/PostgreSQL
           if (st.outbox && st.outbox.length > 0) {
-            const batch = st.outbox.splice(0, 5);
+            const batch = st.outbox.splice(0, 8);
             sendZumiBridgeCmd({
               type: "send_batch",
               from: MY_ID,
@@ -1061,8 +1111,9 @@ def _render_sala_webrtc_zumi(
           // 3. Procesar mensajes WebRTC (offer, answer, ice, join)
           await pollSignals();
         } catch (e) {}
-      }, 600);
+      }, 500);
     }
+
 
 
 
