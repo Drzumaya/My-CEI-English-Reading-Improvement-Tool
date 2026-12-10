@@ -1415,18 +1415,11 @@ def _render_sala_webrtc_zumi(
 </html>"""
 
     panel_abierto_act = bool(st.session_state.get("zumi_panel_central_activo", False))
-    if es_moderador:
-        lbl_panel_interno = (
-            "✖️ CERRAR PANEL EDUCATIVO"
-            if panel_abierto_act
-            else "📤 COMPARTIR PANEL EDUCATIVO"
-        )
-    else:
-        lbl_panel_interno = (
-            "✖️ CERRAR MI PANEL ESTUDIANTIL"
-            if panel_abierto_act
-            else "📤 COMPARTIR MI PANEL ESTUDIANTIL"
-        )
+    lbl_panel_interno = (
+        "✖️ CERRAR MI PANEL EDUCATIVO"
+        if panel_abierto_act
+        else "📤 COMPARTIR MI PANEL EDUCATIVO"
+    )
     cls_panel_interno = "muted" if panel_abierto_act else "on"
 
     zumi_html = (
@@ -1444,6 +1437,7 @@ def _render_sala_webrtc_zumi(
         .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
     )
     components.html(zumi_html, height=altura_px, scrolling=False)
+
 
 
     @st.fragment(run_every=1.2)
