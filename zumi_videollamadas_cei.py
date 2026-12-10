@@ -1519,31 +1519,62 @@ def _render_sala_webrtc_zumi(
     import html, json, uuid
 
     if not sala_clean:
-        sala_clean = str(kwargs.get("codigo_sala") or kwargs.get("sala") or "CEI-GENERAL").strip().upper()
+        sala_clean = str(
+            kwargs.get("codigo_sala") or kwargs.get("sala") or kwargs.get("room") or "CEI-GENERAL"
+        ).strip().upper()
+
+    rol_detectado = str(
+        kwargs.get("rol")
+        or kwargs.get("rol_actual")
+        or kwargs.get("role")
+        or st.session_state.get("rol")
+        or st.session_state.get("rol_actual")
+        or st.session_state.get("user_role")
+        or ""
+    ).lower()
+
     es_host_bool = bool(
         kwargs.get("es_docente")
         or kwargs.get("es_host")
+        or kwargs.get("is_host")
         or kwargs.get("is_owner")
+        or st.session_state.get("is_owner")
+        or st.session_state.get("es_docente")
+        or ("docente" in rol_detectado)
+        or ("admin" in rol_detectado)
+        or ("owner" in rol_detectado)
+        or ("profesor" in rol_detectado)
         or (str(is_host_js).lower() == "true")
     )
+
+    if not my_peer_id:
+        my_peer_id = str(kwargs.get("peer_id") or kwargs.get("my_id") or "")
     if not my_peer_id:
         prefix = "host_" if es_host_bool else "stu_"
         ss_pid_key = f"zumi_peer_id_{sala_clean}_{prefix}"
         if ss_pid_key not in st.session_state:
             st.session_state[ss_pid_key] = prefix + uuid.uuid4().hex[:10]
         my_peer_id = st.session_state[ss_pid_key]
+
     if not user_esc:
-        raw_user = str(
-            kwargs.get("usuario_actual")
-            or kwargs.get("nombre_usuario")
-            or kwargs.get("usuario")
-            or kwargs.get("nombre")
-            or kwargs.get("user")
-            or st.session_state.get("usuario_actual")
-            or st.session_state.get("nombre_completo")
-            or st.session_state.get("user_name")
-            or ("Docente CEI" if es_host_bool else "Estudiante CEI")
-        )
+        candidatos_nombre = [
+            kwargs.get("usuario_actual"),
+            kwargs.get("nombre_mostrado"),
+            kwargs.get("nombre_usuario"),
+            kwargs.get("usuario"),
+            kwargs.get("nombre"),
+            kwargs.get("user"),
+            kwargs.get("display_name"),
+        ]
+        for k_ss, v_ss in st.session_state.items():
+            kl = str(k_ss).lower()
+            if isinstance(v_ss, str) and 2 <= len(v_ss.strip()) <= 50:
+                if any(w in kl for w in ("usuario", "nombre", "user", "alumno", "docente", "estudiante", "name")):
+                    if not any(x in kl for x in ("pass", "clave", "token", "rol", "role", "sala", "url", "id", "bridge")):
+                        candidatos_nombre.append(v_ss.strip())
+        raw_user = next((str(c).strip() for c in candidatos_nombre if c and str(c).strip()), "")
+        if not raw_user:
+            raw_user = "Docente CEI" if es_host_bool else "Estudiante CEI"
         user_esc = html.escape(raw_user)
 
     if not badge_rol:
