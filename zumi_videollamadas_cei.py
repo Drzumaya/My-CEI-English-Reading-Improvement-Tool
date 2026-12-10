@@ -1423,7 +1423,7 @@ def _render_sala_webrtc_zumi(
     lbl_panel_interno = (
         "✖️ CERRAR MI PANEL EDUCATIVO"
         if panel_abierto_act
-        else "📤 COMPARTIR MI PANEL EDUCATIVO"
+        else "📤 MOSTRAR MI PANEL EDUCATIVO"
     )
     cls_panel_interno = "muted" if panel_abierto_act else "on"
 
@@ -1442,6 +1442,7 @@ def _render_sala_webrtc_zumi(
         .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
     )
     components.html(zumi_html, height=altura_px, scrolling=False)
+
 
 
 
