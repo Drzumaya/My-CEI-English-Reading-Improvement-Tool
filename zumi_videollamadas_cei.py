@@ -1500,17 +1500,52 @@ def leer_senales_webrtc_pg(
 
 
 def _render_sala_webrtc_zumi(
-    sala_clean: str,
-    my_peer_id: str,
-    user_esc: str,
-    badge_rol: str,
-    host_cls: str,
-    invite_btn_html: str,
-    is_host_js: str,
-    ice_json: str,
-    invite_url_esc: str,
+    sala_clean: str = "",
+    my_peer_id: str = "",
+    user_esc: str = "",
+    badge_rol: str = "",
+    host_cls: str = "",
+    invite_btn_html: str = "",
+    is_host_js: str = "false",
+    ice_json: str = "[]",
+    invite_url_esc: str = "",
     altura_px: int = 620,
+    **kwargs,
 ):
+    if not sala_clean:
+        sala_clean = str(kwargs.get("codigo_sala") or kwargs.get("sala") or "CEI-GENERAL").strip().upper()
+    es_host_bool = bool(
+        kwargs.get("es_docente")
+        or kwargs.get("es_host")
+        or kwargs.get("is_owner")
+        or (str(is_host_js).lower() == "true")
+    )
+    if not my_peer_id:
+        prefix = "host_" if es_host_bool else "stu_"
+        ss_pid_key = f"zumi_peer_id_{sala_clean}_{prefix}"
+        if ss_pid_key not in st.session_state:
+            st.session_state[ss_pid_key] = prefix + uuid.uuid4().hex[:10]
+        my_peer_id = st.session_state[ss_pid_key]
+    if not user_esc:
+        raw_user = str(kwargs.get("usuario_actual") or kwargs.get("nombre_usuario") or ("Docente CEI" if es_host_bool else "Estudiante CEI"))
+        user_esc = html.escape(raw_user)
+    if not badge_rol:
+        badge_rol = "🎓 Docente" if es_host_bool else "👤 Estudiante"
+    if not host_cls:
+        host_cls = "host" if es_host_bool else ""
+    if is_host_js == "false" and es_host_bool:
+        is_host_js = "true"
+    if not invite_url_esc:
+        invite_url_esc = html.escape(str(kwargs.get("invite_url") or kwargs.get("url_invitacion") or ""))
+    if not invite_btn_html and es_host_bool:
+        invite_btn_html = '<button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>'
+    if ice_json == "[]":
+        ice_raw = kwargs.get("ice_servers") or kwargs.get("iceServers") or [
+            {"urls": "stun:https://google.com"},
+            {"urls": "stun:https://cloudflare.com"},
+        ]
+        ice_json = ice_raw if isinstance(ice_raw, str) else json.dumps(ice_raw)
+
     last_id_key = f"zumi_last_sig_id_{sala_clean}_{my_peer_id}"
     if last_id_key not in st.session_state:
         st.session_state[last_id_key] = 0
