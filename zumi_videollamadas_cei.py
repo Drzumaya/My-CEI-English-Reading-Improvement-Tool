@@ -461,7 +461,7 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
 
 
 def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
-    """Carga únicamente los folios guardados por el usuario activo desde PostgreSQL."""
+    """Carga únicamente los folios guardados por el usuario activo desde PostgreSQL con su texto completo."""
     salida = []
     vistas = set()
 
@@ -480,8 +480,18 @@ def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
     # 1. Incluir primero la lección activa si el usuario ya tiene una abierta en CEI
     txt_activa = str(st.session_state.get("generated_text") or "").strip()
     if txt_activa:
-        fol_act = str(st.session_state.get("current_lesson_folio") or st.session_state.get("selected_folio") or "ACTIVA").strip()
-        top_act = str(st.session_state.get("selected_grammar_topic") or st.session_state.get("selected_cefr") or "Lección Activa CEI").strip()
+        fol_act = str(
+            st.session_state.get("current_folio")
+            or st.session_state.get("current_lesson_folio")
+            or st.session_state.get("selected_folio")
+            or "ACTIVA"
+        ).strip()
+        top_act = str(
+            st.session_state.get("grammar_topic")
+            or st.session_state.get("selected_grammar_topic")
+            or st.session_state.get("selected_cefr")
+            or "Lección Activa CEI"
+        ).strip()
         salida.append({
             "folio": fol_act,
             "label": f"📌 [{fol_act}] {top_act} (En curso)",
@@ -490,7 +500,7 @@ def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
         })
         vistas.add(fol_act)
 
-    # 2. Consultar en PostgreSQL únicamente las lecciones creadas por este usuario
+    # 2. Consultar en PostgreSQL todas las tablas de lecciones/folios para garantizar el texto completo
     conn_l = _open_zumi_pg()
     if not conn_l:
         return salida
@@ -505,7 +515,13 @@ def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
                       OR table_name ILIKE '%lesson%'
                       OR table_name ILIKE '%folio%'
                   )
-                ORDER BY table_name ASC;
+                ORDER BY
+                    CASE
+                        WHEN table_name = 'lessons_history' THEN 1
+                        WHEN table_name = 'lessons_folios' THEN 2
+                        ELSE 3
+                    END,
+                    table_name ASC;
             """)
             tablas_cand = [
                 str(r[0]) for r in cur_l.fetchall()
@@ -536,17 +552,18 @@ def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
                         if fol in vistas:
                             continue
                         top = str(
-                            d.get("grammar_topic") or d.get("tema") or d.get("topic")
+                            d.get("grammar_topic") or d.get("Tema") or d.get("tema") or d.get("topic")
                             or d.get("titulo") or d.get("title") or d.get("nivel_cefr") or "Lección CEI"
                         ).strip()
                         txt = str(
-                            d.get("generated_text") or d.get("texto_generado") or d.get("reading_text")
+                            d.get("Texto") or d.get("lesson_text") or d.get("generated_text")
+                            or d.get("texto_generado") or d.get("reading_text")
                             or d.get("contenido") or d.get("texto") or d.get("leccion")
                             or d.get("content") or d.get("text") or ""
                         ).strip()
                         if not txt:
                             for k_col, v_val in d.items():
-                                if isinstance(v_val, str) and len(v_val.strip()) > 60 and k_col.lower() not in ("folio", "usuario", "titulo"):
+                                if isinstance(v_val, str) and len(v_val.strip()) > 60 and k_col.lower() not in ("folio", "usuario", "titulo", "tema", "grammar_topic"):
                                     txt = v_val.strip()
                                     break
                         if txt:
@@ -557,8 +574,6 @@ def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
                                 "title": f"{fol} • {top}",
                                 "text": txt,
                             })
-                    if len(salida) > 1:
-                        break
                 except Exception:
                     conn_l.rollback()
                     continue
