@@ -1458,15 +1458,7 @@ def _render_sala_webrtc_zumi(
         .replace("__BTN_PANEL_LABEL__", lbl_panel_interno)
         .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
     )
-    st.markdown(
-        f"<style>#zMainContainer {{ height: {max(240, altura_px - 115)}px !important; }}</style>",
-        unsafe_allow_html=True,
-    )
-    if hasattr(st, "html"):
-        st.html(zumi_html, unsafe_allow_javascript=True)
-    else:
-        components.html(zumi_html, height=altura_px, scrolling=False)
-
+    components.html(zumi_html, height=altura_px, scrolling=False)
 
     @st.fragment(run_every=1.2)
     def _zumi_python_pg_bridge():
@@ -1525,20 +1517,26 @@ def _render_sala_webrtc_zumi(
             pump_js = """<script>
             (function(){
               var msgs = __IN_JSON__;
-              var frames = document.querySelectorAll("iframe");
-              for (var i = 0; i < frames.length; i++) {
-                try {
-                  frames[i].contentWindow.postMessage({ __zumi_in__: true, msgs: msgs }, "*");
-                } catch(e) {}
-              }
+              try {
+                var p = window.parent;
+                if (p) {
+                  if (!p.__zumiBridge) p.__zumiBridge = { outbox: [], inbox: [], inQueue: [] };
+                  if (!p.__zumiBridge.inQueue) p.__zumiBridge.inQueue = [];
+                  p.__zumiBridge.inQueue.push.apply(p.__zumiBridge.inQueue, msgs);
+                  var frames = p.document.querySelectorAll("iframe");
+                  for (var i = 0; i < frames.length; i++) {
+                    try {
+                      frames[i].contentWindow.postMessage({ __zumi_in__: true, msgs: msgs }, "*");
+                    } catch(e) {}
+                  }
+                }
+              } catch(e) {}
             })();
             </script>""".replace("__IN_JSON__", in_json)
-            if hasattr(st, "html"):
-                st.html(pump_js, unsafe_allow_javascript=True)
-            else:
-                components.html(pump_js, height=0)
+            components.html(pump_js, height=0)
 
     _zumi_python_pg_bridge()
+
 
 
  
