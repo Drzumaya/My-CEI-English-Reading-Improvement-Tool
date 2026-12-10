@@ -1120,16 +1120,21 @@ def leer_senales_webrtc_pg(
       }, 500);
     }
 
+    let txCount = 0, rxCount = 0;
 
     function postSignal(payload) {
       const full = Object.assign({ from: MY_ID, name: MY_NAME, isHost: IS_HOST }, payload);
       const st = getBridgeState();
       st.outbox.push(full);
+      txCount++;
       if (st.outbox.length > 40) st.outbox = st.outbox.slice(-40);
     }
 
     async function pollSignals() {
       const st = getBridgeState();
+      if (Object.keys(pcs).length === 0 && st.pg) {
+        setPill('🟢 Aula (' + MY_ID.slice(0, 6) + ') • ' + st.pg + ' [↑' + txCount + ' ↓' + rxCount + ']', '#16a34a');
+      }
       while (st.inbox.length > 0) {
         const pkt = st.inbox.shift();
         if (!pkt) continue;
@@ -1139,6 +1144,7 @@ def leer_senales_webrtc_pg(
         try { m = (typeof pkt.json === 'string') ? JSON.parse(pkt.json) : pkt.json; } catch (e) { continue; }
         if (!m || m.from === MY_ID) continue;
         if (m.to && m.to !== MY_ID) continue;
+        rxCount++;
         await processMsg(m);
       }
     }
