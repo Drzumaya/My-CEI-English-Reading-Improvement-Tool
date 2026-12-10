@@ -921,11 +921,47 @@ def leer_senales_webrtc_pg(
       } catch (err) {}
     }
 
-    function toggleStudentEcosystemPanel() {
-      var btn = document.getElementById("btnToggleEcoPanel");
-      if (btn) btn.innerText = "⏳ Abriendo Panel Educativo...";
-      sendZumiBridgeCmd({ type: "toggle_panel", ts: Date.now() });
+    let ecoPanelOpen = false;
+    const ECO_PANEL_URL = '__ECO_URL__';
+
+    function reloadEcoFrame() {
+      const fr = document.getElementById('ecoPanelFrame');
+      if (fr && ECO_PANEL_URL) fr.src = ECO_PANEL_URL;
     }
+
+    function toggleStudentEcosystemPanel() {
+      ecoPanelOpen = !ecoPanelOpen;
+      var btn = document.getElementById("btnToggleEcoPanel");
+      var drawer = document.getElementById("ecoPanelDrawer");
+      var frame = document.getElementById("ecoPanelFrame");
+      var grid = document.getElementById("videoGrid");
+
+      if (btn) {
+        btn.innerText = ecoPanelOpen ? "✖️ CERRAR MI PANEL EDUCATIVO" : "📚 MOSTRAR MI PANEL EDUCATIVO";
+        btn.style.background = ecoPanelOpen ? "#dc2626" : "#0284c7";
+      }
+
+      if (drawer) {
+        if (ecoPanelOpen) {
+          drawer.style.cssText = "display:flex;position:fixed;top:46px;right:0;bottom:58px;width:58%;background:#0f172a;border-left:2px solid #0284c7;flex-direction:column;z-index:95;";
+        } else {
+          drawer.style.display = "none";
+        }
+      }
+
+      if (grid) {
+        grid.style.width = ecoPanelOpen ? "42%" : "100%";
+      }
+
+      if (ecoPanelOpen && frame && (!frame.src || frame.src === "about:blank")) {
+        frame.src = ECO_PANEL_URL;
+      }
+
+      if (typeof sendZumiBridgeCmd === "function") {
+        sendZumiBridgeCmd({ type: "toggle_panel", open: ecoPanelOpen, ts: Date.now() });
+      }
+    }
+
 
     function populateLessons() {
       const sel = document.getElementById('lessonSelect');
