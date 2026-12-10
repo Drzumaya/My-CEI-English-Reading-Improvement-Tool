@@ -1422,64 +1422,160 @@ def leer_senales_webrtc_pg(
 
 
 
-    @st.fragment(run_every=1.2)
-    def _zumi_python_pg_bridge():
-        last_id = int(st.session_state.get(f"_zumi_last_id_{codigo_sala}_{my_peer_id}", 0))
-        nuevas = leer_senales_webrtc_pg(
-            codigo_sala=codigo_sala,
-            destinatario=my_peer_id,
-            ultimo_id=last_id,
-        )
-        if nuevas:
-            max_id = max(int(m["id"]) for m in nuevas)
-            st.session_state[f"_zumi_last_id_{codigo_sala}_{my_peer_id}"] = max_id
-
-        bridge_val = None
-        if _zumi_native_bridge is not None:
-            bridge_val = _zumi_native_bridge(
-                incoming=nuevas or [],
-                key=f"zumi_bridge_inst_{codigo_sala}_{my_peer_id}",
-            )
-
-        if isinstance(bridge_val, dict) and bridge_val.get("payload"):
-            nonce = str(bridge_val.get("nonce") or "")
-            if nonce and nonce != st.session_state.get("_zumi_last_nonce", ""):
-                st.session_state["_zumi_last_nonce"] = nonce
+def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, last_id: int):
+    conn = _open_zumi_pg()
+    if conn is None:
+        return [], last_id, "⚠️ Sin PG"
+    rows_out, max_id = [], last_id
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS cei_zumi_signals (
+                    id BIGSERIAL PRIMARY KEY,
+                    codigo_sala TEXT NOT NULL,
+                    sender_id TEXT NOT NULL,
+                    target_id TEXT DEFAULT '',
+                    payload_json TEXT NOT NULL,
+                    created_at TIMESTAMPTZ DEFAULT NOW()
+                );
+            """)
+            if outbox_json:
                 try:
-                    cmd = json.loads(bridge_val["payload"])
-                    ctype = cmd.get("type")
-                    if ctype == "send_batch":
-                        for item_sig in (cmd.get("items") or []):
-                            enviar_senal_webrtc_pg(
-                                codigo_sala=codigo_sala,
-                                remitente=str(item_sig.get("from") or my_peer_id),
-                                destinatario=str(item_sig.get("to") or "*"),
-                                tipo_senal=str(item_sig.get("type") or "ping"),
-                                payload_dict=item_sig,
-                            )
-                    elif ctype == "send":
-                        enviar_senal_webrtc_pg(
-                            codigo_sala=codigo_sala,
-                            remitente=str(cmd.get("from") or my_peer_id),
-                            destinatario=str(cmd.get("to") or "*"),
-                            tipo_senal=str(cmd.get("kind") or "ping"),
-                            payload_dict=cmd.get("payload", {}),
-                        )
-                    elif ctype == "toggle_panel":
-                        nuevo_st = not bool(st.session_state.get("zumi_panel_central_activo", False))
-                        st.session_state["zumi_panel_central_activo"] = nuevo_st
-                        st.rerun()
-                    elif ctype == "leave":
-                        limpiar_senales_sala_pg(codigo_sala=codigo_sala, usuario=my_peer_id)
-                        st.session_state["zumi_sala_activa"] = ""
-                        st.session_state["zumi_panel_central_activo"] = False
-                        if "zumi_sala" in st.query_params:
-                            del st.query_params["zumi_sala"]
-                        st.rerun()
+                    pkts = json.loads(outbox_json)
+                    if isinstance(pkts, list):
+                        for p in pkts[-25:]:
+                            if isinstance(p, dict):
+                                cur.execute(
+                                    "INSERT INTO cei_zumi_signals (codigo_sala, sender_id, target_id, payload_json) VALUES (%s, %s, %s, %s);",
+                                    (sala_clean, my_peer_id, str(p.get("to") or ""), json.dumps(p)),
+                                )
                 except Exception:
                     pass
+            if last_id <= 0:
+                cur.execute(
+                    "SELECT id, sender_id, target_id, payload_json FROM cei_zumi_signals WHERE codigo_sala = %s AND created_at >= NOW() - INTERVAL '30 seconds' ORDER BY id ASC LIMIT 80;",
+                    (sala_clean,),
+                )
+            else:
+                cur.execute(
+                    "SELECT id, sender_id, target_id, payload_json FROM cei_zumi_signals WHERE codigo_sala = %s AND id > %s ORDER BY id ASC LIMIT 80;",
+                    (sala_clean, last_id),
+                )
+            for rid, sid, tid, pjson in cur.fetchall():
+                if rid > max_id:
+                    max_id = rid
+                if sid != my_peer_id and (not tid or tid == my_peer_id):
+                    rows_out.append({"id": rid, "json": pjson})
+        conn.commit()
+        return rows_out, max_id, "🟢 Puente CEI"
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return [], last_id, "⚠️ Error PG"
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
 
-    _zumi_python_pg_bridge()
+def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_moderador: bool = False, altura_px: int = 680):
+    import os
+    sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
+    peer_ss_key = f"zumi_fixed_peer_{sala_clean}_{es_moderador}"
+    if peer_ss_key not in st.session_state:
+        prefix_p = "host_" if es_moderador else "stu_"
+        st.session_state[peer_ss_key] = prefix_p + hashlib.sha256(
+            f"{nombre_participante}:{time.time()}:{os.urandom(4).hex()}".encode()
+        ).hexdigest()[:10]
+    my_peer_id = st.session_state[peer_ss_key]
+    last_id_key = f"zumi_last_sig_id_{my_peer_id}"
+    if last_id_key not in st.session_state:
+        st.session_state[last_id_key] = 0
+
+    user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
+    sala_esc = html_lib.escape(sala_clean, quote=True)
+    badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
+    is_host_js = "true" if es_moderador else "false"
+    host_cls = "host" if es_moderador else ""
+    base_app, _ = _get_zumi_urls_from_secrets()
+    invite_url_esc = html_lib.escape(f"{base_app}/?zumi_sala={sala_clean}", quote=True)
+    invite_btn_html = '<button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>' if es_moderador else ""
+
+    ice_list = [{"urls": "stun:https://google.com"}, {"urls": "stun:https://cloudflare.com"}]
+    try:
+        cf_s = _obtener_ice_servers_cloudflare() or []
+        if isinstance(cf_s, list) and cf_s:
+            ice_list = cf_s + ice_list
+    except Exception:
+        pass
+    ice_json = json.dumps(ice_list).replace("</", "<\\/")
+
+    zumi_tpl = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:100%;height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0b1120;color:#f8fafc;display:flex;flex-direction:column}
+  .ztop{flex-shrink:0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;background:linear-gradient(90deg,#0f172a,#1d4ed8);padding:8px 14px;border-bottom:2px solid #38bdf8}
+  .zpill{background:rgba(255,255,255,0.16);padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700}
+  .zmain{flex:1 1 auto;min-height:0;display:flex;width:100%;background:#090d16;overflow:hidden}
+  .zgrid{flex:1 1 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;padding:10px;overflow-y:auto}
+  .ztile{position:relative;background:#111827;border:1.5px solid #1e293b;border-radius:12px;overflow:hidden;min-height:210px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+  .ztile.host{border-color:#38bdf8}
+  .ztile video{width:100%;height:100%;object-fit:cover;background:#000}
+  #localVideo.mirror{transform:scaleX(-1)}
+  .ztag{position:absolute;bottom:10px;left:10px;background:rgba(15,23,42,0.88);padding:4px 10px;border-radius:8px;font-size:11.5px;font-weight:700;border:1px solid #334155}
+  .zhand{position:absolute;top:10px;right:10px;background:#eab308;color:#0f172a;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;display:none}
+  .zside{width:270px;flex-shrink:0;background:#1e293b;border-left:2px solid #38bdf8;padding:10px;display:none;flex-direction:column;gap:8px}
+  .zside textarea{flex:1;width:100%;background:#0f172a;color:#f8fafc;border:1px solid #475569;border-radius:8px;padding:8px;font-size:13px;resize:none}
+  #chatFeed{flex:1;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:8px;overflow-y:auto;font-size:12px;display:flex;flex-direction:column;gap:6px}
+  .zdock{flex-shrink:0;min-height:52px;display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px;background:#111827;padding:8px;border-top:2px solid #1e293b}
+  .zbtn{border:1px solid #334155;background:#1e293b;color:#f8fafc;border-radius:8px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer}
+  .zbtn.on{background:#1d4ed8;border-color:#60a5fa}
+  .zbtn.muted{background:#b91c1c;border-color:#ef4444}
+  .zbtn.hangup{background:#dc2626;border-color:#f87171}
+</style></head><body>
+  <div class="ztop">
+    <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:8px;">
+      <span>📹 ZUMI CEI</span><span class="zpill">Sala: __SALA__</span>
+      <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Conectando aula...</span>
+    </div>
+    <span class="zpill">__BADGE__: __USER__</span>
+  </div>
+  <div class="zmain">
+    <div class="zgrid" id="videoGrid">
+      <div class="ztile __HOST_CLS__" id="localTile" onclick="this.style.gridColumn=(this.style.gridColumn==='1 / -1')?'':'1 / -1'">
+        <video id="localVideo" class="mirror" autoplay muted playsinline></video>
+        <div class="zhand" id="localHand">✋ Mano</div>
+        <div class="ztag">🎙️ Audio On • 📷 __USER__ (Tú)</div>
+      </div>
+    </div>
+    <div class="zside" id="sideChat">
+      <div style="font-weight:800;font-size:13px;color:#38bdf8;">💬 Chat en Vivo</div>
+      <div id="chatFeed"><div style="color:#94a3b8;">Sala __SALA__ lista.</div></div>
+      <div style="display:flex;gap:5px;">
+        <input id="chatInput" type="text" placeholder="Escribe..." style="flex:1;padding:6px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:12px;" onkeydown="if(event.key==='Enter')sendChat()">
+        <button type="button" class="zbtn on" onclick="sendChat()">Enviar</button>
+      </div>
+    </div>
+    <div class="zside" id="sideBoard">
+      <div style="font-weight:800;font-size:13px;color:#38bdf8;">📝 Pizarra en Vivo</div>
+      <textarea id="zumiNotes" placeholder="Vocabulario o notas..."></textarea>
+      <button type="button" class="zbtn" onclick="copyNotes()">📋 Copiar Notas</button>
+    </div>
+  </div>
+  <div class="zdock">
+    <button type="button" class="zbtn" id="btnMic" onclick="toggleMic()">🎙️ Audio</button>
+    <button type="button" class="zbtn" id="btnCam" onclick="toggleCam()">📷 Cámara</button>
+    <button type="button" class="zbtn" id="btnScreen" onclick="toggleScreen()">🖥️ Pantalla</button>
+    <button type="button" class="zbtn" id="btnHand" onclick="toggleHand()">✋ Mano</button>
+    <button type="button" class="zbtn" id="btnChat" onclick="togglePanel('sideChat','btnChat')">💬 Chat</button>
+    <button type="button" class="zbtn" id="btnBoard" onclick="togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
+    <button type="button" class="zbtn" onclick="flipCam()">🔄 Girar Cám</button>
+    __INVITE_BTN__
+    <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
+  </div>
+  <script>
 
  
 def render_centro_zumi_cei(
