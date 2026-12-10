@@ -7688,7 +7688,7 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                 st.session_state["active_admin_workspace"] = sel_adm
                 if sel_adm == "🗄️ Respaldo Institucional":
                     st.rerun()
-                   
+
         with col_mod_back:
             st.write("")
             if is_owner or can("Ver_Panel_Educativo"):
@@ -7725,9 +7725,6 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                 nivel_cefr_actual=str(st.session_state.get("selected_cefr") or "B1")
             )
             st.stop()
-
-
-
 
         if st.session_state.get("active_admin_workspace") == "🏛️ Control Escolar RVOE (SEC Sonora / SEP)":
             from control_escolar_rvoe import render_control_escolar_rvoe_cei
@@ -7770,10 +7767,10 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
             "🎧 Mis Audios y Pronunciación",
             "📘 Guía, Plan y Categoría"
         ]
-        if str(st.query_params.get("zumi_sala") or "").strip() or can("Ver_Boton_ZUMI"):
-            opciones_p_est.insert(0, "📹 ZUMI (Videollamada en Vivo)")
         if es_prepa_rvoe_est:
             opciones_p_est.insert(0, "🏛️ Mi Preparatoria RVOE (SEC Sonora / SEP)")
+        if str(st.query_params.get("zumi_sala") or "").strip() or can("Ver_Boton_ZUMI"):
+            opciones_p_est.insert(0, "📹 ZUMI (Videollamada en Vivo)")
 
         idx_est_def = (
             opciones_p_est.index(st.session_state["active_student_workspace"])
