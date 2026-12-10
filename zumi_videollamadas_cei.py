@@ -1440,6 +1440,7 @@ def leer_senales_webrtc_pg(
         else "📤 MOSTRAR MI PANEL EDUCATIVO"
     )
     cls_panel_interno = "muted" if panel_abierto_act else "on"
+    eco_url_esc = invite_url_esc.split("?")[0] + "?embed=true&panel_educativo=1"
 
     zumi_html = (
         zumi_html.replace("__SALA_ID__", sala_esc)
@@ -1454,6 +1455,7 @@ def leer_senales_webrtc_pg(
         .replace("__LESSONS_JSON__", lecciones_json)
         .replace("__BTN_PANEL_LABEL__", lbl_panel_interno)
         .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
+        .replace("__ECO_URL__", eco_url_esc)
     )
     components.html(zumi_html, height=altura_px, scrolling=False)
 
