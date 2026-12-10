@@ -2115,18 +2115,20 @@ def _render_sala_webrtc_zumi(
             "if(wrap)wrap.style.cssText='position:fixed;left:-9999px;top:0;width:120px;height:40px;opacity:0.01;pointer-events:none;';"
             "const nv=out.length>0?JSON.stringify(out):'';"
             "if(ta.value!==nv){"
+            "const prevFocus=p.document.activeElement;"
             "const s=Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set;"
             "s.call(ta,nv);"
-            "const rk=Object.keys(ta).find(k=>k.startsWith('__reactProps$'));"
-            "if(rk&&ta[rk]&&typeof ta[rk].onChange==='function'){ta[rk].onChange({target:ta,currentTarget:ta});}"
             "ta.dispatchEvent(new Event('input',{bubbles:true}));"
             "ta.dispatchEvent(new Event('change',{bubbles:true}));"
+            "ta.dispatchEvent(new FocusEvent('blur',{bubbles:true}));"
+            "if(prevFocus&&typeof prevFocus.focus==='function')prevFocus.focus();"
             "}}"
             "}catch(e){}})();</script>"
         )
         components.html(pump_js, height=0)
 
     _zumi_python_pg_bridge()
+
 
 
 
