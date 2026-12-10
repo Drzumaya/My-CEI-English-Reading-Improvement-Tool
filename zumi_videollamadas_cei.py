@@ -863,13 +863,18 @@ def _render_sala_webrtc_zumi(
       <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Conectando aula...</span>
     </div>
 
-  <div class="zlessonbar" id="lessonBar" style="display:flex;">
-    <span style="font-weight:800;font-size:12px;color:#38bdf8;">📖 Lección CEI:</span>
-    <select id="lessonSelect"></select>
-    <button type="button" class="zbtn on" onclick="openAndShareLesson()">📡 Abrir y Compartir en Pantalla</button>
-    <button type="button" class="zbtn muted" id="btnCloseLessonTop" style="display:none;" onclick="closeLessonStage(true)">✖️ Cerrar Lección</button>
-    <button type="button" class="zbtn __PANEL_BTN_CLASS__" id="btnToggleEcoPanel" onclick="toggleStudentEcosystemPanel()">__BTN_PANEL_LABEL__</button>
+  <div class="zlessonbar" id="lessonBar" style="display:flex;flex-direction:column;gap:8px;align-items:stretch;padding:8px 12px;">
+    <div style="display:flex;align-items:center;gap:8px;width:100%;">
+      <span style="font-weight:800;font-size:12px;color:#38bdf8;white-space:nowrap;">📖 Lección CEI:</span>
+      <select id="lessonSelect" style="flex:1;min-width:0;"></select>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;width:100%;">
+      <button type="button" class="zbtn on" onclick="openAndShareLesson()">📡 Abrir y Compartir en Pantalla</button>
+      <button type="button" class="zbtn muted" id="btnCloseLessonTop" style="display:none;" onclick="closeLessonStage(true)">✖️ Cerrar Lección</button>
+      <button type="button" class="zbtn __PANEL_BTN_CLASS__" id="btnToggleEcoPanel" onclick="toggleStudentEcosystemPanel()">__BTN_PANEL_LABEL__</button>
+    </div>
   </div>
+
 
     <span class="zpill">__BADGE_ROL__: __MY_NAME__</span>
   </div>
