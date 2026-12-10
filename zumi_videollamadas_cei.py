@@ -1896,76 +1896,57 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
       document.body.innerHTML = '<div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#0b1120;color:#fff;gap:12px;"><div style="font-size:40px;">📴</div><h2>Llamada finalizada</h2><button onclick="window.location.reload()" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">🔄 Volver a entrar</button></div>';
     }
 
-    const ECO_LESSONS = __ECO_LESSONS_JSON__;
     let ecoPanelOpen = false;
-    let ecoFontSize = 15;
-
-    function zoomEcoText(delta) {
-      ecoFontSize = Math.max(12, Math.min(28, ecoFontSize + delta));
-      const b = document.getElementById('ecoLessonBody');
-      if (b) b.style.fontSize = ecoFontSize + 'px';
-    }
-
-    function populateEcoLessons() {
-      const sel = document.getElementById('ecoLessonSelect');
-      if (!sel) return;
-      sel.innerHTML = '';
-      if (!Array.isArray(ECO_LESSONS) || ECO_LESSONS.length === 0) {
-        const opt = document.createElement('option');
-        opt.value = '';
-        opt.textContent = 'Sin lecciones cargadas en esta sala';
-        sel.appendChild(opt);
-        return;
-      }
-      ECO_LESSONS.forEach((item, idx) => {
-        const opt = document.createElement('option');
-        opt.value = String(idx);
-        opt.textContent = item.label || item.title || ('Lección ' + (idx + 1));
-        sel.appendChild(opt);
-      });
-      renderSelectedEcoLesson();
-    }
-
-    function renderSelectedEcoLesson() {
-      const sel = document.getElementById('ecoLessonSelect');
-      const body = document.getElementById('ecoLessonBody');
-      if (!sel || !body || !Array.isArray(ECO_LESSONS)) return;
-      const idx = parseInt(sel.value, 10);
-      if (isNaN(idx) || !ECO_LESSONS[idx]) return;
-      const item = ECO_LESSONS[idx];
-      body.innerHTML = '<h3 style="color:#38bdf8;margin-top:0;">' + (item.title || item.label || 'Lección CEI') + '</h3>' +
-        '<div style="white-space:pre-wrap;">' + (item.content || item.html || item.body || 'Sin contenido detallado.') + '</div>';
-    }
 
     function toggleStudentEcosystemPanel() {
       ecoPanelOpen = !ecoPanelOpen;
       const btn = document.getElementById('btnToggleEcoPanel');
-      const drawer = document.getElementById('ecoPanelDrawer');
       const grid = document.getElementById('videoGrid');
 
       if (btn) {
-        btn.innerText = ecoPanelOpen ? '✖️ OCULTAR MI PANEL EDUCATIVO' : '📚 MOSTRAR MI PANEL EDUCATIVO';
+        btn.innerText = ecoPanelOpen ? '✖️ CERRAR MI PANEL EDUCATIVO' : '📚 MOSTRAR MI PANEL EDUCATIVO';
         btn.style.background = ecoPanelOpen ? '#dc2626' : '#0284c7';
       }
 
-      if (drawer) {
-        if (ecoPanelOpen) {
-          drawer.style.cssText = 'display:flex;position:fixed;top:46px;right:0;bottom:58px;width:58%;background:#0f172a;border-left:2px solid #0284c7;flex-direction:column;z-index:9999;';
-          populateEcoLessons();
-        } else {
-          drawer.style.display = 'none';
+      try {
+        const frame = window.frameElement;
+        if (frame) {
+          if (ecoPanelOpen) {
+            frame.style.position = 'fixed';
+            frame.style.top = '56px';
+            frame.style.right = '12px';
+            frame.style.bottom = '12px';
+            frame.style.left = 'auto';
+            frame.style.width = '360px';
+            frame.style.maxWidth = '42vw';
+            frame.style.height = 'calc(100vh - 68px)';
+            frame.style.zIndex = '99999';
+            frame.style.borderRadius = '14px';
+            frame.style.boxShadow = '0 12px 32px rgba(0,0,0,0.45)';
+            frame.style.border = '2px solid #0284c7';
+            if (grid) grid.style.gridTemplateColumns = '1fr';
+          } else {
+            frame.style.position = '';
+            frame.style.top = '';
+            frame.style.right = '';
+            frame.style.bottom = '';
+            frame.style.left = '';
+            frame.style.width = '100%';
+            frame.style.maxWidth = '100%';
+            frame.style.height = '';
+            frame.style.zIndex = '';
+            frame.style.borderRadius = '';
+            frame.style.boxShadow = '';
+            frame.style.border = '';
+            if (grid) grid.style.gridTemplateColumns = '';
+          }
         }
-      }
-
-      if (grid) {
-        grid.style.width = ecoPanelOpen ? '42%' : '100%';
-      }
+      } catch (e) {}
     }
 
     window.addEventListener('load', initRoom);
   </script></body></html>"""
 
-    eco_lessons_str = lecciones_json if "lecciones_json" in locals() else "[]"
     zumi_html = (
         zumi_tpl
         .replace("__SALA__", sala_esc)
@@ -1977,41 +1958,11 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
         .replace("__IS_HOST__", is_host_js)
         .replace("__ICE_JSON__", ice_json)
         .replace("__INVITE_URL__", invite_url_esc)
-        .replace("__ECO_LESSONS_JSON__", eco_lessons_str)
     )
     if hasattr(st, "iframe"):
         st.iframe(zumi_html, height=altura_px)
     else:
         components.html(zumi_html, height=altura_px, scrolling=False)
-
-    @st.fragment(run_every=1.2)
-    def _zumi_python_pg_bridge():
-        box_key = f"zumi_bridge_io_{my_peer_id}"
-        raw_val = st.text_input("zumi_bridge_io", value="", key=box_key, label_visibility="collapsed")
-        incoming_rows, new_last_id, _ = _zumi_pg_bridge_sync(
-            sala_clean=sala_clean,
-            my_peer_id=my_peer_id,
-            outbox_json=raw_val,
-            last_id=int(st.session_state.get(last_id_key, 0)),
-        )
-        st.session_state[last_id_key] = new_last_id
-        in_json = json.dumps(incoming_rows).replace("</", "<\\/")
-        pump_js = (
-            "<script>(function(){try{const p=window.parent;"
-            "if(!p.__zumiBridge)p.__zumiBridge={outbox:[],inbox:[]};"
-            f"const inc={in_json};"
-            "if(Array.isArray(inc))for(const it of inc)p.__zumiBridge.inbox.push(it);"
-            "const out=p.__zumiBridge.outbox.splice(0,25);"
-            "const inp=p.document.querySelector('input[aria-label=\"zumi_bridge_io\"]');"
-            "if(inp){inp.style.display='none';if(inp.parentElement)inp.parentElement.style.display='none';"
-            "const nv=out.length>0?JSON.stringify(out):'';"
-            "if(inp.value!==nv){const s=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;"
-            "s.call(inp,nv);inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));}}"
-            "}catch(e){}})();</script>"
-        )
-        components.html(pump_js, height=0)
-
-    _zumi_python_pg_bridge()
 
 
 
