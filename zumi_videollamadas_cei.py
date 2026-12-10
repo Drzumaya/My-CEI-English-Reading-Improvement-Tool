@@ -1021,9 +1021,16 @@ def _render_sala_webrtc_zumi(
     function sendZumiBridgeCmd(cmdObj) {
       try {
         var payloadStr = JSON.stringify(cmdObj);
-        window.parent.postMessage({ __zumi_bridge__: true, payload: payloadStr }, "*");
+        var msg = { __zumi_bridge__: true, payload: payloadStr };
+        var frames = window.parent.document.querySelectorAll("iframe");
+        for (var i = 0; i < frames.length; i++) {
+          if (frames[i].contentWindow !== window) {
+            frames[i].contentWindow.postMessage(msg, "*");
+          }
+        }
       } catch (err) {}
     }
+
 
 
     function openAndShareLesson() {
