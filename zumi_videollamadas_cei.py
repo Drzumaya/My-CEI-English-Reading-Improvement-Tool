@@ -771,7 +771,7 @@ def _render_sala_webrtc_zumi(
         if es_moderador
         else ""
     )
-     ice_servers_list = [
+    ice_servers_list = [
         {"urls": "stun:https://google.com"},
         {"urls": "stun:https://google.com"},
         {"urls": "stun:https://google.com"},
@@ -788,7 +788,6 @@ def _render_sala_webrtc_zumi(
                 "credential": turn_pass,
             })
         else:
-            # Servidor TURN público gratuito OpenRelay de respaldo para cruce NAT móvil <-> Mac
             ice_servers_list.extend([
                 {
                     "urls": "turn:openrelay.metered.ca:80",
@@ -806,6 +805,8 @@ def _render_sala_webrtc_zumi(
                     "credential": "openrelayproject",
                 },
             ])
+    except Exception:
+        pass
     try:
         cf_servers = _obtener_ice_servers_cloudflare() or []
         if isinstance(cf_servers, list) and cf_servers:
