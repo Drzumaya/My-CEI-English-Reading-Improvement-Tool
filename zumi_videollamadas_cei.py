@@ -1372,6 +1372,24 @@ def leer_senales_webrtc_pg(
       if (!m || m.from === MY_ID) return;
       peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
       const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
+    if (m.type === 'knock' && IS_HOST) {
+      showKnockCard(m.from, m.name || 'Estudiante');
+      return;
+    }
+    if (m.type === 'admit' && m.to === MY_ID && !admitted) {
+      admitted = true;
+      const wo = document.getElementById('waitingOverlay');
+      if (wo) wo.style.display = 'none';
+      setPill('🟢 Admitido, conectando...', '#16a34a');
+      postSignal({ type: 'join' });
+      return;
+    }
+    if (m.type === 'deny' && m.to === MY_ID) {
+      const wo = document.getElementById('waitingOverlay');
+      if (wo) wo.innerHTML = '<div style="font-size:42px;">🚫</div><h3 style="color:#f87171;">Acceso no autorizado por el anfitrión</h3>';
+      return;
+    }
+    if (!admitted) return;
 
       if (m.type === 'join') {
         postSignal({ type: 'welcome', to: m.from });
