@@ -461,23 +461,10 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
 
 
 def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
-    """Carga únicamente los folios guardados por el usuario activo desde PostgreSQL con su texto completo."""
+    """Carga los folios con su texto completo para Mac y dispositivo móvil."""
     salida = []
     vistas = set()
 
-    ids_usuario = {
-        str(x).strip().lower()
-        for x in [
-            usuario_filtro,
-            st.session_state.get("current_user"),
-            st.session_state.get("username"),
-            st.session_state.get("user_name"),
-            st.session_state.get("nombre_completo"),
-        ]
-        if str(x or "").strip()
-    }
-
-    # 1. Incluir primero la lección activa si el usuario ya tiene una abierta en CEI
     txt_activa = str(st.session_state.get("generated_text") or "").strip()
     if txt_activa:
         fol_act = str(
@@ -498,85 +485,68 @@ def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
             "title": f"{fol_act} • {top_act}",
             "text": txt_activa,
         })
-        vistas.add(fol_act)
+        vistas.add(fol_act.upper())
 
-    # 2. Consultar en PostgreSQL todas las tablas de lecciones/folios para garantizar el texto completo
     conn_l = _open_zumi_pg()
     if not conn_l:
         return salida
     try:
         with conn_l.cursor() as cur_l:
-            cur_l.execute("""
-                SELECT table_name
-                FROM information_schema.tables
-                WHERE table_schema = 'public'
-                  AND (
-                      table_name ILIKE '%leccion%'
-                      OR table_name ILIKE '%lesson%'
-                      OR table_name ILIKE '%folio%'
-                  )
-                ORDER BY
-                    CASE
-                        WHEN table_name = 'lessons_history' THEN 1
-                        WHEN table_name = 'lessons_folios' THEN 2
-                        ELSE 3
-                    END,
-                    table_name ASC;
-            """)
-            tablas_cand = [
-                str(r[0]) for r in cur_l.fetchall()
-                if not any(x in str(r[0]).lower() for x in ("zumi", "calif", "grade", "log", "audit", "pago"))
-            ]
+            # 1. Buscar primero en lessons_history donde vive el texto completo ("Texto")
+            try:
+                cur_l.execute("""
+                    SELECT "Folio", "Tema", "Nivel_CEFR", "Texto", "Usuario"
+                    FROM lessons_history
+                    WHERE COALESCE(TRIM("Texto"), '') <> ''
+                    ORDER BY "Fecha_de_subida" DESC NULLS LAST
+                    LIMIT 100;
+                """)
+                for r in cur_l.fetchall() or []:
+                    fol = str(r[0] or "").strip()
+                    if not fol or fol.upper() in vistas:
+                        continue
+                    tem = str(r[1] or "Lección CEI").strip()
+                    niv = str(r[2] or "B1").strip()
+                    txt = str(r[3] or "").strip()
+                    usr = str(r[4] or "").strip()
+                    if txt:
+                        vistas.add(fol.upper())
+                        salida.append({
+                            "folio": fol,
+                            "label": f"[{fol}] {tem} ({niv})" + (f" — {usr}" if usr else ""),
+                            "title": f"{fol} • {tem}",
+                            "text": txt,
+                        })
+            except Exception:
+                conn_l.rollback()
 
-            for tbl in tablas_cand:
-                try:
-                    cur_l.execute(f'SELECT * FROM "{tbl}" ORDER BY 1 DESC LIMIT 120;')
-                    cols = [d[0] for d in cur_l.description]
-                    for idx_r, r in enumerate(cur_l.fetchall()):
-                        d = dict(zip(cols, r))
-                        autores_fila = set()
-                        for k_c, v_c in d.items():
-                            kl = k_c.lower()
-                            if any(tag in kl for tag in ("usuario", "user", "cread", "autor", "author", "student", "alumno")):
-                                val_s = str(v_c or "").strip().lower()
-                                if val_s:
-                                    autores_fila.add(val_s)
-
-                        if ids_usuario and autores_fila and not (ids_usuario & autores_fila):
-                            continue
-
-                        fol = str(
-                            d.get("folio") or d.get("Folio") or d.get("codigo_folio")
-                            or d.get("lesson_folio") or d.get("id") or f"FOL-{idx_r+1}"
-                        ).strip()
-                        if fol in vistas:
-                            continue
-                        top = str(
-                            d.get("grammar_topic") or d.get("Tema") or d.get("tema") or d.get("topic")
-                            or d.get("titulo") or d.get("title") or d.get("nivel_cefr") or "Lección CEI"
-                        ).strip()
-                        txt = str(
-                            d.get("Texto") or d.get("lesson_text") or d.get("generated_text")
-                            or d.get("texto_generado") or d.get("reading_text")
-                            or d.get("contenido") or d.get("texto") or d.get("leccion")
-                            or d.get("content") or d.get("text") or ""
-                        ).strip()
-                        if not txt:
-                            for k_col, v_val in d.items():
-                                if isinstance(v_val, str) and len(v_val.strip()) > 60 and k_col.lower() not in ("folio", "usuario", "titulo", "tema", "grammar_topic"):
-                                    txt = v_val.strip()
-                                    break
-                        if txt:
-                            vistas.add(fol)
-                            salida.append({
-                                "folio": fol,
-                                "label": f"[{fol}] {top}",
-                                "title": f"{fol} • {top}",
-                                "text": txt,
-                            })
-                except Exception:
-                    conn_l.rollback()
-                    continue
+            # 2. Complementar con lessons_folios si existen folios adicionales con texto
+            try:
+                cur_l.execute("""
+                    SELECT folio, tema, nivel_cefr, texto, usuario
+                    FROM lessons_folios
+                    WHERE COALESCE(TRIM(texto), '') <> ''
+                    ORDER BY updated_at DESC NULLS LAST
+                    LIMIT 80;
+                """)
+                for r in cur_l.fetchall() or []:
+                    fol = str(r[0] or "").strip()
+                    if not fol or fol.upper() in vistas:
+                        continue
+                    tem = str(r[1] or "Lección CEI").strip()
+                    niv = str(r[2] or "B1").strip()
+                    txt = str(r[3] or "").strip()
+                    usr = str(r[4] or "").strip()
+                    if txt:
+                        vistas.add(fol.upper())
+                        salida.append({
+                            "folio": fol,
+                            "label": f"[{fol}] {tem} ({niv})" + (f" — {usr}" if usr else ""),
+                            "title": f"{fol} • {tem}",
+                            "text": txt,
+                        })
+            except Exception:
+                conn_l.rollback()
     except Exception:
         pass
     finally:
@@ -756,8 +726,6 @@ if os.path.isdir(_ZUMI_BRIDGE_DIR):
     _zumi_native_bridge = components.declare_component("zumi_native_bridge", path=_ZUMI_BRIDGE_DIR)
 else:
     _zumi_native_bridge = None
-
-
 
 
 def _render_sala_webrtc_zumi(
@@ -1471,48 +1439,6 @@ def _render_sala_webrtc_zumi(
 
     @st.fragment(run_every=1.2)
     def _zumi_python_pg_bridge():
-        raw_cmd = st.query_params.get("zcmd", "")
-        if raw_cmd and raw_cmd != st.session_state.get("_zumi_last_zcmd", ""):
-            st.session_state["_zumi_last_zcmd"] = raw_cmd
-            try:
-                cmd = json.loads(raw_cmd)
-                ctype = cmd.get("type")
-                if ctype == "send_batch":
-                    for item_sig in (cmd.get("items") or []):
-                        enviar_senal_webrtc_pg(
-                            codigo_sala=codigo_sala,
-                            remitente=str(item_sig.get("from") or my_peer_id),
-                            destinatario=str(item_sig.get("to") or "*"),
-                            tipo_senal=str(item_sig.get("type") or "ping"),
-                            payload_dict=item_sig,
-                        )
-                elif ctype == "send":
-                    enviar_senal_webrtc_pg(
-                        codigo_sala=codigo_sala,
-                        remitente=str(cmd.get("from") or my_peer_id),
-                        destinatario=str(cmd.get("to") or "*"),
-                        tipo_senal=str(cmd.get("kind") or "ping"),
-                        payload_dict=cmd.get("payload", {}),
-                    )
-                elif ctype == "toggle_panel":
-                    if "zcmd" in st.query_params:
-                        del st.query_params["zcmd"]
-                    st.session_state["_zumi_last_zcmd"] = ""
-                    nuevo_st = not bool(st.session_state.get("zumi_panel_central_activo", False))
-                    st.session_state["zumi_panel_central_activo"] = nuevo_st
-                    st.rerun()
-                elif ctype == "leave":
-                    limpiar_senales_sala_pg(codigo_sala=codigo_sala, usuario=my_peer_id)
-                    st.session_state["zumi_sala_activa"] = ""
-                    st.session_state["zumi_panel_central_activo"] = False
-                    if "zumi_sala" in st.query_params:
-                        del st.query_params["zumi_sala"]
-                    if "zcmd" in st.query_params:
-                        del st.query_params["zcmd"]
-                    st.rerun()
-            except Exception:
-                pass
-
         last_id = int(st.session_state.get(f"_zumi_last_id_{codigo_sala}_{my_peer_id}", 0))
         nuevas = leer_senales_webrtc_pg(
             codigo_sala=codigo_sala,
@@ -1522,33 +1448,54 @@ def _render_sala_webrtc_zumi(
         if nuevas:
             max_id = max(int(m["id"]) for m in nuevas)
             st.session_state[f"_zumi_last_id_{codigo_sala}_{my_peer_id}"] = max_id
-            in_json = json.dumps(nuevas).replace("</", "<\\/")
-            pump_js = """<script>
-            (function(){
-              var msgs = __IN_JSON__;
-              try {
-                var p = window.parent;
-                if (p) {
-                  if (!p.__zumiBridge) p.__zumiBridge = { outbox: [], inbox: [], inQueue: [] };
-                  if (!p.__zumiBridge.inQueue) p.__zumiBridge.inQueue = [];
-                  p.__zumiBridge.inQueue.push.apply(p.__zumiBridge.inQueue, msgs);
-                  var frames = p.document.querySelectorAll("iframe");
-                  for (var i = 0; i < frames.length; i++) {
-                    try {
-                      frames[i].contentWindow.postMessage({ __zumi_in__: true, msgs: msgs }, "*");
-                    } catch(e) {}
-                  }
-                }
-              } catch(e) {}
-            })();
-            </script>""".replace("__IN_JSON__", in_json)
-            components.html(pump_js, height=0)
+
+        bridge_val = None
+        if _zumi_native_bridge is not None:
+            bridge_val = _zumi_native_bridge(
+                incoming=nuevas or [],
+                key=f"zumi_bridge_inst_{codigo_sala}_{my_peer_id}",
+            )
+
+        if isinstance(bridge_val, dict) and bridge_val.get("payload"):
+            nonce = str(bridge_val.get("nonce") or "")
+            if nonce and nonce != st.session_state.get("_zumi_last_nonce", ""):
+                st.session_state["_zumi_last_nonce"] = nonce
+                try:
+                    cmd = json.loads(bridge_val["payload"])
+                    ctype = cmd.get("type")
+                    if ctype == "send_batch":
+                        for item_sig in (cmd.get("items") or []):
+                            enviar_senal_webrtc_pg(
+                                codigo_sala=codigo_sala,
+                                remitente=str(item_sig.get("from") or my_peer_id),
+                                destinatario=str(item_sig.get("to") or "*"),
+                                tipo_senal=str(item_sig.get("type") or "ping"),
+                                payload_dict=item_sig,
+                            )
+                    elif ctype == "send":
+                        enviar_senal_webrtc_pg(
+                            codigo_sala=codigo_sala,
+                            remitente=str(cmd.get("from") or my_peer_id),
+                            destinatario=str(cmd.get("to") or "*"),
+                            tipo_senal=str(cmd.get("kind") or "ping"),
+                            payload_dict=cmd.get("payload", {}),
+                        )
+                    elif ctype == "toggle_panel":
+                        nuevo_st = not bool(st.session_state.get("zumi_panel_central_activo", False))
+                        st.session_state["zumi_panel_central_activo"] = nuevo_st
+                        st.rerun()
+                    elif ctype == "leave":
+                        limpiar_senales_sala_pg(codigo_sala=codigo_sala, usuario=my_peer_id)
+                        st.session_state["zumi_sala_activa"] = ""
+                        st.session_state["zumi_panel_central_activo"] = False
+                        if "zumi_sala" in st.query_params:
+                            del st.query_params["zumi_sala"]
+                        st.rerun()
+                except Exception:
+                    pass
 
     _zumi_python_pg_bridge()
 
-
-
- 
  
 def render_centro_zumi_cei(
     usuario_actual: str,
