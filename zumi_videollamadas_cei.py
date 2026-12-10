@@ -1612,67 +1612,19 @@ def render_centro_zumi_cei(
             rol=rol_actual,
         )
         link_invitacion = f"{base_url}/?zumi_sala={sala_en_curso}"
-        ver_leccion_en_zumi = bool(st.session_state.get("zumi_ver_leccion_inline", False))
         panel_central_abierto = bool(st.session_state.get("zumi_panel_central_activo", False))
-        vista_central_activa = ver_leccion_en_zumi or panel_central_abierto
-
-        lbl_btn_leccion_zumi = (
-            "✖️ Cerrar Lección en Pantalla"
-            if ver_leccion_en_zumi
-            else "📖 Abrir y Compartir Lección en Pantalla"
-        )
-        if puede_crear_sala:
-            lbl_btn_panel_zumi = (
-                "✖️ CERRAR PANEL EDUCATIVO"
-                if panel_central_abierto
-                else "📤 COMPARTIR PANEL EDUCATIVO"
-            )
-        else:
-            lbl_btn_panel_zumi = (
-                "✖️ CERRAR MI PANEL ESTUDIANTIL"
-                if panel_central_abierto
-                else "📤 COMPARTIR MI PANEL ESTUDIANTIL"
-            )
 
         with st.container(border=True):
             st.success(
                 f"🟢 **Aula Virtual ZUMI:** `{sala_en_curso}` • "
                 f"Asistencia activa para **{usuario_actual}**."
             )
-            c_btn_z1, c_btn_z2 = st.columns(2)
-            with c_btn_z1:
-                if st.button(
-                    lbl_btn_leccion_zumi,
-                    type="primary" if not ver_leccion_en_zumi else "secondary",
-                    width="stretch",
-                    key="btn_toggle_zumi_leccion_inline",
-                    help="Despliega u oculta únicamente la lección en la parte central de ZUMI",
-                ):
-                    nuevo_estado_lec = not ver_leccion_en_zumi
-                    st.session_state["zumi_ver_leccion_inline"] = nuevo_estado_lec
-                    if nuevo_estado_lec:
-                        st.session_state["zumi_panel_central_activo"] = False
-                    st.rerun()
 
-            with c_btn_z2:
-                if st.button(
-                    lbl_btn_panel_zumi,
-                    type="primary" if not panel_central_abierto else "secondary",
-                    width="stretch",
-                    key="btn_toggle_zumi_panel_central",
-                    help="Despliega u oculta todo el ecosistema de Mi Panel Estudiantil / Panel Educativo dentro de ZUMI",
-                ):
-                    nuevo_estado_panel = not panel_central_abierto
-                    st.session_state["zumi_panel_central_activo"] = nuevo_estado_panel
-                    if nuevo_estado_panel:
-                        st.session_state["zumi_ver_leccion_inline"] = False
-                    st.rerun()
-
-        if puede_crear_sala and not vista_central_activa:
+        if puede_crear_sala and not panel_central_abierto:
             st.code(link_invitacion, language="text")
             st.caption("📲 Copia y envía este enlace por WhatsApp a tus estudiantes para que entren directo a esta clase.")
 
-        altura_camaras = 310 if vista_central_activa else 680
+        altura_camaras = 310 if panel_central_abierto else 680
         try:
             _render_sala_webrtc_zumi(
                 codigo_sala=sala_en_curso,
@@ -1683,66 +1635,8 @@ def render_centro_zumi_cei(
         except Exception as _err_sala:
             st.error(f"⚠️ Error al cargar el aula virtual ZUMI: {_err_sala}")
 
-        if ver_leccion_en_zumi:
-            with st.container(border=True):
-                st.markdown("#### 📖 Visor de Lección CEI en Vivo (Dentro de ZUMI)")
-                conn_l = _open_zumi_pg()
-                lecciones_disp = []
-                if conn_l:
-                    try:
-                        with conn_l.cursor() as cur_l:
-                            cur_l.execute("""
-                                SELECT table_name FROM information_schema.tables
-                                WHERE table_schema = 'public'
-                                  AND table_name IN ('cei_lessons', 'saved_lessons', 'lessons', 'lecciones_cei')
-                                LIMIT 1;
-                            """)
-                            tbl_row = cur_l.fetchone()
-                            if tbl_row:
-                                tbl_l = tbl_row[0]
-                                cur_l.execute(f"SELECT * FROM {tbl_l} ORDER BY 1 DESC LIMIT 60;")
-                                cols_l = [d[0] for d in cur_l.description]
-                                for r_l in cur_l.fetchall():
-                                    lecciones_disp.append(dict(zip(cols_l, r_l)))
-                    except Exception:
-                        pass
-                    finally:
-                        try:
-                            conn_l.close()
-                        except Exception:
-                            pass
-
-                if lecciones_disp:
-                    opciones_fol = {}
-                    for idx_l, item_l in enumerate(lecciones_disp):
-                        fol = str(item_l.get("folio") or item_l.get("Folio") or item_l.get("id") or f"LEC-{idx_l+1}")
-                        top = str(item_l.get("grammar_topic") or item_l.get("topic") or item_l.get("titulo") or "Lección CEI")
-                        usr_l = str(item_l.get("usuario") or item_l.get("student") or item_l.get("username") or "")
-                        lbl_o = f"[{fol}] {top}" + (f" — {usr_l}" if usr_l else "")
-                        opciones_fol[lbl_o] = item_l
-
-                    fol_sel_lbl = st.selectbox(
-                        "🎯 Seleccionar Folio de Lección para presentar en clase:",
-                        list(opciones_fol.keys()),
-                        key="sb_zumi_inline_lesson_folio",
-                    )
-                    lec_obj = opciones_fol[fol_sel_lbl]
-                    texto_lec = str(
-                        lec_obj.get("generated_text")
-                        or lec_obj.get("reading_text")
-                        or lec_obj.get("contenido")
-                        or lec_obj.get("text")
-                        or ""
-                    ).strip()
-                    if texto_lec:
-                        st.markdown(texto_lec)
-                    else:
-                        st.json(lec_obj)
-                else:
-                    st.info("No se encontraron folios guardados o puedes escribir/pegar aquí el texto de la lección para leerlo juntos en clase:")
-                    st.text_area("Texto de práctica en vivo:", height=180, key="ta_zumi_inline_manual_lesson")
-
         if panel_central_abierto:
+            st.divider()
             st.markdown(
                 "#### 🎓 Ecosistema Completo: Mi Panel Estudiantil / Panel Educativo (Dentro de ZUMI)"
             )
