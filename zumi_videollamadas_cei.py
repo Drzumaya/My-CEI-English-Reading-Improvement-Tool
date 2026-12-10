@@ -1608,13 +1608,19 @@ def render_centro_zumi_cei(
         if st.session_state.get("zumi_sala_activa"):
             if st.button("📴 Salir del Aula", type="secondary", width="stretch", key="btn_leave_zumi_now"):
                 st.session_state["zumi_sala_activa"] = ""
+                st.session_state["zumi_panel_central_activo"] = False
+                st.session_state["zumi_ver_leccion_inline"] = False
                 if "zumi_sala" in st.query_params:
                     del st.query_params["zumi_sala"]
                 st.rerun()
 
     sala_en_curso = str(st.session_state.get("zumi_sala_activa") or "").strip()
-    sala_en_curso = str(st.session_state.get("zumi_sala_activa") or "").strip()
-    sala_en_curso = str(st.session_state.get("zumi_sala_activa") or "").strip()
+    if sala_en_curso:
+        registrar_ingreso_zumi_pg(
+            codigo_sala=sala_en_curso,
+            usuario=usuario_actual,
+            rol=rol_actual,
+        )
         link_invitacion = f"{base_url}/?zumi_sala={sala_en_curso}"
         ver_leccion_en_zumi = bool(st.session_state.get("zumi_ver_leccion_inline", False))
         panel_central_abierto = bool(st.session_state.get("zumi_panel_central_activo", False))
