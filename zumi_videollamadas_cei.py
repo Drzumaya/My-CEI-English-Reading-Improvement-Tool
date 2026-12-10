@@ -865,7 +865,11 @@ def leer_senales_webrtc_pg(
   </div>
 
   <script>
-    const SALA_ID = '__SALA_ID__';
+    window.onerror = function(msg, url, line) {
+      var p = document.getElementById('connPill');
+      if (p) { p.innerText = '⚠️ JS L' + line + ': ' + msg; p.style.background = '#dc2626'; }
+    };
+    const SALA_ID = '__SALA__';
     const MY_ID = '__MY_ID__';
     const IS_HOST = __IS_HOST__;
     const MY_NAME = '__MY_NAME__';
