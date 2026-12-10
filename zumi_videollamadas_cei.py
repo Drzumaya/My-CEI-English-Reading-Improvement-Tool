@@ -1693,53 +1693,6 @@ def _render_sala_webrtc_zumi(
             ]
         ice_json = ice_raw if isinstance(ice_raw, str) else json.dumps(ice_raw)
 
-     let admitted = IS_HOST;
-    const pendingKnocks = {};
-
-    function showKnockCard(peerId, peerName) {
-      if (!IS_HOST || pendingKnocks[peerId]) return;
-      pendingKnocks[peerId] = peerName;
-      const box = document.getElementById('knockQueueBox');
-      if (!box) return;
-      const card = document.createElement('div');
-      card.id = 'knock_' + peerId;
-      card.style.cssText = 'background:#1e293b;border:2px solid #38bdf8;border-radius:12px;padding:10px 12px;box-shadow:0 10px 25px rgba(0,0,0,0.5);display:flex;flex-direction:column;gap:8px;';
-
-      const txt = document.createElement('div');
-      txt.style.cssText = 'font-size:12.5px;font-weight:700;color:#f8fafc;';
-      txt.innerText = '🔔 ' + peerName + ' solicita entrar';
-
-      const row = document.createElement('div');
-      row.style.cssText = 'display:flex;gap:6px;justify-content:flex-end;';
-
-      const btnOk = document.createElement('button');
-      btnOk.type = 'button';
-      btnOk.innerText = '✅ Admitir';
-      btnOk.style.cssText = 'background:#16a34a;color:#fff;border:none;border-radius:7px;padding:5px 10px;font-size:11.5px;font-weight:700;cursor:pointer;';
-      btnOk.onclick = function() {
-        postSignal({ type: 'admit', to: peerId });
-        delete pendingKnocks[peerId];
-        card.remove();
-      };
-
-      const btnNo = document.createElement('button');
-      btnNo.type = 'button';
-      btnNo.innerText = '❌ Rechazar';
-      btnNo.style.cssText = 'background:#dc2626;color:#fff;border:none;border-radius:7px;padding:5px 10px;font-size:11.5px;font-weight:700;cursor:pointer;';
-      btnNo.onclick = function() {
-        postSignal({ type: 'deny', to: peerId });
-        delete pendingKnocks[peerId];
-        card.remove();
-      };
-
-      row.appendChild(btnOk);
-      row.appendChild(btnNo);
-      card.appendChild(txt);
-      card.appendChild(row);
-      box.appendChild(card);
-    }
-
-
     last_id_key = f"zumi_last_sig_id_{sala_clean}_{my_peer_id}"
     if last_id_key not in st.session_state:
         st.session_state[last_id_key] = 0
