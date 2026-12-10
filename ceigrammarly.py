@@ -7844,6 +7844,8 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
             zumi_videollamadas_cei.render_centro_zumi_cei(usuario_actual=usr_portal_act, rol_actual=str(st.session_state.get("user_role") or "Docente"), is_owner=is_owner, es_docente_o_admin=True)
             if not st.session_state.get("zumi_panel_central_activo", False):
                 st.stop()
+
+
         if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
             from pagos_online_cei import render_visor_tesoreria_pagos_cei
             render_visor_tesoreria_pagos_cei(
