@@ -1482,7 +1482,7 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
         <div class="zhand" id="localHand">✋ Mano</div>
         <div class="ztag">🎙️ Audio On • 📷 __USER__ (Tú)</div>
       </div>
-    </div>
+    </div> 
     <div class="zside" id="sideChat">
       <div style="font-weight:800;font-size:13px;color:#38bdf8;">💬 Chat en Vivo</div>
       <div id="chatFeed"><div style="color:#94a3b8;">Sala __SALA__ lista.</div></div>
@@ -1791,6 +1791,34 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
       document.body.innerHTML = '<div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#0b1120;color:#fff;gap:12px;"><div style="font-size:40px;">📴</div><h2>Llamada finalizada</h2><button onclick="window.location.reload()" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">🔄 Volver a entrar</button></div>';
     }
 
+    let ecoPanelOpen = false;
+    function toggleStudentEcosystemPanel() {
+      ecoPanelOpen = !ecoPanelOpen;
+      const btn = document.getElementById('btnToggleEcoPanel');
+      if (btn) {
+        btn.innerText = ecoPanelOpen ? '✖️ OCULTAR MI PANEL EDUCATIVO' : '📚 MOSTRAR MI PANEL EDUCATIVO';
+        btn.style.background = ecoPanelOpen ? '#dc2626' : '#0284c7';
+      }
+      const msg = {
+        __zumi_bridge__: true,
+        payload: JSON.stringify({ type: 'toggle_panel', open: ecoPanelOpen, ts: Date.now() })
+      };
+      try {
+        const bc = new BroadcastChannel('cei_zumi_native_bus');
+        bc.postMessage(msg);
+        setTimeout(() => bc.close(), 200);
+      } catch (e) {}
+      try {
+        if (window.opener && !window.opener.closed) window.opener.postMessage(msg, '*');
+      } catch (e) {}
+      try {
+        const frames = window.parent.document.querySelectorAll('iframe');
+        for (let i = 0; i < frames.length; i++) {
+          if (frames[i].contentWindow !== window) frames[i].contentWindow.postMessage(msg, '*');
+        }
+      } catch (e) {}
+    }
+
     window.addEventListener('load', initRoom);
   </script></body></html>"""
 
@@ -1810,6 +1838,7 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
         st.iframe(zumi_html, height=altura_px)
     else:
         components.html(zumi_html, height=altura_px, scrolling=False)
+
 
     @st.fragment(run_every=1.2)
     def _zumi_python_pg_bridge():
