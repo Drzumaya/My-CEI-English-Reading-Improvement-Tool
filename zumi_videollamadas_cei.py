@@ -593,49 +593,6 @@ def _asegurar_tabla_senales_zumi_pg() -> None:
             pass
 
 
-def enviar_senal_webrtc_pg(
-    codigo_sala: str,
-    remitente: str,
-    destinatario: str,
-    tipo_senal: str,
-    payload_dict: dict,
-) -> None:
-    _asegurar_tabla_senales_zumi_pg()
-    conn = _open_zumi_pg()
-    if conn is None:
-        return
-    try:
-        with conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    DELETE FROM zumi_webrtc_senales
-                    WHERE creado_en < NOW() - INTERVAL '2 hours';
-                    """
-                )
-                cur.execute(
-                    """
-                    INSERT INTO zumi_webrtc_senales
-                    (codigo_sala, remitente, destinatario, tipo_senal, payload_json)
-                    VALUES (%s, %s, %s, %s, %s);
-                    """,
-                    (
-                        str(codigo_sala or "").strip(),
-                        str(remitente or "").strip(),
-                        str(destinatario or "*").strip(),
-                        str(tipo_senal or "ping").strip(),
-                        json.dumps(payload_dict or {}),
-                    ),
-                )
-    except Exception:
-        pass
-    finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
-
-
 def leer_senales_webrtc_pg(
     codigo_sala: str,
     destinatario: str,
@@ -647,26 +604,46 @@ def leer_senales_webrtc_pg(
         return []
     mensajes = []
     dest_clean = str(destinatario or "").strip()
+    uid_int = int(ultimo_id or 0)
     try:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, remitente, destinatario, tipo_senal, payload_json
-                FROM zumi_webrtc_senales
-                WHERE codigo_sala = %s
-                  AND id > %s
-                  AND LOWER(TRIM(remitente)) <> LOWER(TRIM(%s))
-                  AND (destinatario = '*' OR LOWER(TRIM(destinatario)) = LOWER(TRIM(%s)))
-                ORDER BY id ASC
-                LIMIT 50;
-                """,
-                (
-                    str(codigo_sala or "").strip(),
-                    int(ultimo_id or 0),
-                    dest_clean,
-                    dest_clean,
-                ),
-            )
+            if uid_int <= 0:
+                cur.execute(
+                    """
+                    SELECT id, remitente, destinatario, tipo_senal, payload_json
+                    FROM zumi_webrtc_senales
+                    WHERE codigo_sala = %s
+                      AND creado_en >= NOW() - INTERVAL '45 seconds'
+                      AND LOWER(TRIM(remitente)) <> LOWER(TRIM(%s))
+                      AND (destinatario = '*' OR LOWER(TRIM(destinatario)) = LOWER(TRIM(%s)))
+                    ORDER BY id ASC
+                    LIMIT 50;
+                    """,
+                    (
+                        str(codigo_sala or "").strip(),
+                        dest_clean,
+                        dest_clean,
+                    ),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT id, remitente, destinatario, tipo_senal, payload_json
+                    FROM zumi_webrtc_senales
+                    WHERE codigo_sala = %s
+                      AND id > %s
+                      AND LOWER(TRIM(remitente)) <> LOWER(TRIM(%s))
+                      AND (destinatario = '*' OR LOWER(TRIM(destinatario)) = LOWER(TRIM(%s)))
+                    ORDER BY id ASC
+                    LIMIT 50;
+                    """,
+                    (
+                        str(codigo_sala or "").strip(),
+                        uid_int,
+                        dest_clean,
+                        dest_clean,
+                    ),
+                )
             filas = cur.fetchall() or []
             for row in filas:
                 try:
@@ -692,80 +669,6 @@ def leer_senales_webrtc_pg(
     return mensajes
 
 
-def limpiar_senales_sala_pg(codigo_sala: str, usuario: str) -> None:
-    conn = _open_zumi_pg()
-    if conn is None:
-        return
-    try:
-        with conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    DELETE FROM zumi_webrtc_senales
-                    WHERE codigo_sala = %s
-                      AND (LOWER(TRIM(remitente)) = LOWER(TRIM(%s)) OR LOWER(TRIM(destinatario)) = LOWER(TRIM(%s)));
-                    """,
-                    (
-                        str(codigo_sala or "").strip(),
-                        str(usuario or "").strip(),
-                        str(usuario or "").strip(),
-                    ),
-                )
-    except Exception:
-        pass
-    finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
-
-
-import os
-_ZUMI_BRIDGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "zumi_bridge_comp")
-if not os.path.isdir(_ZUMI_BRIDGE_DIR):
-    _ZUMI_BRIDGE_DIR = os.path.abspath("zumi_bridge_comp")
-if os.path.isdir(_ZUMI_BRIDGE_DIR):
-    _zumi_native_bridge = components.declare_component("zumi_native_bridge", path=_ZUMI_BRIDGE_DIR)
-else:
-    _zumi_native_bridge = None
-
-
-
-def _render_sala_webrtc_zumi(
-    codigo_sala: str,
-    nombre_participante: str,
-    es_moderador: bool = False,
-    altura_px: int = 690,
-):
-    """Motor WebRTC Multi-Participante Nativo ZUMI CEI (100% libre de errores f-string)."""
-    import os
-
-    sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
-
-    peer_ss_key = f"zumi_fixed_peer_{sala_clean}_{es_moderador}"
-    if peer_ss_key not in st.session_state:
-        prefix_p = "host_" if es_moderador else "stu_"
-        st.session_state[peer_ss_key] = prefix_p + hashlib.sha256(
-            f"{nombre_participante}:{time.time()}:{os.urandom(4).hex()}".encode()
-        ).hexdigest()[:10]
-    my_peer_id = st.session_state[peer_ss_key]
-
-    last_id_key = f"zumi_last_sig_id_{my_peer_id}"
-    if last_id_key not in st.session_state:
-        st.session_state[last_id_key] = 0
-
-    user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
-    sala_esc = html_lib.escape(sala_clean, quote=True)
-    badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
-    is_host_js = "true" if es_moderador else "false"
-    host_cls = "host" if es_moderador else ""
-    base_app, _ = _get_zumi_urls_from_secrets()
-    invite_url_esc = html_lib.escape(f"{base_app}/?zumi_sala={sala_clean}", quote=True)
-    invite_btn_html = (
-        '<button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>'
-        if es_moderador
-        else ""
-    )
     ice_servers_list = [
         {"urls": "stun:https://google.com"},
         {"urls": "stun:https://google.com"},
@@ -802,6 +705,14 @@ def _render_sala_webrtc_zumi(
             ])
     except Exception:
         pass
+    try:
+        cf_servers = _obtener_ice_servers_cloudflare() or []
+        if isinstance(cf_servers, list) and cf_servers:
+            ice_servers_list = cf_servers + ice_servers_list
+    except Exception:
+        pass
+    ice_servers_json = json.dumps(ice_servers_list).replace("</", "<\\/")
+
     lista_lecs = _cargar_lecciones_para_zumi_stage(usuario_filtro=nombre_participante) or []
     if not lista_lecs:
         lista_lecs = [{
