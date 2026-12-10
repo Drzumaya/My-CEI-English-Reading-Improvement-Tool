@@ -4,31 +4,53 @@
 <body style="margin:0;padding:0;overflow:hidden;background:transparent;">
 <script>
   function sendToStreamlit(type, data) {
-    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data), "*");
+    try {
+      window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data), "*");
+    } catch (e) {}
   }
 
-  let lastSigId = 0;
+  let zBc = null;
+  try {
+    zBc = new BroadcastChannel("cei_zumi_native_bus");
+    zBc.onmessage = function(ev) {
+      const d = ev && ev.data;
+      if (d && d.__zumi_bridge__ === true && d.payload) {
+        sendToStreamlit("streamlit:setComponentValue", {
+          value: { payload: d.payload, nonce: Date.now() + "_" + Math.random() }
+        });
+      }
+    };
+  } catch (e) {}
+
+  function deliverToZumiFrames(msgs) {
+    if (!Array.isArray(msgs) || msgs.length === 0) return;
+    // 1. Vía BroadcastChannel (mismo subdominio *.streamlitusercontent.com)
+    try {
+      if (zBc) zBc.postMessage({ __zumi_in__: true, msgs: msgs });
+    } catch (e) {}
+    // 2. Vía iframes hermanos directos
+    try {
+      const frames = window.parent.document.querySelectorAll("iframe");
+      for (let i = 0; i < frames.length; i++) {
+        if (frames[i].contentWindow !== window) {
+          frames[i].contentWindow.postMessage({ __zumi_in__: true, msgs: msgs }, "*");
+        }
+      }
+    } catch (e) {}
+  }
 
   window.addEventListener("message", function(event) {
     const d = event.data;
     if (!d) return;
 
-    // 1. Recibir mensajes nuevos desde Python (args.incoming) y reenviarlos al iframe hermano de ZUMI
     if (d.type === "streamlit:render" && d.args && Array.isArray(d.args.incoming)) {
       const msgs = d.args.incoming;
       if (msgs.length > 0) {
-        try {
-          const frames = window.parent.document.querySelectorAll("iframe");
-          for (let i = 0; i < frames.length; i++) {
-            if (frames[i].contentWindow !== window) {
-              frames[i].contentWindow.postMessage({ __zumi_in__: true, msgs: msgs }, "*");
-            }
-          }
-        } catch (e) {}
+        deliverToZumiFrames(msgs);
+        setTimeout(function() { deliverToZumiFrames(msgs); }, 250);
       }
     }
 
-    // 2. Recibir comandos desde el iframe de ZUMI (toggle_panel, send_batch, leave) y entregarlos directo a Python
     if (d.__zumi_bridge__ === true && d.payload) {
       sendToStreamlit("streamlit:setComponentValue", {
         value: { payload: d.payload, nonce: Date.now() + "_" + Math.random() }
