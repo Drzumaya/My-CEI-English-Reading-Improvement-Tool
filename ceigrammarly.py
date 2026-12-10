@@ -7728,17 +7728,17 @@ if is_owner:
 _zumi_modo_activo = (
     st.session_state.get("active_stage_5") == "PORTAL"
     and (
-        st.session_state.get("active_admin_workspace") == "📹 ZUMI (Videollamada en Vivo)"
-        or st.session_state.get("active_student_workspace") == "📹 ZUMI (Videollamada en Vivo)"
+        "ZUMI" in str(st.session_state.get("active_admin_workspace") or "")
+        or "ZUMI" in str(st.session_state.get("active_student_workspace") or "")
     )
 )
 _zumi_panel_abierto = bool(st.session_state.get("zumi_panel_central_activo", False))
 
 if _zumi_modo_activo and _zumi_panel_abierto:
-    from zumi_videollamadas_cei import render_centro_zumi_cei
+    import zumi_videollamadas_cei
     _usr_zumi_act = str(st.session_state.get("current_user") or usuario).strip()
     _es_doc_zumi = bool(tiene_acceso_admin_portal or is_owner or es_admin_o_staff or is_faculty_desktop)
-    render_centro_zumi_cei(
+    zumi_videollamadas_cei.render_centro_zumi_cei(
         usuario_actual=_usr_zumi_act,
         rol_actual=str(st.session_state.get("user_role") or ("Docente" if _es_doc_zumi else "Estudiante")),
         is_owner=bool(is_owner),
@@ -7840,8 +7840,8 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                 )
 
         if "ZUMI" in str(st.session_state.get("active_admin_workspace") or ""):
-            from zumi_videollamadas_cei import render_centro_zumi_cei
-            render_centro_zumi_cei(
+            import zumi_videollamadas_cei
+            zumi_videollamadas_cei.render_centro_zumi_cei(
                 usuario_actual=usr_portal_act,
                 rol_actual=str(st.session_state.get("user_role") or "Docente"),
                 is_owner=is_owner,
@@ -7849,6 +7849,7 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
             )
             if not st.session_state.get("zumi_panel_central_activo", False):
                 st.stop()
+
 
 
         if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
@@ -7939,8 +7940,8 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                 )
 
         if "ZUMI" in str(st.session_state.get("active_student_workspace") or ""):
-            from zumi_videollamadas_cei import render_centro_zumi_cei
-            render_centro_zumi_cei(
+            import zumi_videollamadas_cei
+            zumi_videollamadas_cei.render_centro_zumi_cei(
                 usuario_actual=usr_portal_act,
                 rol_actual=str(st.session_state.get("user_role") or "Estudiante"),
                 is_owner=False,
