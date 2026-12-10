@@ -7734,16 +7734,11 @@ _zumi_modo_activo = (
 )
 _zumi_panel_abierto = bool(st.session_state.get("zumi_panel_central_activo", False))
 
-if _zumi_modo_activo and _zumi_panel_abierto:
-    import zumi_videollamadas_cei
-    _usr_zumi_act = str(st.session_state.get("current_user") or usuario).strip()
-    _es_doc_zumi = bool(tiene_acceso_admin_portal or is_owner or es_admin_o_staff or is_faculty_desktop)
-    zumi_videollamadas_cei.render_centro_zumi_cei(
-        usuario_actual=_usr_zumi_act,
-        rol_actual=str(st.session_state.get("user_role") or ("Docente" if _es_doc_zumi else "Estudiante")),
-        is_owner=bool(is_owner),
-        es_docente_o_admin=_es_doc_zumi,
-    )
+from zumi_router_cei import debe_renderizar_zumi_arriba, despachar_zumi_si_aplica
+
+if debe_renderizar_zumi_arriba():
+    despachar_zumi_si_aplica(str(st.session_state.get("current_user") or usuario).strip(), str(st.session_state.get("user_role") or "Usuario"), bool(is_owner), bool(tiene_acceso_admin_portal or is_owner or es_admin_o_staff or is_faculty_desktop), forzar_sin_stop=True)
+
 
 elif st.session_state.get("active_stage_5") == "PORTAL":
     lbl_volver_edu = (
@@ -7839,11 +7834,8 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                     on_click=_cerrar_panel_y_volver_leccion
                 )
 
-        if "ZUMI" in str(st.session_state.get("active_admin_workspace") or ""):
-            import zumi_videollamadas_cei
-            zumi_videollamadas_cei.render_centro_zumi_cei(usuario_actual=usr_portal_act, rol_actual=str(st.session_state.get("user_role") or "Docente"), is_owner=is_owner, es_docente_o_admin=True)
-            if not st.session_state.get("zumi_panel_central_activo", False):
-                st.stop()
+        ("ZUMI" in str(st.session_state.get("active_admin_workspace") or "")) and despachar_zumi_si_aplica(usr_portal_act, str(st.session_state.get("user_role") or "Docente"), bool(is_owner), True)
+
  
 
         if st.session_state.get("active_admin_workspace") == "💰 Visor de Pagos y Tesorería":
@@ -7933,17 +7925,7 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                     on_click=_cerrar_panel_y_volver_leccion
                 )
 
-        if "ZUMI" in str(st.session_state.get("active_student_workspace") or ""):
-            import zumi_videollamadas_cei
-            zumi_videollamadas_cei.render_centro_zumi_cei(
-                usuario_actual=usr_portal_act,
-                rol_actual=str(st.session_state.get("user_role") or "Estudiante"),
-                is_owner=False,
-                es_docente_o_admin=False,
-            )
-            if not st.session_state.get("zumi_panel_central_activo", False):
-                st.stop()
-
+        ("ZUMI" in str(st.session_state.get("active_student_workspace") or "")) and despachar_zumi_si_aplica(usr_portal_act, str(st.session_state.get("user_role") or "Estudiante"), False, False)
 
 
         if st.session_state.get("active_student_workspace") == "🏛️ Mi Preparatoria RVOE (SEC Sonora / SEP)":
