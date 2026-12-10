@@ -1554,7 +1554,7 @@ def _render_sala_webrtc_zumi(
 
     sala_esc = html.escape(sala_clean)
     zumi_tpl = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-
+<style>
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{width:100%;height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0b1120;color:#f8fafc;display:flex;flex-direction:column}
   .ztop{flex-shrink:0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;background:linear-gradient(90deg,#0f172a,#1d4ed8);padding:8px 14px;border-bottom:2px solid #38bdf8}
