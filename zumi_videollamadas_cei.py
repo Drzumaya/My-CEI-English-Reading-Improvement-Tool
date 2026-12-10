@@ -2120,6 +2120,7 @@ def _render_sala_webrtc_zumi(
             "if(out.length>0){u.searchParams.set('zsig',JSON.stringify(out));}"
             "else{u.searchParams.delete('zsig');}"
             "p.history.replaceState(null,'',u.toString());"
+            "p.dispatchEvent(new PopStateEvent('popstate'));"
             "}catch(e){}})();</script>"
         )
         components.html(pump_js, height=0)
