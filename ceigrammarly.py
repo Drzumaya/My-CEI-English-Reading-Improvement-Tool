@@ -3340,12 +3340,31 @@ def _synthesize_word_mp3(word_clean: str, slow_mode: bool = False) -> bytes | No
     if not word_clean:
         return None
     try:
-        tts = gTTS(text=word_clean, lang="en", tld="com", slow=slow_mode)
+        tts = gTTS(text=word_clean, lang="en", tld="us", slow=slow_mode)
         buf = io.BytesIO()
         tts.write_to_fp(buf)
-        return buf.getvalue()
+        val = buf.getvalue()
+        if val:
+            return val
+    except Exception:
+        pass
+    try:
+        import asyncio
+        import edge_tts
+
+        async def _run_edge_us() -> bytes:
+            rate_str = "-28%" if slow_mode else "+0%"
+            comm = edge_tts.Communicate(word_clean, voice="en-US-JennyNeural", rate=rate_str)
+            out_b = bytearray()
+            async for chunk in comm.stream():
+                if chunk.get("type") == "audio":
+                    out_b.extend(chunk["data"])
+            return bytes(out_b)
+
+        return asyncio.run(_run_edge_us())
     except Exception:
         return None
+
 
 
 def _translate_batch_to_spanish(words_list: list[str], api_key_override: str = "") -> dict:
@@ -3410,7 +3429,9 @@ def _translate_batch_to_spanish(words_list: list[str], api_key_override: str = "
             pass
 
     return result_map
-                    # ==============================================================================
+
+
+# ==============================================================================
 # PARTE 8B — SECCIÓN 2 DE 4: PAQUETE EN CACHÉ Y PREPARACIÓN DE TOKENS HTML
 # ==============================================================================
 @st.cache_data(ttl=86400, show_spinner=False, max_entries=60)
@@ -3678,16 +3699,49 @@ def render_interactive_study_viewer(study_payload: dict):
     const player = new Audio();
     let slowMode = false, curKey = "", lastHover = "", lastTapK = "", lastTapT = 0;
 
+    let cachedUsVoice = null;
+    function pickUsEnglishVoice() {
+      try {
+        if (!('speechSynthesis' in window)) return null;
+        const voices = window.speechSynthesis.getVoices() || [];
+        if (!voices.length) return null;
+        const preferred = ['samantha', 'jenny', 'aria', 'google us english', 'ava', 'allison', 'alex', 'zira', 'guy'];
+        for (const pName of preferred) {
+          const hit = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en-us') && v.name.toLowerCase().includes(pName));
+          if (hit) return hit;
+        }
+        return (
+          voices.find(v => v.lang && v.lang.toLowerCase() === 'en-us') ||
+          voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en-us')) ||
+          voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en-')) ||
+          null
+        );
+      } catch (e) {
+        return null;
+      }
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.onvoiceschanged = () => { cachedUsVoice = pickUsEnglishVoice(); };
+      cachedUsVoice = pickUsEnglishVoice();
+    }
+
     function speakFallbackUS(wordText, isSlow) {
       try {
         if (!('speechSynthesis' in window) || !wordText) return;
         window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(String(wordText));
-        u.lang = 'en-US';
-        u.rate = isSlow ? 0.68 : 0.98;
+        const vUs = cachedUsVoice || pickUsEnglishVoice();
+        if (vUs) {
+          u.voice = vUs;
+          u.lang = vUs.lang || 'en-US';
+        } else {
+          u.lang = 'en-US';
+        }
+        u.rate = isSlow ? 0.68 : 0.96;
         window.speechSynthesis.speak(u);
       } catch (e) {}
     }
+
 
     function playKey(k, forceSlow, rawWord) {
       const isSlow = Boolean(forceSlow || slowMode);
