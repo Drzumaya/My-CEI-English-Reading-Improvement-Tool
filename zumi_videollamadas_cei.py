@@ -1570,6 +1570,16 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
         <div class="ztag">🎙️ Audio On • 📷 __USER__ (Tú)</div>
       </div>
     </div> 
+    <div id="ecoPanelDrawer" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#1e293b;border-bottom:1px solid #334155;color:#fff;font-size:12.5px;font-weight:700;">
+        <span>📚 Ecosistema Educativo CEI</span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" onclick="reloadEcoFrame()" style="background:#334155;color:#fff;border:none;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:11px;">🔄 Recargar</button>
+          <button type="button" onclick="toggleStudentEcosystemPanel()" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:11px;">✖️</button>
+        </div>
+      </div>
+      <iframe id="ecoPanelFrame" src="about:blank" style="flex:1;width:100%;border:none;background:#fff;" allow="clipboard-read; clipboard-write"></iframe>
+    </div>
     <div class="zside" id="sideChat">
       <div style="font-weight:800;font-size:13px;color:#38bdf8;">💬 Chat en Vivo</div>
       <div id="chatFeed"><div style="color:#94a3b8;">Sala __SALA__ lista.</div></div>
