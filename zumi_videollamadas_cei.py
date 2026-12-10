@@ -835,7 +835,9 @@ def _render_sala_webrtc_zumi(
     <select id="lessonSelect"></select>
     <button type="button" class="zbtn on" onclick="openAndShareLesson()">📡 Abrir y Compartir en Pantalla</button>
     <button type="button" class="zbtn muted" id="btnCloseLessonTop" style="display:none;" onclick="closeLessonStage(true)">✖️ Cerrar Lección</button>
+    <button type="button" class="zbtn __PANEL_BTN_CLASS__" id="btnToggleEcoPanel" onclick="toggleStudentEcosystemPanel()">__BTN_PANEL_LABEL__</button>
   </div>
+
 
   <div class="zmain" id="zMainContainer">
     <div id="lessonStage">
@@ -975,6 +977,19 @@ def _render_sala_webrtc_zumi(
       renderLessonStage(titleShared, item.text);
       postSignal({ type: 'lesson_open', title: titleShared, text: item.text });
     }
+    
+function toggleStudentEcosystemPanel() {
+  try {
+    var payload = JSON.stringify({ type: "toggle_panel", ts: Date.now() });
+    if (window.parent && window.parent.__zumiBridge && typeof window.parent.__zumiBridge.sendCmd === "function") {
+      window.parent.__zumiBridge.sendCmd(payload);
+    } else {
+      var u = new URL(window.parent.location.href);
+      u.searchParams.set("zcmd", payload);
+      window.parent.history.replaceState({}, "", u.toString());
+    }
+  } catch (e) {}
+}
 
     function closeLessonStage(broadcast) {
       const stg = document.getElementById('lessonStage');
@@ -1313,6 +1328,21 @@ def _render_sala_webrtc_zumi(
 </body>
 </html>"""
 
+    panel_abierto_act = bool(st.session_state.get("zumi_panel_central_activo", False))
+    if es_moderador:
+        lbl_panel_interno = (
+            "✖️ CERRAR PANEL EDUCATIVO"
+            if panel_abierto_act
+            else "📤 COMPARTIR PANEL EDUCATIVO"
+        )
+    else:
+        lbl_panel_interno = (
+            "✖️ CERRAR MI PANEL ESTUDIANTIL"
+            if panel_abierto_act
+            else "📤 COMPARTIR MI PANEL ESTUDIANTIL"
+        )
+    cls_panel_interno = "muted" if panel_abierto_act else "on"
+
     zumi_html = (
         zumi_html.replace("__SALA_ID__", sala_esc)
         .replace("__MY_ID__", my_peer_id)
@@ -1324,6 +1354,8 @@ def _render_sala_webrtc_zumi(
         .replace("__INVITE_URL__", invite_url_esc)
         .replace("__ICE_SERVERS_JSON__", ice_servers_json)
         .replace("__LESSONS_JSON__", lecciones_json)
+        .replace("__BTN_PANEL_LABEL__", lbl_panel_interno)
+        .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
     )
     components.html(zumi_html, height=altura_px, scrolling=False)
 
@@ -1343,6 +1375,10 @@ def _render_sala_webrtc_zumi(
                         tipo_senal=cmd.get("kind", "ping"),
                         payload_dict=cmd.get("payload", {}),
                     )
+                elif ctype == "toggle_panel":
+                    nuevo_st = not bool(st.session_state.get("zumi_panel_central_activo", False))
+                    st.session_state["zumi_panel_central_activo"] = nuevo_st
+                    st.rerun()
                 elif ctype == "leave":
                     limpiar_senales_sala_pg(codigo_sala=codigo_sala, usuario=nombre_participante)
                     st.session_state["zumi_sala_activa"] = ""
@@ -1378,52 +1414,6 @@ def _render_sala_webrtc_zumi(
             components.html(pump_js, height=0)
 
     _zumi_python_pg_bridge()
-
-
-
-    with st.expander("📖 Mostrar Trabajo de la App CEI al Docente en Vivo (1 Clic • Celular / Tablet)", expanded=False):
-        if not es_moderador:
-            texto_cei_actual = (
-                st.session_state.get("user_input_text")
-                or st.session_state.get("reading_passage_input")
-                or st.session_state.get("essay_input")
-                or ""
-            )
-            trabajo_manual = st.text_area(
-                "Tu texto o ejercicio actual de la App CEI:",
-                value=str(texto_cei_actual),
-                height=120,
-                key=f"zumi_work_txt_{sala_clean}",
-                placeholder="Pega o escribe aquí tu ejercicio de la App CEI para mostrarlo al docente...",
-            )
-            if st.button("📡 Mostrar mi Trabajo CEI al Docente", key=f"btn_share_work_{sala_clean}", type="primary", use_container_width=True):
-                _zumi_pg_bridge_sync(
-                    sala_clean=sala_clean,
-                    my_peer_id=str(nombre_participante),
-                    outbox_json=json.dumps([{"type": "cei_work", "name": nombre_participante, "text": trabajo_manual.strip()}]),
-                    last_id=0,
-                )
-                st.success("✅ Tu trabajo ya se muestra en la pantalla del docente.")
-        else:
-            if st.button("🔄 Actualizar Trabajos de Estudiantes", key=f"btn_refresh_work_{sala_clean}", use_container_width=True):
-                st.rerun()
-            rows_work, _, _ = _zumi_pg_bridge_sync(sala_clean, "__viewer__", "", 0)
-            vistos = set()
-            for item in reversed(rows_work):
-                try:
-                    data = json.loads(item["json"])
-                    if data.get("type") == "cei_work" and data.get("text"):
-                        alumno = str(data.get("name", "Estudiante"))
-                        if alumno not in vistos:
-                            vistos.add(alumno)
-                            st.markdown(f"**👤 Trabajo de {html_lib.escape(alumno)}:**")
-                            st.info(data["text"])
-                except Exception:
-                    pass
-
-
-
-
  
  
 def render_centro_zumi_cei(
