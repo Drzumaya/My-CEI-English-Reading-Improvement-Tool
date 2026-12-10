@@ -816,6 +816,7 @@ def _render_sala_webrtc_zumi(
     ice_servers_json = json.dumps(ice_servers_list).replace("</", "<\\/")
     lecciones_json = json.dumps(_cargar_lecciones_para_zumi_stage(usuario_filtro=nombre_participante)).replace("</", "<\\/")
 
+
     zumi_html = r"""<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -1478,6 +1479,9 @@ def _render_sala_webrtc_zumi(
                         payload_dict=cmd.get("payload", {}),
                     )
                 elif ctype == "toggle_panel":
+                    if "zcmd" in st.query_params:
+                        del st.query_params["zcmd"]
+                    st.session_state["_zumi_last_zcmd"] = ""
                     nuevo_st = not bool(st.session_state.get("zumi_panel_central_activo", False))
                     st.session_state["zumi_panel_central_activo"] = nuevo_st
                     st.rerun()
@@ -1502,7 +1506,7 @@ def _render_sala_webrtc_zumi(
         if nuevas:
             max_id = max(int(m["id"]) for m in nuevas)
             st.session_state[f"_zumi_last_id_{codigo_sala}_{my_peer_id}"] = max_id
-            in_json = json.dumps(nuevas)
+            in_json = json.dumps(nuevas).replace("</", "<\\/")
             pump_js = """<script>
             (function(){
               var msgs = __IN_JSON__;
@@ -1520,6 +1524,7 @@ def _render_sala_webrtc_zumi(
             components.html(pump_js, height=0)
 
     _zumi_python_pg_bridge()
+
  
  
 def render_centro_zumi_cei(
@@ -1541,7 +1546,14 @@ def render_centro_zumi_cei(
             display: none !important;
             visibility: hidden !important;
         }
+        [data-stale="true"], .stale-element, div[data-testid="stVerticalBlock"],
+        [data-testid="stCustomComponentV1"], iframe {
+            opacity: 1 !important;
+            transition: none !important;
+            filter: none !important;
+        }
         </style>
+
         """,
         unsafe_allow_html=True,
     )
