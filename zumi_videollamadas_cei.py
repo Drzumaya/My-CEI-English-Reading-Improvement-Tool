@@ -1560,17 +1560,6 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
         <div class="ztag">🎙️ Audio On • 📷 __USER__ (Tú)</div>
       </div>
     </div>
-
-
-      <div style="padding:10px 12px;background:#0f172a;border-bottom:1px solid #1e293b;display:flex;gap:8px;align-items:center;">
-        <select id="ecoLessonSelect" onchange="renderSelectedEcoLesson()" style="flex:1;padding:7px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#f8fafc;font-size:12.5px;">
-          <option value="">Cargando material educativo...</option>
-        </select>
-      </div>
-      <div id="ecoLessonBody" style="flex:1;overflow-y:auto;padding:16px;color:#e2e8f0;font-size:15px;line-height:1.65;background:#0b1120;">
-        Selecciona una lección o recurso arriba para visualizarlo aquí sin salir de tu clase.
-      </div>
-    </div>
     <div class="zside" id="sideChat">
       <div style="font-weight:800;font-size:13px;color:#38bdf8;">💬 Chat en Vivo</div>
       <div id="chatFeed"><div style="color:#94a3b8;">Sala __SALA__ lista.</div></div>
