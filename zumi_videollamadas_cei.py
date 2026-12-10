@@ -816,7 +816,7 @@ def leer_senales_webrtc_pg(
         <div class="ztag" id="localTag">🎙️ Audio On • 📷 __MY_NAME__ (Tú)</div>
       </div>
     </div>
-    <div id="ecoPanelDrawer" style="display:none;flex:1;height:100%;background:#0f172a;border-left:2px solid #0284c7;flex-direction:column;z-index:40;">
+    <div id="ecoPanelDrawer" style="__DRAWER_STYLE__">
       <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#1e293b;border-bottom:1px solid #334155;color:#fff;font-size:12.5px;font-weight:700;">
         <span>📚 Ecosistema Educativo CEI</span>
         <div style="display:flex;gap:6px;">
@@ -824,7 +824,7 @@ def leer_senales_webrtc_pg(
           <button type="button" onclick="toggleStudentEcosystemPanel()" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:11px;">✖️</button>
         </div>
       </div>
-      <iframe id="ecoPanelFrame" src="about:blank" style="flex:1;width:100%;border:none;background:#fff;" allow="clipboard-read; clipboard-write"></iframe>
+      <iframe id="ecoPanelFrame" src="__ECO_INITIAL_SRC__" style="flex:1;width:100%;border:none;background:#fff;" allow="clipboard-read; clipboard-write"></iframe>
     </div>
 
     <div class="zside" id="sideChat">
@@ -1151,6 +1151,45 @@ def leer_senales_webrtc_pg(
         await processMsg(m);
       }
     }
+
+    panel_abierto_act = bool(st.session_state.get("zumi_panel_central_activo", False))
+    lbl_panel_interno = (
+        "✖️ CERRAR MI PANEL EDUCATIVO"
+        if panel_abierto_act
+        else "📤 MOSTRAR MI PANEL EDUCATIVO"
+    )
+    cls_panel_interno = "muted" if panel_abierto_act else "on"
+    eco_url_esc = invite_url_esc.split("?")[0] + "?embed=true&panel_educativo=1"
+
+    drawer_style = (
+        "display:flex;position:fixed;top:46px;right:0;bottom:58px;width:58%;background:#0f172a;border-left:2px solid #0284c7;flex-direction:column;z-index:9999;"
+        if panel_abierto_act
+        else "display:none;"
+    )
+    grid_style = "width:42%;" if panel_abierto_act else "width:100%;"
+    eco_initial_src = eco_url_esc if panel_abierto_act else "about:blank"
+
+    zumi_html = (
+        zumi_html.replace("__SALA_ID__", sala_esc)
+        .replace("__MY_ID__", my_peer_id)
+        .replace("__IS_HOST__", is_host_js)
+        .replace("__MY_NAME__", user_esc)
+        .replace("__BADGE_ROL__", badge_rol)
+        .replace("__HOST_CLASS__", host_cls)
+        .replace("__INVITE_BTN__", invite_btn_html)
+        .replace("__INVITE_URL__", invite_url_esc)
+        .replace("__ICE_SERVERS_JSON__", ice_servers_json)
+        .replace("__LESSONS_JSON__", lecciones_json)
+        .replace("__BTN_PANEL_LABEL__", lbl_panel_interno)
+        .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
+        .replace("__ECO_URL__", eco_url_esc)
+        .replace("__DRAWER_STYLE__", drawer_style)
+        .replace("__GRID_STYLE__", grid_style)
+        .replace("__ECO_INITIAL_SRC__", eco_initial_src)
+    )
+    components.html(zumi_html, height=altura_px, scrolling=False)
+
+
 
     function unlockAudio() {
       document.querySelectorAll('#videoGrid video').forEach(v => {
