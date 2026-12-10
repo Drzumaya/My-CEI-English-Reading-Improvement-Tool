@@ -1521,6 +1521,7 @@ def _render_sala_webrtc_zumi(
         or (str(is_host_js).lower() == "true")
     )
     if not my_peer_id:
+        import uuid
         prefix = "host_" if es_host_bool else "stu_"
         ss_pid_key = f"zumi_peer_id_{sala_clean}_{prefix}"
         if ss_pid_key not in st.session_state:
