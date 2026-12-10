@@ -1474,6 +1474,7 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
     </div>
     <span class="zpill">__BADGE__: __USER__</span>
   </div>
+<button type="button" id="btnToggleEcoPanel" onclick="toggleStudentEcosystemPanel()" style="background:#0284c7;color:#fff;border:none;border-radius:999px;padding:5px 12px;font-weight:700;font-size:11.5px;cursor:pointer;">📚 MOSTRAR MI PANEL EDUCATIVO</button> 
   <div class="zmain">
     <div class="zgrid" id="videoGrid">
       <div class="ztile __HOST_CLS__" id="localTile" onclick="this.style.gridColumn=(this.style.gridColumn==='1 / -1')?'':'1 / -1'">
