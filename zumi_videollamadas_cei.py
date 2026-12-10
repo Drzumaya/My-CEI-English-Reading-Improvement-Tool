@@ -1571,14 +1571,22 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
       </div>
     </div> 
     <div id="ecoPanelDrawer" style="display:none;">
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#1e293b;border-bottom:1px solid #334155;color:#fff;font-size:12.5px;font-weight:700;">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#1e293b;border-bottom:1px solid #334155;color:#fff;font-size:12.5px;font-weight:700;gap:8px;flex-wrap:wrap;">
         <span>📚 Ecosistema Educativo CEI</span>
-        <div style="display:flex;gap:6px;">
-          <button type="button" onclick="reloadEcoFrame()" style="background:#334155;color:#fff;border:none;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:11px;">🔄 Recargar</button>
-          <button type="button" onclick="toggleStudentEcosystemPanel()" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:11px;">✖️</button>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" onclick="zoomEcoText(-2)" style="background:#334155;color:#fff;border:none;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:11px;font-weight:700;">A-</button>
+          <button type="button" onclick="zoomEcoText(2)" style="background:#334155;color:#fff;border:none;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:11px;font-weight:700;">A+</button>
+          <button type="button" onclick="toggleStudentEcosystemPanel()" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:11px;font-weight:700;">✖️</button>
         </div>
       </div>
-      <iframe id="ecoPanelFrame" src="about:blank" style="flex:1;width:100%;border:none;background:#fff;" allow="clipboard-read; clipboard-write"></iframe>
+      <div style="padding:10px 12px;background:#0f172a;border-bottom:1px solid #1e293b;display:flex;gap:8px;align-items:center;">
+        <select id="ecoLessonSelect" onchange="renderSelectedEcoLesson()" style="flex:1;padding:7px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#f8fafc;font-size:12.5px;">
+          <option value="">Cargando material educativo...</option>
+        </select>
+      </div>
+      <div id="ecoLessonBody" style="flex:1;overflow-y:auto;padding:16px;color:#e2e8f0;font-size:15px;line-height:1.65;background:#0b1120;">
+        Selecciona una lección o recurso arriba para visualizarlo aquí sin salir de tu clase.
+      </div>
     </div>
     <div class="zside" id="sideChat">
       <div style="font-weight:800;font-size:13px;color:#38bdf8;">💬 Chat en Vivo</div>
@@ -1888,19 +1896,51 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
       document.body.innerHTML = '<div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#0b1120;color:#fff;gap:12px;"><div style="font-size:40px;">📴</div><h2>Llamada finalizada</h2><button onclick="window.location.reload()" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">🔄 Volver a entrar</button></div>';
     }
 
+    const ECO_LESSONS = __ECO_LESSONS_JSON__;
     let ecoPanelOpen = false;
-    const ECO_PANEL_URL = '__ECO_URL__';
+    let ecoFontSize = 15;
 
-    function reloadEcoFrame() {
-      const fr = document.getElementById('ecoPanelFrame');
-      if (fr && ECO_PANEL_URL) fr.src = ECO_PANEL_URL;
+    function zoomEcoText(delta) {
+      ecoFontSize = Math.max(12, Math.min(28, ecoFontSize + delta));
+      const b = document.getElementById('ecoLessonBody');
+      if (b) b.style.fontSize = ecoFontSize + 'px';
+    }
+
+    function populateEcoLessons() {
+      const sel = document.getElementById('ecoLessonSelect');
+      if (!sel) return;
+      sel.innerHTML = '';
+      if (!Array.isArray(ECO_LESSONS) || ECO_LESSONS.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'Sin lecciones cargadas en esta sala';
+        sel.appendChild(opt);
+        return;
+      }
+      ECO_LESSONS.forEach((item, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        opt.textContent = item.label || item.title || ('Lección ' + (idx + 1));
+        sel.appendChild(opt);
+      });
+      renderSelectedEcoLesson();
+    }
+
+    function renderSelectedEcoLesson() {
+      const sel = document.getElementById('ecoLessonSelect');
+      const body = document.getElementById('ecoLessonBody');
+      if (!sel || !body || !Array.isArray(ECO_LESSONS)) return;
+      const idx = parseInt(sel.value, 10);
+      if (isNaN(idx) || !ECO_LESSONS[idx]) return;
+      const item = ECO_LESSONS[idx];
+      body.innerHTML = '<h3 style="color:#38bdf8;margin-top:0;">' + (item.title || item.label || 'Lección CEI') + '</h3>' +
+        '<div style="white-space:pre-wrap;">' + (item.content || item.html || item.body || 'Sin contenido detallado.') + '</div>';
     }
 
     function toggleStudentEcosystemPanel() {
       ecoPanelOpen = !ecoPanelOpen;
       const btn = document.getElementById('btnToggleEcoPanel');
       const drawer = document.getElementById('ecoPanelDrawer');
-      const frame = document.getElementById('ecoPanelFrame');
       const grid = document.getElementById('videoGrid');
 
       if (btn) {
@@ -1911,6 +1951,7 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
       if (drawer) {
         if (ecoPanelOpen) {
           drawer.style.cssText = 'display:flex;position:fixed;top:46px;right:0;bottom:58px;width:58%;background:#0f172a;border-left:2px solid #0284c7;flex-direction:column;z-index:9999;';
+          populateEcoLessons();
         } else {
           drawer.style.display = 'none';
         }
@@ -1919,16 +1960,12 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
       if (grid) {
         grid.style.width = ecoPanelOpen ? '42%' : '100%';
       }
-
-      if (ecoPanelOpen && frame && (!frame.src || frame.src === 'about:blank')) {
-        frame.src = ECO_PANEL_URL;
-      }
     }
 
     window.addEventListener('load', initRoom);
   </script></body></html>"""
 
-    eco_url_esc = invite_url_esc.split("?")[0] + "?embed=true&panel_educativo=1"
+    eco_lessons_str = lecciones_json if "lecciones_json" in locals() else "[]"
     zumi_html = (
         zumi_tpl
         .replace("__SALA__", sala_esc)
@@ -1940,7 +1977,7 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
         .replace("__IS_HOST__", is_host_js)
         .replace("__ICE_JSON__", ice_json)
         .replace("__INVITE_URL__", invite_url_esc)
-        .replace("__ECO_URL__", eco_url_esc)
+        .replace("__ECO_LESSONS_JSON__", eco_lessons_str)
     )
     if hasattr(st, "iframe"):
         st.iframe(zumi_html, height=altura_px)
@@ -1975,6 +2012,7 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
         components.html(pump_js, height=0)
 
     _zumi_python_pg_bridge()
+
 
 
  
