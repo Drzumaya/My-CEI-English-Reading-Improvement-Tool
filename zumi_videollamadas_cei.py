@@ -1533,8 +1533,19 @@ def _render_sala_webrtc_zumi(
             st.session_state[ss_pid_key] = prefix + uuid.uuid4().hex[:10]
         my_peer_id = st.session_state[ss_pid_key]
     if not user_esc:
-        raw_user = str(kwargs.get("usuario_actual") or kwargs.get("nombre_usuario") or ("Docente CEI" if es_host_bool else "Estudiante CEI"))
+        raw_user = str(
+            kwargs.get("usuario_actual")
+            or kwargs.get("nombre_usuario")
+            or kwargs.get("usuario")
+            or kwargs.get("nombre")
+            or kwargs.get("user")
+            or st.session_state.get("usuario_actual")
+            or st.session_state.get("nombre_completo")
+            or st.session_state.get("user_name")
+            or ("Docente CEI" if es_host_bool else "Estudiante CEI")
+        )
         user_esc = html.escape(raw_user)
+
     if not badge_rol:
         badge_rol = "🎓 Docente" if es_host_bool else "👤 Estudiante"
     if not host_cls:
