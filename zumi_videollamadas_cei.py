@@ -968,28 +968,49 @@ def _render_sala_webrtc_zumi(
       if (btnTop) btnTop.style.display = 'inline-block';
     }
 
+    function getBridgeState() {
+      try {
+        if (!window.parent.__zumiBridge) {
+          window.parent.__zumiBridge = { outbox: [], inbox: [], inQueue: [] };
+        }
+        if (!window.parent.__zumiBridge.inbox) window.parent.__zumiBridge.inbox = [];
+        if (!window.parent.__zumiBridge.inQueue) window.parent.__zumiBridge.inQueue = [];
+        return window.parent.__zumiBridge;
+      } catch (e) {
+        if (!window.__zumiBridge) window.__zumiBridge = { outbox: [], inbox: [], inQueue: [] };
+        return window.__zumiBridge;
+      }
+    }
+
+    function sendZumiBridgeCmd(cmdObj) {
+      try {
+        var payloadStr = JSON.stringify(cmdObj);
+        var p = window.parent;
+        var u = new URL(p.location.href);
+        u.searchParams.set("zcmd", payloadStr);
+        p.history.pushState({}, "", u.toString());
+        p.dispatchEvent(new PopStateEvent("popstate"));
+      } catch (err) {}
+    }
+
+    function toggleStudentEcosystemPanel() {
+      sendZumiBridgeCmd({ type: "toggle_panel", ts: Date.now() });
+    }
+
     function openAndShareLesson() {
       const sel = document.getElementById('lessonSelect');
       if (!sel || sel.value === '') return;
       const item = LESSONS_DATA[Number(sel.value)];
       if (!item) return;
+      const cuerpo = (
+        item.text || item.Texto || item.texto || item.generated_text ||
+        item.reading_text || item.contenido || item.body || ''
+      ).toString().trim();
+      const textoFinal = cuerpo || ('⚠️ Esta lección (' + item.title + ') no tiene texto largo guardado. Pulsa "📤 COMPARTIR PANEL EDUCATIVO / MI PANEL ESTUDIANTIL" a la derecha para abrir el generador y lector completo.');
       const titleShared = item.title + ' (Compartida por ' + MY_NAME + ')';
-      renderLessonStage(titleShared, item.text);
-      postSignal({ type: 'lesson_open', title: titleShared, text: item.text });
+      renderLessonStage(titleShared, textoFinal);
+      postSignal({ type: 'lesson_open', title: titleShared, text: textoFinal });
     }
-    
-function toggleStudentEcosystemPanel() {
-  try {
-    var payload = JSON.stringify({ type: "toggle_panel", ts: Date.now() });
-    if (window.parent && window.parent.__zumiBridge && typeof window.parent.__zumiBridge.sendCmd === "function") {
-      window.parent.__zumiBridge.sendCmd(payload);
-    } else {
-      var u = new URL(window.parent.location.href);
-      u.searchParams.set("zcmd", payload);
-      window.parent.history.replaceState({}, "", u.toString());
-    }
-  } catch (e) {}
-}
 
     function closeLessonStage(broadcast) {
       const stg = document.getElementById('lessonStage');
@@ -1008,22 +1029,42 @@ function toggleStudentEcosystemPanel() {
       const bdy = document.getElementById('lessonStageBody');
       if (bdy) bdy.style.fontSize = lessonFontSize + 'px';
     }
-    function getBridgeState() {
-      try {
-        if (!window.parent.__zumiBridge) {
-          window.parent.__zumiBridge = { outbox: [], inbox: [] };
-        }
-        return window.parent.__zumiBridge;
-      } catch (e) {
-        if (!window.__zumiBridge) window.__zumiBridge = { outbox: [], inbox: [] };
-        return window.__zumiBridge;
-      }
-    }
 
     function startWssChannel() {
       setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
       postSignal({ type: 'join' });
+
+      setInterval(async function() {
+        try {
+          const st = getBridgeState();
+          // 1. Enviar señales salientes (join, offer, answer, ice, chat, lesson_open) a Python/PostgreSQL
+          if (st.outbox && st.outbox.length > 0) {
+            const batch = st.outbox.splice(0, 5);
+            sendZumiBridgeCmd({
+              type: "send_batch",
+              from: MY_ID,
+              items: batch
+            });
+          }
+          // 2. Pasar mensajes recibidos desde Python (inQueue) hacia inbox en el formato exacto que espera pollSignals()
+          if (st.inQueue && st.inQueue.length > 0) {
+            while (st.inQueue.length > 0) {
+              const rawM = st.inQueue.shift();
+              if (!rawM) continue;
+              const pl = rawM.payload || rawM;
+              st.inbox.push({
+                id: rawM.id || (pl.from + "_" + Date.now() + "_" + Math.random()),
+                json: pl
+              });
+            }
+          }
+          // 3. Procesar mensajes WebRTC (offer, answer, ice, join)
+          await pollSignals();
+        } catch (e) {}
+      }, 600);
     }
+
+
 
     function postSignal(payload) {
       const full = Object.assign({ from: MY_ID, name: MY_NAME, isHost: IS_HOST }, payload);
@@ -1359,7 +1400,7 @@ function toggleStudentEcosystemPanel() {
     )
     components.html(zumi_html, height=altura_px, scrolling=False)
 
-    @st.fragment(run_every=1.5)
+    @st.fragment(run_every=1.2)
     def _zumi_python_pg_bridge():
         raw_cmd = st.query_params.get("zcmd", "")
         if raw_cmd and raw_cmd != st.session_state.get("_zumi_last_zcmd", ""):
@@ -1367,12 +1408,21 @@ function toggleStudentEcosystemPanel() {
             try:
                 cmd = json.loads(raw_cmd)
                 ctype = cmd.get("type")
-                if ctype == "send":
+                if ctype == "send_batch":
+                    for item_sig in (cmd.get("items") or []):
+                        enviar_senal_webrtc_pg(
+                            codigo_sala=codigo_sala,
+                            remitente=str(item_sig.get("from") or my_peer_id),
+                            destinatario=str(item_sig.get("to") or "*"),
+                            tipo_senal=str(item_sig.get("type") or "ping"),
+                            payload_dict=item_sig,
+                        )
+                elif ctype == "send":
                     enviar_senal_webrtc_pg(
                         codigo_sala=codigo_sala,
-                        remitente=cmd.get("from", nombre_participante),
-                        destinatario=cmd.get("to", "*"),
-                        tipo_senal=cmd.get("kind", "ping"),
+                        remitente=str(cmd.get("from") or my_peer_id),
+                        destinatario=str(cmd.get("to") or "*"),
+                        tipo_senal=str(cmd.get("kind") or "ping"),
                         payload_dict=cmd.get("payload", {}),
                     )
                 elif ctype == "toggle_panel":
@@ -1380,7 +1430,7 @@ function toggleStudentEcosystemPanel() {
                     st.session_state["zumi_panel_central_activo"] = nuevo_st
                     st.rerun()
                 elif ctype == "leave":
-                    limpiar_senales_sala_pg(codigo_sala=codigo_sala, usuario=nombre_participante)
+                    limpiar_senales_sala_pg(codigo_sala=codigo_sala, usuario=my_peer_id)
                     st.session_state["zumi_sala_activa"] = ""
                     st.session_state["zumi_panel_central_activo"] = False
                     if "zumi_sala" in st.query_params:
@@ -1391,23 +1441,27 @@ function toggleStudentEcosystemPanel() {
             except Exception:
                 pass
 
-        last_id = int(st.session_state.get(f"_zumi_last_id_{codigo_sala}", 0))
+        last_id = int(st.session_state.get(f"_zumi_last_id_{codigo_sala}_{my_peer_id}", 0))
         nuevas = leer_senales_webrtc_pg(
             codigo_sala=codigo_sala,
-            destinatario=nombre_participante,
+            destinatario=my_peer_id,
             ultimo_id=last_id,
         )
         if nuevas:
             max_id = max(int(m["id"]) for m in nuevas)
-            st.session_state[f"_zumi_last_id_{codigo_sala}"] = max_id
+            st.session_state[f"_zumi_last_id_{codigo_sala}_{my_peer_id}"] = max_id
             in_json = json.dumps(nuevas)
             pump_js = """<script>
             (function(){
               var msgs = __IN_JSON__;
               try {
-                if (window.parent && window.parent.__zumiBridge) {
-                  window.parent.__zumiBridge.inQueue.push.apply(window.parent.__zumiBridge.inQueue, msgs);
+                if (!window.parent.__zumiBridge) {
+                  window.parent.__zumiBridge = { outbox: [], inbox: [], inQueue: [] };
                 }
+                if (!window.parent.__zumiBridge.inQueue) {
+                  window.parent.__zumiBridge.inQueue = [];
+                }
+                window.parent.__zumiBridge.inQueue.push.apply(window.parent.__zumiBridge.inQueue, msgs);
               } catch(e){}
             })();
             </script>""".replace("__IN_JSON__", in_json)
