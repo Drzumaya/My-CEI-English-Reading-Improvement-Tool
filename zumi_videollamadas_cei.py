@@ -1889,36 +1889,46 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
     }
 
     let ecoPanelOpen = false;
+    const ECO_PANEL_URL = '__ECO_URL__';
+
+    function reloadEcoFrame() {
+      const fr = document.getElementById('ecoPanelFrame');
+      if (fr && ECO_PANEL_URL) fr.src = ECO_PANEL_URL;
+    }
+
     function toggleStudentEcosystemPanel() {
       ecoPanelOpen = !ecoPanelOpen;
       const btn = document.getElementById('btnToggleEcoPanel');
+      const drawer = document.getElementById('ecoPanelDrawer');
+      const frame = document.getElementById('ecoPanelFrame');
+      const grid = document.getElementById('videoGrid');
+
       if (btn) {
         btn.innerText = ecoPanelOpen ? '✖️ OCULTAR MI PANEL EDUCATIVO' : '📚 MOSTRAR MI PANEL EDUCATIVO';
         btn.style.background = ecoPanelOpen ? '#dc2626' : '#0284c7';
       }
-      const msg = {
-        __zumi_bridge__: true,
-        payload: JSON.stringify({ type: 'toggle_panel', open: ecoPanelOpen, ts: Date.now() })
-      };
-      try {
-        const bc = new BroadcastChannel('cei_zumi_native_bus');
-        bc.postMessage(msg);
-        setTimeout(() => bc.close(), 200);
-      } catch (e) {}
-      try {
-        if (window.opener && !window.opener.closed) window.opener.postMessage(msg, '*');
-      } catch (e) {}
-      try {
-        const frames = window.parent.document.querySelectorAll('iframe');
-        for (let i = 0; i < frames.length; i++) {
-          if (frames[i].contentWindow !== window) frames[i].contentWindow.postMessage(msg, '*');
+
+      if (drawer) {
+        if (ecoPanelOpen) {
+          drawer.style.cssText = 'display:flex;position:fixed;top:46px;right:0;bottom:58px;width:58%;background:#0f172a;border-left:2px solid #0284c7;flex-direction:column;z-index:9999;';
+        } else {
+          drawer.style.display = 'none';
         }
-      } catch (e) {}
+      }
+
+      if (grid) {
+        grid.style.width = ecoPanelOpen ? '42%' : '100%';
+      }
+
+      if (ecoPanelOpen && frame && (!frame.src || frame.src === 'about:blank')) {
+        frame.src = ECO_PANEL_URL;
+      }
     }
 
     window.addEventListener('load', initRoom);
   </script></body></html>"""
 
+    eco_url_esc = invite_url_esc.split("?")[0] + "?embed=true&panel_educativo=1"
     zumi_html = (
         zumi_tpl
         .replace("__SALA__", sala_esc)
@@ -1930,12 +1940,12 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
         .replace("__IS_HOST__", is_host_js)
         .replace("__ICE_JSON__", ice_json)
         .replace("__INVITE_URL__", invite_url_esc)
+        .replace("__ECO_URL__", eco_url_esc)
     )
     if hasattr(st, "iframe"):
         st.iframe(zumi_html, height=altura_px)
     else:
         components.html(zumi_html, height=altura_px, scrolling=False)
-
 
     @st.fragment(run_every=1.2)
     def _zumi_python_pg_bridge():
