@@ -1897,7 +1897,7 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
     @st.fragment(run_every=1.2)
     def _zumi_python_pg_bridge():
         box_key = f"zumi_bridge_io_{my_peer_id}"
-        raw_val = st.text_input("zumi_bridge_io", value="", key=box_key, label_visibility="collapsed")
+        raw_val = st.text_area("zumi_bridge_io", value="", key=box_key, height=68, label_visibility="collapsed")
         incoming_rows, new_last_id, pg_status = _zumi_pg_bridge_sync(
             sala_clean=sala_clean,
             my_peer_id=my_peer_id,
@@ -1914,17 +1914,17 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
             f"const inc={in_json};"
             "if(Array.isArray(inc))for(const it of inc)p.__zumiBridge.inbox.push(it);"
             "const out=p.__zumiBridge.outbox.splice(0,25);"
-            "const inp=p.document.querySelector('input[aria-label=\"zumi_bridge_io\"]');"
+            "const inp=p.document.querySelector('textarea[aria-label=\"zumi_bridge_io\"]');"
             "if(inp){"
-            "inp.style.cssText='position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0.01;';"
-            "if(inp.parentElement)inp.parentElement.style.cssText='position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0.01;overflow:hidden;';"
+            "inp.style.cssText='position:fixed;left:-9999px;top:0;width:10px;height:10px;opacity:0.01;';"
+            "if(inp.parentElement)inp.parentElement.style.cssText='position:fixed;left:-9999px;top:0;width:10px;height:10px;opacity:0.01;overflow:hidden;';"
             "const nv=out.length>0?JSON.stringify(out):'';"
             "if(inp.value!==nv){"
-            "const s=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;"
+            "const s=Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set;"
             "s.call(inp,nv);"
             "inp.dispatchEvent(new Event('input',{bubbles:true}));"
             "inp.dispatchEvent(new Event('change',{bubbles:true}));"
-            "inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true}));"
+            "inp.dispatchEvent(new Event('blur',{bubbles:true}));"
             "}}"
             "}catch(e){}})();</script>"
         )
