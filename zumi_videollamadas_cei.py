@@ -750,6 +750,15 @@ def limpiar_senales_sala_pg(codigo_sala: str, usuario: str) -> None:
             pass
 
 
+import os
+_ZUMI_BRIDGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "zumi_bridge_comp")
+if os.path.isdir(_ZUMI_BRIDGE_DIR):
+    _zumi_native_bridge = components.declare_component("zumi_native_bridge", path=_ZUMI_BRIDGE_DIR)
+else:
+    _zumi_native_bridge = None
+
+
+
 
 def _render_sala_webrtc_zumi(
     codigo_sala: str,
