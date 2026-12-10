@@ -1499,56 +1499,45 @@ def leer_senales_webrtc_pg(
     components.html(zumi_html, height=altura_px, scrolling=False)
 
 
-def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_moderador: bool = False, altura_px: int = 680):
-    import os
-    sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
-    peer_ss_key = f"zumi_fixed_peer_{sala_clean}_{es_moderador}"
-    if peer_ss_key not in st.session_state:
-        prefix_p = "host_" if es_moderador else "stu_"
-        st.session_state[peer_ss_key] = prefix_p + hashlib.sha256(
-            f"{nombre_participante}:{time.time()}:{os.urandom(4).hex()}".encode()
-        ).hexdigest()[:10]
-    my_peer_id = st.session_state[peer_ss_key]
-    last_id_key = f"zumi_last_sig_id_{my_peer_id}"
+def _render_sala_webrtc_zumi(
+    sala_clean: str,
+    my_peer_id: str,
+    user_esc: str,
+    badge_rol: str,
+    host_cls: str,
+    invite_btn_html: str,
+    is_host_js: str,
+    ice_json: str,
+    invite_url_esc: str,
+    altura_px: int = 620,
+):
+    last_id_key = f"zumi_last_sig_id_{sala_clean}_{my_peer_id}"
     if last_id_key not in st.session_state:
         st.session_state[last_id_key] = 0
 
-    user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
-    sala_esc = html_lib.escape(sala_clean, quote=True)
-    badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
-    is_host_js = "true" if es_moderador else "false"
-    host_cls = "host" if es_moderador else ""
-    base_app, _ = _get_zumi_urls_from_secrets()
-    invite_url_esc = html_lib.escape(f"{base_app}/?zumi_sala={sala_clean}", quote=True)
-    invite_btn_html = '<button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>' if es_moderador else ""
-
-    ice_list = [{"urls": "stun:https://google.com"}, {"urls": "stun:https://cloudflare.com"}]
-    try:
-        cf_s = _obtener_ice_servers_cloudflare() or []
-        if isinstance(cf_s, list) and cf_s:
-            ice_list = cf_s + ice_list
-    except Exception:
-        pass
-    ice_json = json.dumps(ice_list).replace("</", "<\\/")
-
+    sala_esc = html.escape(sala_clean)
     zumi_tpl = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{width:100%;height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0b1120;color:#f8fafc;display:flex;flex-direction:column}
   .ztop{flex-shrink:0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;background:linear-gradient(90deg,#0f172a,#1d4ed8);padding:8px 14px;border-bottom:2px solid #38bdf8}
   .zpill{background:rgba(255,255,255,0.16);padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700}
-  .zmain{flex:1 1 auto;min-height:0;display:flex;width:100%;background:#090d16;overflow:hidden}
-  .zgrid{flex:1 1 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;padding:10px;overflow-y:auto}
-  .ztile{position:relative;background:#111827;border:1.5px solid #1e293b;border-radius:12px;overflow:hidden;min-height:210px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+  .zmain{flex:1 1 auto;min-height:0;display:flex;width:100%;background:#090d16;overflow:hidden;position:relative}
+  .zgrid{flex:1 1 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;padding:10px;overflow-y:auto}
+  .ztile{position:relative;background:#111827;border:1.5px solid #1e293b;border-radius:12px;overflow:hidden;min-height:220px;display:flex;align-items:center;justify-content:center;transition:all .2s ease}
   .ztile.host{border-color:#38bdf8}
-  .ztile video{width:100%;height:100%;object-fit:cover;background:#000}
+  .ztile.maximized{position:fixed!important;top:46px!important;left:0!important;right:0!important;bottom:54px!important;width:100%!important;height:calc(100% - 100px)!important;z-index:80!important;border-radius:0!important;border:2px solid #38bdf8!important}
+  .ztile video{width:100%;height:100%;object-fit:contain;background:#000}
+  .ztile.cam-mode video{object-fit:cover}
   #localVideo.mirror{transform:scaleX(-1)}
-  .ztag{position:absolute;bottom:10px;left:10px;background:rgba(15,23,42,0.88);padding:4px 10px;border-radius:8px;font-size:11.5px;font-weight:700;border:1px solid #334155}
-  .zhand{position:absolute;top:10px;right:10px;background:#eab308;color:#0f172a;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;display:none}
-  .zside{width:270px;flex-shrink:0;background:#1e293b;border-left:2px solid #38bdf8;padding:10px;display:none;flex-direction:column;gap:8px}
+  .ztag{position:absolute;bottom:10px;left:10px;background:rgba(15,23,42,0.88);padding:4px 10px;border-radius:8px;font-size:11.5px;font-weight:700;border:1px solid #334155;z-index:5}
+  .zhand{position:absolute;top:10px;left:10px;background:#eab308;color:#0f172a;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;display:none;z-index:5}
+  .zmaxbtn{position:absolute;top:10px;right:10px;background:rgba(15,23,42,0.85);color:#f8fafc;border:1px solid #38bdf8;border-radius:8px;padding:4px 9px;font-size:11px;font-weight:700;cursor:pointer;z-index:6}
+  .zmaxbtn:hover{background:#1d4ed8}
+  .zside{width:270px;flex-shrink:0;background:#1e293b;border-left:2px solid #38bdf8;padding:10px;display:none;flex-direction:column;gap:8px;z-index:85}
   .zside textarea{flex:1;width:100%;background:#0f172a;color:#f8fafc;border:1px solid #475569;border-radius:8px;padding:8px;font-size:13px;resize:none}
   #chatFeed{flex:1;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:8px;overflow-y:auto;font-size:12px;display:flex;flex-direction:column;gap:6px}
-  .zdock{flex-shrink:0;min-height:52px;display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px;background:#111827;padding:8px;border-top:2px solid #1e293b}
+  .zdock{flex-shrink:0;min-height:54px;display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px;background:#111827;padding:8px;border-top:2px solid #1e293b;z-index:90}
   .zbtn{border:1px solid #334155;background:#1e293b;color:#f8fafc;border-radius:8px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer}
   .zbtn.on{background:#1d4ed8;border-color:#60a5fa}
   .zbtn.muted{background:#b91c1c;border-color:#ef4444}
@@ -1563,9 +1552,10 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
   </div>
   <div class="zmain">
     <div class="zgrid" id="videoGrid">
-      <div class="ztile __HOST_CLS__" id="localTile" onclick="this.style.gridColumn=(this.style.gridColumn==='1 / -1')?'':'1 / -1'">
+      <div class="ztile cam-mode __HOST_CLS__" id="localTile">
         <video id="localVideo" class="mirror" autoplay muted playsinline></video>
         <div class="zhand" id="localHand">✋ Mano</div>
+        <button type="button" class="zmaxbtn" id="maxBtn_localTile" onclick="toggleTileMax('localTile')">⛶ Maximizar</button>
         <div class="ztag">🎙️ Audio On • 📷 __USER__ (Tú)</div>
       </div>
     </div>
@@ -1586,16 +1576,15 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
   <div class="zdock">
     <button type="button" class="zbtn" id="btnMic" onclick="toggleMic()">🎙️ Audio</button>
     <button type="button" class="zbtn" id="btnCam" onclick="toggleCam()">📷 Cámara</button>
+    <button type="button" class="zbtn" id="btnFlip" onclick="flipCam()">🔄 Girar</button>
     <button type="button" class="zbtn" id="btnScreen" onclick="toggleScreen()">🖥️ Pantalla</button>
     <button type="button" class="zbtn" id="btnHand" onclick="toggleHand()">✋ Mano</button>
     <button type="button" class="zbtn" id="btnChat" onclick="togglePanel('sideChat','btnChat')">💬 Chat</button>
     <button type="button" class="zbtn" id="btnBoard" onclick="togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
-    <button type="button" class="zbtn" onclick="flipCam()">🔄 Girar Cám</button>
     __INVITE_BTN__
-    <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
+    <button type="button" class="zbtn hangup" onclick="hangUp()">📵 Salir</button>
   </div>
   <script>
-
     const SALA_ID = '__SALA__';
     const MY_ID = '__MY_ID__';
     const IS_HOST = __IS_HOST__;
@@ -1604,17 +1593,43 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
 
     let localStream = null, activeScreenStream = null;
     let micOn = true, camOn = true, handOn = false, frontCam = true;
+    let txCount = 0, rxCount = 0;
     const pcs = {}, peerNames = {}, pendingIce = {}, seenSigIds = new Set();
 
-    function setPill(t, bg) { const p = document.getElementById('connPill'); if (p) { p.innerText = t; p.style.background = bg; } }
-    function addChat(s, t) { const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }
+    function setPill(t, bg) {
+      const p = document.getElementById('connPill');
+      if (p) { p.innerText = t; p.style.background = bg; }
+    }
+
+    function addChat(s, t) {
+      const f = document.getElementById('chatFeed');
+      const d = document.createElement('div');
+      d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;');
+      f.appendChild(d);
+      f.scrollTop = f.scrollHeight;
+    }
+
+    function toggleTileMax(tileId) {
+      const tile = document.getElementById(tileId);
+      const btn = document.getElementById('maxBtn_' + tileId);
+      if (!tile) return;
+      const isMax = tile.classList.toggle('maximized');
+      document.querySelectorAll('.ztile').forEach(el => {
+        if (el.id !== tileId) {
+          el.classList.remove('maximized');
+          const b = document.getElementById('maxBtn_' + el.id);
+          if (b) b.innerText = '⛶ Maximizar';
+        }
+      });
+      if (btn) btn.innerText = isMax ? '🗗 Minimizar' : '⛶ Maximizar';
+    }
 
     function getBridgeState() {
       try {
-        if (!window.parent.__zumiBridge) window.parent.__zumiBridge = { outbox: [], inbox: [] };
+        if (!window.parent.__zumiBridge) window.parent.__zumiBridge = { outbox: [], inbox: [], pg: '' };
         return window.parent.__zumiBridge;
       } catch (e) {
-        if (!window.__zumiBridge) window.__zumiBridge = { outbox: [], inbox: [] };
+        if (!window.__zumiBridge) window.__zumiBridge = { outbox: [], inbox: [], pg: '' };
         return window.__zumiBridge;
       }
     }
@@ -1623,11 +1638,16 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
       const full = Object.assign({ from: MY_ID, name: MY_NAME, isHost: IS_HOST }, payload);
       const st = getBridgeState();
       st.outbox.push(full);
-      if (st.outbox.length > 40) st.outbox = st.outbox.slice(-40);
+      txCount++;
+      if (st.outbox.length > 50) st.outbox = st.outbox.slice(-50);
     }
 
     async function pollSignals() {
       const st = getBridgeState();
+      if (Object.keys(pcs).length === 0) {
+        const pgTxt = st.pg ? (' • ' + st.pg) : '';
+        setPill('🟢 Aula (' + MY_ID.slice(0, 6) + ')' + pgTxt + ' [↑' + txCount + ' ↓' + rxCount + ']', '#16a34a');
+      }
       while (st.inbox.length > 0) {
         const pkt = st.inbox.shift();
         if (!pkt || (pkt.id && seenSigIds.has(pkt.id))) continue;
@@ -1635,6 +1655,7 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
         let m = null;
         try { m = (typeof pkt.json === 'string') ? JSON.parse(pkt.json) : pkt.json; } catch (e) { continue; }
         if (!m || m.from === MY_ID || (m.to && m.to !== MY_ID)) continue;
+        rxCount++;
         await processMsg(m);
       }
     }
@@ -1643,19 +1664,24 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
       document.querySelectorAll('#videoGrid video').forEach(v => {
         if (v.id !== 'localVideo') { v.muted = false; v.volume = 1.0; v.play().catch(() => {}); }
       });
-      const ab = document.getElementById('audioBtnFloat'); if (ab) ab.style.display = 'none';
+      const ab = document.getElementById('audioBtnFloat');
+      if (ab) ab.style.display = 'none';
     }
     document.addEventListener('click', unlockAudio, { passive: true });
 
     function attachRemoteStream(pid, stream) {
-      let t = document.getElementById('tile_' + pid);
+      const tileId = 'tile_' + pid;
+      let t = document.getElementById(tileId);
       if (!t) {
         t = document.createElement('div');
         t.className = 'ztile' + (pid.startsWith('host_') ? ' host' : '');
-        t.id = 'tile_' + pid;
-        t.onclick = () => { unlockAudio(); t.style.gridColumn = (t.style.gridColumn === '1 / -1') ? '' : '1 / -1'; };
+        t.id = tileId;
         const lbl = peerNames[pid] || (pid.startsWith('host_') ? '🎓 Docente CEI' : '👤 Estudiante CEI');
-        t.innerHTML = '<video id="vid_' + pid + '" autoplay playsinline></video><div class="zhand" id="hand_' + pid + '">✋ Mano</div><div class="ztag" id="tag_' + pid + '">' + lbl + '</div>';
+        t.innerHTML =
+          '<video id="vid_' + pid + '" autoplay playsinline></video>' +
+          '<div class="zhand" id="hand_' + pid + '">✋ Mano</div>' +
+          '<button type="button" class="zmaxbtn" id="maxBtn_' + tileId + '" onclick="toggleTileMax(\'' + tileId + '\')">⛶ Maximizar</button>' +
+          '<div class="ztag" id="tag_' + pid + '">' + lbl + '</div>';
         document.getElementById('videoGrid').appendChild(t);
       }
       const v = document.getElementById('vid_' + pid);
@@ -1678,8 +1704,9 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
 
     function dropRemote(pid) {
       if (pcs[pid]) { try { pcs[pid].close(); } catch (e) {} delete pcs[pid]; }
-      const t = document.getElementById('tile_' + pid); if (t) t.remove();
-      setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+      const t = document.getElementById('tile_' + pid);
+      if (t) t.remove();
+      setPill('🟢 Aula Lista (' + MY_ID.slice(0, 6) + ')', '#16a34a');
     }
 
     function createPeerConn(remoteId) {
@@ -1722,7 +1749,7 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
         if (st === 'connected' || st === 'connecting') return;
         try { pcs[remoteId].close(); } catch (e) {} delete pcs[remoteId];
       }
-      setPill('🔄 Oferta → ' + remoteId.slice(0, 7), '#0284c7');
+      setPill('🔄 Oferta → ' + remoteId.slice(0, 6), '#0284c7');
       const pc = createPeerConn(remoteId);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
@@ -1733,6 +1760,7 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
       if (!m || m.from === MY_ID) return;
       peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
       const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
+
       if (m.type === 'join') {
         postSignal({ type: 'welcome', to: m.from });
         if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
@@ -1741,23 +1769,32 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
       } else if (m.type === 'offer' && m.to === MY_ID) {
         if (pcs[m.from] && pcs[m.from].connectionState === 'connected') return;
         if (pcs[m.from]) { try { pcs[m.from].close(); } catch (e) {} delete pcs[m.from]; }
-        setPill('🔄 Recibiendo enlace...', '#0284c7');
+        setPill('🔄 Recibiendo oferta...', '#0284c7');
         const pc = createPeerConn(m.from);
         await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
         await flushIce(m.from);
         const ans = await pc.createAnswer();
         await pc.setLocalDescription(ans);
         postSignal({ type: 'answer', to: m.from, sdp: ans });
+        setPill('🔄 Answer enviado → ' + m.from.slice(0, 6), '#0284c7');
       } else if (m.type === 'answer' && m.to === MY_ID) {
         const pc = pcs[m.from];
-        if (pc && !pc.remoteDescription) { await pc.setRemoteDescription(new RTCSessionDescription(m.sdp)); await flushIce(m.from); }
+        if (pc && !pc.remoteDescription) {
+          await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
+          await flushIce(m.from);
+          setPill('🔄 Answer recibido, negociando ICE...', '#0284c7');
+        }
       } else if (m.type === 'ice' && m.to === MY_ID && m.candidate) {
         if (!pendingIce[m.from]) pendingIce[m.from] = [];
         pendingIce[m.from].push(m.candidate);
         await flushIce(m.from);
-      } else if (m.type === 'chat') addChat(m.name, m.text);
-      else if (m.type === 'hand') { const hb = document.getElementById('hand_' + m.from); if (hb) hb.style.display = m.raised ? 'block' : 'none'; }
-      else if (m.type === 'bye') dropRemote(m.from);
+      } else if (m.type === 'chat') {
+        addChat(m.name, m.text);
+      } else if (m.type === 'hand') {
+        const hb = document.getElementById('hand_' + m.from); if (hb) hb.style.display = m.raised ? 'block' : 'none';
+      } else if (m.type === 'bye') {
+        dropRemote(m.from);
+      }
     }
 
     async function initRoom() {
@@ -1769,18 +1806,45 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
           localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
           document.getElementById('localVideo').srcObject = localStream;
         } catch (e2) {
-          const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; localStream = cv.captureStream(5);
+          const cv = document.createElement('canvas');
+          cv.width = 640;
+          cv.height = 360;
+          localStream = cv.captureStream(5);
         }
       }
-      setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+      setPill('🟢 Aula Lista (' + MY_ID.slice(0, 6) + ')', '#16a34a');
       postSignal({ type: 'join' });
       setInterval(pollSignals, 400);
-      setInterval(() => { if (Object.keys(pcs).length === 0) postSignal({ type: 'join' }); }, 8000);
+      setInterval(() => {
+        if (Object.keys(pcs).length === 0) postSignal({ type: 'join' });
+      }, 6000);
     }
 
-    function toggleMic() { if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }
-    function toggleCam() { if (!localStream) return; camOn = !camOn; localStream.getVideoTracks().forEach(t => t.enabled = camOn); const b = document.getElementById('btnCam'); b.innerText = camOn ? '📷 Cámara' : '🚫 Off'; b.classList.toggle('muted', !camOn); }
-    function toggleHand() { handOn = !handOn; document.getElementById('localHand').style.display = handOn ? 'block' : 'none'; document.getElementById('btnHand').classList.toggle('on', handOn); postSignal({ type: 'hand', raised: handOn }); }
+    function toggleMic() {
+      if (!localStream) return;
+      micOn = !micOn;
+      localStream.getAudioTracks().forEach(t => t.enabled = micOn);
+      const b = document.getElementById('btnMic');
+      b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo';
+      b.classList.toggle('muted', !micOn);
+    }
+
+    function toggleCam() {
+      if (!localStream) return;
+      camOn = !camOn;
+      localStream.getVideoTracks().forEach(t => t.enabled = camOn);
+      const b = document.getElementById('btnCam');
+      b.innerText = camOn ? '📷 Cámara' : '🚫 Off';
+      b.classList.toggle('muted', !camOn);
+    }
+
+    function toggleHand() {
+      handOn = !handOn;
+      document.getElementById('localHand').style.display = handOn ? 'block' : 'none';
+      document.getElementById('btnHand').classList.toggle('on', handOn);
+      postSignal({ type: 'hand', raised: handOn });
+    }
+
     function togglePanel(pid, bid) {
       ['sideChat', 'sideBoard'].forEach((p, i) => {
         const e = document.getElementById(p);
@@ -1816,7 +1880,9 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
     }
 
     async function toggleScreen() {
-      const btn = document.getElementById('btnScreen'), vid = document.getElementById('localVideo');
+      const btn = document.getElementById('btnScreen');
+      const vid = document.getElementById('localVideo');
+      const tile = document.getElementById('localTile');
       if (activeScreenStream) {
         try { activeScreenStream.getTracks().forEach(t => t.stop()); } catch (e) {}
         activeScreenStream = null;
@@ -1824,6 +1890,7 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
         btn.classList.remove('muted');
         vid.srcObject = localStream;
         if (frontCam) vid.classList.add('mirror');
+        if (tile) tile.classList.add('cam-mode');
         const ct = localStream && localStream.getVideoTracks()[0];
         Object.values(pcs).forEach(pc => {
           const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
@@ -1833,19 +1900,25 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
       }
       if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) return;
       try {
-        const ss = await navigator.mediaDevices.getDisplayMedia({ video: true });
+        const ss = await navigator.mediaDevices.getDisplayMedia({
+          video: { displaySurface: 'window' },
+          audio: true
+        });
         activeScreenStream = ss;
         const st = ss.getVideoTracks()[0];
         btn.innerText = '🛑 Detener';
         btn.classList.add('muted');
         vid.classList.remove('mirror');
         vid.srcObject = ss;
+        if (tile) tile.classList.remove('cam-mode');
         Object.values(pcs).forEach(pc => {
           const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
           if (s) s.replaceTrack(st);
         });
         st.onended = () => toggleScreen();
-      } catch (e) { activeScreenStream = null; }
+      } catch (e) {
+        activeScreenStream = null;
+      }
     }
 
     async function flipCam() {
@@ -1894,7 +1967,7 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
     )
     components.html(zumi_html, height=altura_px, scrolling=False)
 
-    @st.fragment(run_every=1.2)
+    @st.fragment(run_every=1.0)
     def _zumi_python_pg_bridge():
         box_key = f"zumi_bridge_io_{my_peer_id}"
         raw_val = st.text_area("zumi_bridge_io", value="", key=box_key, height=68, label_visibility="collapsed")
@@ -1914,23 +1987,25 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
             f"const inc={in_json};"
             "if(Array.isArray(inc))for(const it of inc)p.__zumiBridge.inbox.push(it);"
             "const out=p.__zumiBridge.outbox.splice(0,25);"
-            "const inp=p.document.querySelector('textarea[aria-label=\"zumi_bridge_io\"]');"
-            "if(inp){"
-            "inp.style.cssText='position:fixed;left:-9999px;top:0;width:10px;height:10px;opacity:0.01;';"
-            "if(inp.parentElement)inp.parentElement.style.cssText='position:fixed;left:-9999px;top:0;width:10px;height:10px;opacity:0.01;overflow:hidden;';"
+            "const ta=p.document.querySelector('textarea[aria-label=\"zumi_bridge_io\"]');"
+            "if(ta){"
+            "const wrap=ta.closest('[data-testid=\"stTextArea\"]')||ta.parentElement;"
+            "if(wrap)wrap.style.cssText='position:fixed;left:-9999px;top:0;width:120px;height:40px;opacity:0.01;pointer-events:none;';"
             "const nv=out.length>0?JSON.stringify(out):'';"
-            "if(inp.value!==nv){"
+            "if(ta.value!==nv){"
             "const s=Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set;"
-            "s.call(inp,nv);"
-            "inp.dispatchEvent(new Event('input',{bubbles:true}));"
-            "inp.dispatchEvent(new Event('change',{bubbles:true}));"
-            "inp.dispatchEvent(new Event('blur',{bubbles:true}));"
+            "s.call(ta,nv);"
+            "const rk=Object.keys(ta).find(k=>k.startsWith('__reactProps$'));"
+            "if(rk&&ta[rk]&&typeof ta[rk].onChange==='function'){ta[rk].onChange({target:ta,currentTarget:ta});}"
+            "ta.dispatchEvent(new Event('input',{bubbles:true}));"
+            "ta.dispatchEvent(new Event('change',{bubbles:true}));"
             "}}"
             "}catch(e){}})();</script>"
         )
         components.html(pump_js, height=0)
 
     _zumi_python_pg_bridge()
+
 
 
 def render_centro_zumi_cei(
