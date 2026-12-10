@@ -1552,7 +1552,6 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
     </div>
     <span class="zpill">__BADGE__: __USER__</span>
   </div>
-<button type="button" id="btnToggleEcoPanel" onclick="toggleStudentEcosystemPanel()" style="background:#0284c7;color:#fff;border:none;border-radius:999px;padding:5px 12px;font-weight:700;font-size:11.5px;cursor:pointer;">📚 MOSTRAR MI PANEL EDUCATIVO</button> 
   <div class="zmain">
     <div class="zgrid" id="videoGrid">
       <div class="ztile __HOST_CLS__" id="localTile" onclick="this.style.gridColumn=(this.style.gridColumn==='1 / -1')?'':'1 / -1'">
@@ -1561,6 +1560,7 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
         <div class="ztag">🎙️ Audio On • 📷 __USER__ (Tú)</div>
       </div>
     </div>
+
 
       <div style="padding:10px 12px;background:#0f172a;border-bottom:1px solid #1e293b;display:flex;gap:8px;align-items:center;">
         <select id="ecoLessonSelect" onchange="renderSelectedEcoLesson()" style="flex:1;padding:7px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#f8fafc;font-size:12.5px;">
@@ -1877,54 +1877,6 @@ def _render_sala_webrtc_zumi(codigo_sala: str, nombre_participante: str, es_mode
         Object.values(pcs).forEach(pc => pc.close());
       } catch (e) {}
       document.body.innerHTML = '<div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#0b1120;color:#fff;gap:12px;"><div style="font-size:40px;">📴</div><h2>Llamada finalizada</h2><button onclick="window.location.reload()" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">🔄 Volver a entrar</button></div>';
-    }
-
-    let ecoPanelOpen = false;
-
-    function toggleStudentEcosystemPanel() {
-      ecoPanelOpen = !ecoPanelOpen;
-      const btn = document.getElementById('btnToggleEcoPanel');
-      const grid = document.getElementById('videoGrid');
-
-      if (btn) {
-        btn.innerText = ecoPanelOpen ? '✖️ CERRAR MI PANEL EDUCATIVO' : '📚 MOSTRAR MI PANEL EDUCATIVO';
-        btn.style.background = ecoPanelOpen ? '#dc2626' : '#0284c7';
-      }
-
-      try {
-        const frame = window.frameElement;
-        if (frame) {
-          if (ecoPanelOpen) {
-            frame.style.position = 'fixed';
-            frame.style.top = '56px';
-            frame.style.right = '12px';
-            frame.style.bottom = '12px';
-            frame.style.left = 'auto';
-            frame.style.width = '360px';
-            frame.style.maxWidth = '42vw';
-            frame.style.height = 'calc(100vh - 68px)';
-            frame.style.zIndex = '99999';
-            frame.style.borderRadius = '14px';
-            frame.style.boxShadow = '0 12px 32px rgba(0,0,0,0.45)';
-            frame.style.border = '2px solid #0284c7';
-            if (grid) grid.style.gridTemplateColumns = '1fr';
-          } else {
-            frame.style.position = '';
-            frame.style.top = '';
-            frame.style.right = '';
-            frame.style.bottom = '';
-            frame.style.left = '';
-            frame.style.width = '100%';
-            frame.style.maxWidth = '100%';
-            frame.style.height = '';
-            frame.style.zIndex = '';
-            frame.style.borderRadius = '';
-            frame.style.boxShadow = '';
-            frame.style.border = '';
-            if (grid) grid.style.gridTemplateColumns = '';
-          }
-        }
-      } catch (e) {}
     }
 
     window.addEventListener('load', initRoom);
