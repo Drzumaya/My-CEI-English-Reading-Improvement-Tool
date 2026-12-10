@@ -1233,33 +1233,68 @@ def leer_senales_webrtc_pg(
     }
 
     function attachRemoteStream(pid, stream) {
-      let t = document.getElementById('tile_' + pid);
+      const tileId = 'tile_' + pid;
+      let t = document.getElementById(tileId);
       if (!t) {
         t = document.createElement('div');
-        t.className = 'ztile' + (pid.startsWith('host_') ? ' host' : '');
-        t.id = 'tile_' + pid;
-        t.onclick = () => { unlockAudio(); t.style.gridColumn = (t.style.gridColumn === '1 / -1') ? '' : '1 / -1'; };
+        t.className = 'ztile cam-mode' + (pid.startsWith('host_') ? ' host' : '');
+        t.id = tileId;
         const lbl = peerNames[pid] || (pid.startsWith('host_') ? '🎓 Docente CEI' : '👤 Estudiante CEI');
-        t.innerHTML = '<video id="vid_' + pid + '" autoplay playsinline></video><div class="zhand" id="hand_' + pid + '">✋ Mano</div><div class="ztag" id="tag_' + pid + '">' + lbl + '</div>';
+
+        const vEl = document.createElement('video');
+        vEl.id = 'vid_' + pid;
+        vEl.autoplay = true;
+        vEl.playsInline = true;
+
+        const hEl = document.createElement('div');
+        hEl.className = 'zhand';
+        hEl.id = 'hand_' + pid;
+        hEl.innerText = '✋ Mano';
+
+        const bEl = document.createElement('button');
+        bEl.type = 'button';
+        bEl.className = 'zmaxbtn';
+        bEl.id = 'maxBtn_' + tileId;
+        bEl.innerText = '⛶ Maximizar';
+        bEl.onclick = function(ev) {
+          ev.stopPropagation();
+          unlockAudio();
+          toggleTileMax(tileId);
+        };
+
+        const tagEl = document.createElement('div');
+        tagEl.className = 'ztag';
+        tagEl.id = 'tag_' + pid;
+        tagEl.innerText = lbl;
+
+        t.appendChild(vEl);
+        t.appendChild(hEl);
+        t.appendChild(bEl);
+        t.appendChild(tagEl);
         document.getElementById('videoGrid').appendChild(t);
       }
       const v = document.getElementById('vid_' + pid);
       if (v) {
         if (v.srcObject !== stream) v.srcObject = stream;
-        v.muted = false; v.volume = 1.0;
+        v.muted = false;
+        v.volume = 1.0;
         v.play().catch(() => {
           let ab = document.getElementById('audioBtnFloat');
           if (!ab) {
-            ab = document.createElement('button'); ab.id = 'audioBtnFloat'; ab.type = 'button';
+            ab = document.createElement('button');
+            ab.id = 'audioBtnFloat';
+            ab.type = 'button';
             ab.innerText = '🔊 Toca aquí para escuchar el audio de la clase';
             ab.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);background:#eab308;color:#0f172a;border:none;border-radius:999px;padding:8px 18px;font-weight:800;font-size:12.5px;z-index:110;cursor:pointer;';
-            ab.onclick = unlockAudio; document.body.appendChild(ab);
+            ab.onclick = unlockAudio;
+            document.body.appendChild(ab);
           }
           ab.style.display = 'block';
         });
       }
       setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
     }
+
 
     function dropRemote(pid) {
       if (pcs[pid]) {
