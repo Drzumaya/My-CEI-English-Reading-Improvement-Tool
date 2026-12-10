@@ -862,6 +862,15 @@ def _render_sala_webrtc_zumi(
       <span class="zpill">Sala: __SALA_ID__</span>
       <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Conectando aula...</span>
     </div>
+
+  <div class="zlessonbar" id="lessonBar" style="display:flex;">
+    <span style="font-weight:800;font-size:12px;color:#38bdf8;">📖 Lección CEI:</span>
+    <select id="lessonSelect"></select>
+    <button type="button" class="zbtn on" onclick="openAndShareLesson()">📡 Abrir y Compartir en Pantalla</button>
+    <button type="button" class="zbtn muted" id="btnCloseLessonTop" style="display:none;" onclick="closeLessonStage(true)">✖️ Cerrar Lección</button>
+    <button type="button" class="zbtn __PANEL_BTN_CLASS__" id="btnToggleEcoPanel" onclick="toggleStudentEcosystemPanel()">__BTN_PANEL_LABEL__</button>
+  </div>
+
     <span class="zpill">__BADGE_ROL__: __MY_NAME__</span>
   </div>
 
@@ -1443,6 +1452,7 @@ def _render_sala_webrtc_zumi(
         .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
     )
     components.html(zumi_html, height=altura_px, scrolling=False)
+
 
     @st.fragment(run_every=1.2)
     def _zumi_python_pg_bridge():
