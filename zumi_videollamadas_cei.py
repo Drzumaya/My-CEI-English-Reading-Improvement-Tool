@@ -1027,28 +1027,27 @@ def _render_sala_webrtc_zumi(
     }
 
     function getBridgeState() {
-      try {
-        if (!window.parent.__zumiBridge) {
-          window.parent.__zumiBridge = { outbox: [], inbox: [], inQueue: [] };
-        }
-        if (!window.parent.__zumiBridge.inbox) window.parent.__zumiBridge.inbox = [];
-        if (!window.parent.__zumiBridge.inQueue) window.parent.__zumiBridge.inQueue = [];
-        return window.parent.__zumiBridge;
-      } catch (e) {
-        if (!window.__zumiBridge) window.__zumiBridge = { outbox: [], inbox: [], inQueue: [] };
-        return window.__zumiBridge;
+      if (!window.__zumiLocalBridge) {
+        window.__zumiLocalBridge = { outbox: [], inbox: [], inQueue: [] };
       }
+      return window.__zumiLocalBridge;
     }
+
+    window.addEventListener("message", function(ev) {
+      var d = ev && ev.data;
+      if (d && d.__zumi_in__ === true && Array.isArray(d.msgs)) {
+        var st = getBridgeState();
+        st.inQueue.push.apply(st.inQueue, d.msgs);
+      }
+    });
 
     function sendZumiBridgeCmd(cmdObj) {
       try {
         var payloadStr = JSON.stringify(cmdObj);
-        var u = new URL(window.location.href);
-        u.searchParams.set("zcmd", payloadStr);
-        window.history.pushState({}, "", u.toString());
-        window.dispatchEvent(new PopStateEvent("popstate"));
+        window.parent.postMessage({ __zumi_bridge__: true, payload: payloadStr }, "*");
       } catch (err) {}
     }
+
 
     function openAndShareLesson() {
       const sel = document.getElementById('lessonSelect');
@@ -1526,21 +1525,12 @@ def _render_sala_webrtc_zumi(
             pump_js = """<script>
             (function(){
               var msgs = __IN_JSON__;
-              var targets = [window];
-              try {
-                if (window.parent && window.parent !== window) targets.push(window.parent);
-              } catch(e){}
-              targets.forEach(function(w){
+              var frames = document.querySelectorAll("iframe");
+              for (var i = 0; i < frames.length; i++) {
                 try {
-                  if (!w.__zumiBridge) {
-                    w.__zumiBridge = { outbox: [], inbox: [], inQueue: [] };
-                  }
-                  if (!w.__zumiBridge.inQueue) {
-                    w.__zumiBridge.inQueue = [];
-                  }
-                  w.__zumiBridge.inQueue.push.apply(w.__zumiBridge.inQueue, msgs);
-                } catch(e){}
-              });
+                  frames[i].contentWindow.postMessage({ __zumi_in__: true, msgs: msgs }, "*");
+                } catch(e) {}
+              }
             })();
             </script>""".replace("__IN_JSON__", in_json)
             if hasattr(st, "html"):
@@ -1549,6 +1539,7 @@ def _render_sala_webrtc_zumi(
                 components.html(pump_js, height=0)
 
     _zumi_python_pg_bridge()
+
 
  
  
