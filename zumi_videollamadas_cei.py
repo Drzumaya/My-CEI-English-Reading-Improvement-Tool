@@ -722,10 +722,13 @@ def limpiar_senales_sala_pg(codigo_sala: str, usuario: str) -> None:
 
 import os
 _ZUMI_BRIDGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "zumi_bridge_comp")
+if not os.path.isdir(_ZUMI_BRIDGE_DIR):
+    _ZUMI_BRIDGE_DIR = os.path.abspath("zumi_bridge_comp")
 if os.path.isdir(_ZUMI_BRIDGE_DIR):
     _zumi_native_bridge = components.declare_component("zumi_native_bridge", path=_ZUMI_BRIDGE_DIR)
 else:
     _zumi_native_bridge = None
+
 
 
 def _render_sala_webrtc_zumi(
@@ -799,14 +802,21 @@ def _render_sala_webrtc_zumi(
             ])
     except Exception:
         pass
-    try:
-        cf_servers = _obtener_ice_servers_cloudflare() or []
-        if isinstance(cf_servers, list) and cf_servers:
-            ice_servers_list = cf_servers + ice_servers_list
-    except Exception:
-        pass
-    ice_servers_json = json.dumps(ice_servers_list).replace("</", "<\\/")
-    lecciones_json = json.dumps(_cargar_lecciones_para_zumi_stage(usuario_filtro=nombre_participante)).replace("</", "<\\/")
+    lista_lecs = _cargar_lecciones_para_zumi_stage(usuario_filtro=nombre_participante) or []
+    if not lista_lecs:
+        lista_lecs = [{
+            "folio": "CEI-DEMO",
+            "label": "📘 Lección de Práctica CEI (Usa 'MOSTRAR MI PANEL EDUCATIVO' para cargar tus folios)",
+            "title": "Lección de Práctica CEI",
+            "text": "Welcome to Career English Institute (CEI). Click 'MOSTRAR MI PANEL EDUCATIVO' to open your full AI Lesson Generator, Reading, Audio & Quiz ecosystem.",
+        }]
+    lecciones_json = (
+        json.dumps(lista_lecs, ensure_ascii=False)
+        .replace("</", "<\\/")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
 
 
     zumi_html = r"""<!DOCTYPE html>
@@ -959,29 +969,68 @@ def _render_sala_webrtc_zumi(
     let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
     const pcs = {}, peerNames = {}, pendingIce = {}, seenSigIds = new Set();
 
-    function setPill(t, bg) { const p = document.getElementById('connPill'); if (p) { p.innerText = t; p.style.background = bg; } }
-    function addChat(s, t) { const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }
+    let zumiLocalBc = null;
+    try {
+      zumiLocalBc = new BroadcastChannel("cei_zumi_native_bus");
+      zumiLocalBc.onmessage = function(ev) {
+        var d = ev && ev.data;
+        if (d && d.__zumi_in__ === true && Array.isArray(d.msgs)) {
+          var st = getBridgeState();
+          st.inQueue.push.apply(st.inQueue, d.msgs);
+        }
+      };
+    } catch (e) {}
+
+    window.addEventListener("message", function(ev) {
+      var d = ev && ev.data;
+      if (d && d.__zumi_in__ === true && Array.isArray(d.msgs)) {
+        var st = getBridgeState();
+        st.inQueue.push.apply(st.inQueue, d.msgs);
+      }
+    });
+
+    function sendZumiBridgeCmd(cmdObj) {
+      var payloadStr = JSON.stringify(cmdObj);
+      var msg = { __zumi_bridge__: true, payload: payloadStr };
+      if (zumiLocalBc) {
+        try { zumiLocalBc.postMessage(msg); } catch (e0) {}
+      }
+      try {
+        var frames = window.parent.document.querySelectorAll("iframe");
+        for (var i = 0; i < frames.length; i++) {
+          if (frames[i].contentWindow !== window) {
+            frames[i].contentWindow.postMessage(msg, "*");
+          }
+        }
+      } catch (err) {}
+    }
+
+    function toggleStudentEcosystemPanel() {
+      var btn = document.getElementById("btnToggleEcoPanel");
+      if (btn) btn.innerText = "⏳ Abriendo Panel Educativo...";
+      sendZumiBridgeCmd({ type: "toggle_panel", ts: Date.now() });
+    }
 
     function populateLessons() {
       const sel = document.getElementById('lessonSelect');
-      const bar = document.getElementById('lessonBar');
       if (!sel) return;
       sel.innerHTML = '';
       if (!Array.isArray(LESSONS_DATA) || LESSONS_DATA.length === 0) {
         const opt = document.createElement('option');
         opt.value = '';
-        opt.textContent = 'Sin folios guardados en BD aún';
+        opt.textContent = 'Sin lecciones guardadas aún';
         sel.appendChild(opt);
         return;
       }
       LESSONS_DATA.forEach((item, idx) => {
         const opt = document.createElement('option');
         opt.value = String(idx);
-        opt.textContent = item.label || ('Lección ' + (idx + 1));
+        opt.textContent = item.label || item.title || ('Lección ' + (idx + 1));
         sel.appendChild(opt);
       });
-      if (bar) bar.style.display = 'flex';
     }
+
+    populateLessons();
 
     function toggleLessonBar(forceState) {
       const bar = document.getElementById('lessonBar');
@@ -1457,6 +1506,7 @@ def _render_sala_webrtc_zumi(
         .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
     )
     components.html(zumi_html, height=altura_px, scrolling=False)
+
 
 
 
