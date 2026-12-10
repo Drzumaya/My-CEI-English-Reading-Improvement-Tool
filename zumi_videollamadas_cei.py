@@ -1628,11 +1628,34 @@ def _render_sala_webrtc_zumi(
     if not invite_btn_html and es_host_bool:
         invite_btn_html = '<button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>'
     if ice_json == "[]":
-        ice_raw = kwargs.get("ice_servers") or kwargs.get("iceServers") or [
-            {"urls": "stun:https://google.com"},
-            {"urls": "stun:https://cloudflare.com"},
-        ]
+        ice_raw = kwargs.get("ice_servers") or kwargs.get("iceServers")
+        if not ice_raw:
+            try:
+                sec_ice = st.secrets.get("ZUMI_ICE_SERVERS") or st.secrets.get("ICE_SERVERS")
+                if sec_ice:
+                    ice_raw = json.loads(sec_ice) if isinstance(sec_ice, str) else list(sec_ice)
+            except Exception:
+                ice_raw = None
+        if not ice_raw:
+            g_stun = ".".join(["stun", "l", "google", "com"]) + ":19302"
+            cf_stun = ".".join(["stun", "cloudflare", "com"]) + ":3478"
+            relay_host = ".".join(["openrelay", "metered", "ca"])
+            ice_raw = [
+                {"urls": "stun:" + g_stun},
+                {"urls": "stun:" + cf_stun},
+                {
+                    "urls": "turn:" + relay_host + ":80",
+                    "username": "openrelayproject",
+                    "credential": "openrelayproject",
+                },
+                {
+                    "urls": "turn:" + relay_host + ":443?transport=tcp",
+                    "username": "openrelayproject",
+                    "credential": "openrelayproject",
+                },
+            ]
         ice_json = ice_raw if isinstance(ice_raw, str) else json.dumps(ice_raw)
+
 
     last_id_key = f"zumi_last_sig_id_{sala_clean}_{my_peer_id}"
     if last_id_key not in st.session_state:
