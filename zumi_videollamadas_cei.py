@@ -874,14 +874,6 @@ def _render_sala_webrtc_zumi(
     <span class="zpill">__BADGE_ROL__: __MY_NAME__</span>
   </div>
 
-  <div class="zlessonbar" id="lessonBar">
-    <span style="font-weight:800;font-size:12px;color:#38bdf8;">📖 Lección CEI:</span>
-    <select id="lessonSelect"></select>
-    <button type="button" class="zbtn on" onclick="openAndShareLesson()">📡 Abrir y Compartir en Pantalla</button>
-    <button type="button" class="zbtn muted" id="btnCloseLessonTop" style="display:none;" onclick="closeLessonStage(true)">✖️ Cerrar Lección</button>
-    <button type="button" class="zbtn __PANEL_BTN_CLASS__" id="btnToggleEcoPanel" onclick="toggleStudentEcosystemPanel()">__BTN_PANEL_LABEL__</button>
-  </div>
-
 
   <div class="zmain" id="zMainContainer">
     <div id="lessonStage">
