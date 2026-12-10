@@ -382,6 +382,10 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
     rows_out = []
     max_id = last_id
     try:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -453,6 +457,7 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
             conn.close()
         except Exception:
             pass
+
 
 
 def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
