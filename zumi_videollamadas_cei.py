@@ -1043,18 +1043,11 @@ def _render_sala_webrtc_zumi(
     function sendZumiBridgeCmd(cmdObj) {
       try {
         var payloadStr = JSON.stringify(cmdObj);
-        var p = window.parent;
-        if (!p.__zumiBridge) p.__zumiBridge = { outbox: [], inbox: [], inQueue: [] };
-        p.__zumiBridge.lastCmd = payloadStr;
-        var u = new URL(p.location.href);
+        var u = new URL(window.location.href);
         u.searchParams.set("zcmd", payloadStr);
-        p.history.replaceState({}, "", u.toString());
-        p.dispatchEvent(new PopStateEvent("popstate"));
+        window.history.pushState({}, "", u.toString());
+        window.dispatchEvent(new PopStateEvent("popstate"));
       } catch (err) {}
-    }
-
-    function toggleStudentEcosystemPanel() {
-      sendZumiBridgeCmd({ type: "toggle_panel", ts: Date.now() });
     }
 
     function openAndShareLesson() {
@@ -1466,7 +1459,15 @@ def _render_sala_webrtc_zumi(
         .replace("__BTN_PANEL_LABEL__", lbl_panel_interno)
         .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
     )
-    components.html(zumi_html, height=altura_px, scrolling=False)
+    st.markdown(
+        f"<style>#zMainContainer {{ height: {max(240, altura_px - 115)}px !important; }}</style>",
+        unsafe_allow_html=True,
+    )
+    if hasattr(st, "html"):
+        st.html(zumi_html, unsafe_allow_javascript=True)
+    else:
+        components.html(zumi_html, height=altura_px, scrolling=False)
+
 
     @st.fragment(run_every=1.2)
     def _zumi_python_pg_bridge():
@@ -1525,18 +1526,27 @@ def _render_sala_webrtc_zumi(
             pump_js = """<script>
             (function(){
               var msgs = __IN_JSON__;
+              var targets = [window];
               try {
-                if (!window.parent.__zumiBridge) {
-                  window.parent.__zumiBridge = { outbox: [], inbox: [], inQueue: [] };
-                }
-                if (!window.parent.__zumiBridge.inQueue) {
-                  window.parent.__zumiBridge.inQueue = [];
-                }
-                window.parent.__zumiBridge.inQueue.push.apply(window.parent.__zumiBridge.inQueue, msgs);
+                if (window.parent && window.parent !== window) targets.push(window.parent);
               } catch(e){}
+              targets.forEach(function(w){
+                try {
+                  if (!w.__zumiBridge) {
+                    w.__zumiBridge = { outbox: [], inbox: [], inQueue: [] };
+                  }
+                  if (!w.__zumiBridge.inQueue) {
+                    w.__zumiBridge.inQueue = [];
+                  }
+                  w.__zumiBridge.inQueue.push.apply(w.__zumiBridge.inQueue, msgs);
+                } catch(e){}
+              });
             })();
             </script>""".replace("__IN_JSON__", in_json)
-            components.html(pump_js, height=0)
+            if hasattr(st, "html"):
+                st.html(pump_js, unsafe_allow_javascript=True)
+            else:
+                components.html(pump_js, height=0)
 
     _zumi_python_pg_bridge()
 
