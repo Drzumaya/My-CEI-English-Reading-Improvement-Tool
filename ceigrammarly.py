@@ -2346,12 +2346,24 @@ def create_official_gradebook_pdf(student_name: str, gb_data: dict, topic_filter
         temas_pdf = [t for t in temas_pdf if t["Grammar Topic"] == topic_filter]
 
     for t_row in temas_pdf:
-        pdf.cell(124, 5.8, clean_pdf_text(t_row["Grammar Topic"])[:68], align="L")
-        pdf.cell(18, 5.8, str(t_row["Lecciones"]), align="C")
-        pdf.cell(22, 5.8, f"{t_row['Dominio (%)']}%", align="C")
-        pdf.cell(22, 5.8, clean_pdf_text(t_row["Estatus"]), align="C", new_x="LMARGIN", new_y="NEXT")
+        tema_txt = str(t_row.get("Grammar Topic") or t_row.get("Tema") or "Tema CEFR")
+        lecs_val = str(t_row.get("Lecciones") or t_row.get("Actividades") or 0)
+        dom_val = t_row.get("Dominio (%)") if t_row.get("Dominio (%)") is not None else t_row.get("Porcentaje", 0)
+        try:
+            dom_num = float(dom_val or 0)
+        except Exception:
+            dom_num = 0.0
+        estatus_val = str(
+            t_row.get("Estatus")
+            or ("Aprobado" if dom_num >= 70 else "En Proceso")
+        )
+        pdf.cell(124, 5.8, clean_pdf_text(tema_txt)[:68], align="L")
+        pdf.cell(18, 5.8, lecs_val, align="C")
+        pdf.cell(22, 5.8, f"{dom_val}%", align="C")
+        pdf.cell(22, 5.8, clean_pdf_text(estatus_val), align="C", new_x="LMARGIN", new_y="NEXT")
     pdf.line(12, pdf.get_y(), 198, pdf.get_y())
     pdf.ln(4.5)
+
 
     # TABLA 3: ARCHIVO CRONOLÓGICO CON QUIZ (35%), AUDIO (25%), VIDEO (25%) Y RESUMEN (15%)
     pdf.set_font("Times", "B", 10.5)
