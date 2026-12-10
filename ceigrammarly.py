@@ -1134,31 +1134,28 @@ def save_quiz_and_best_score_pg(folio: str, nota_actual: str, quiz_items: list, 
 
     with pg_session(dict_rows=True) as cur:
         cur.execute("""
-            SELECT id, best_quiz_score, best_quiz_numeric, usuario
+            SELECT folio, best_quiz_score, best_quiz_numeric
             FROM lessons_folios
             WHERE UPPER(TRIM(folio)) = %s
-            ORDER BY id DESC LIMIT 1;
+            LIMIT 1;
         """, (f_clean,))
         row = cur.fetchone()
 
-        # Si el folio aún no existía en lessons_folios, crearlo automáticamente para este estudiante
+        # Si el folio aún no existía en lessons_folios, crearlo automáticamente
         if not row:
-            tema_act = str(st.session_state.get("grammar_topic") or st.session_state.get("last_topic") or "Lección CEI").strip()
-            cefr_act = str(st.session_state.get("selected_cefr") or "B1").strip()
-            texto_act = str(st.session_state.get("generated_text") or "").strip()
             cur.execute("""
                 INSERT INTO lessons_folios (
-                    folio, usuario, tema, nivel_cefr, texto,
-                    quiz_data, best_quiz_score, best_quiz_numeric, best_quiz_answers,
-                    created_at, updated_at
+                    folio, quiz_data, best_quiz_score, best_quiz_numeric, best_quiz_answers, updated_at
                 )
-                VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s::jsonb, NOW(), NOW());
+                VALUES (%s, %s::jsonb, %s, %s, %s::jsonb, NOW())
+                ON CONFLICT (folio) DO UPDATE SET
+                    quiz_data = EXCLUDED.quiz_data,
+                    best_quiz_score = COALESCE(EXCLUDED.best_quiz_score, lessons_folios.best_quiz_score),
+                    best_quiz_numeric = GREATEST(COALESCE(lessons_folios.best_quiz_numeric, -1), COALESCE(EXCLUDED.best_quiz_numeric, -1)),
+                    best_quiz_answers = COALESCE(EXCLUDED.best_quiz_answers, lessons_folios.best_quiz_answers),
+                    updated_at = NOW();
             """, (
                 f_clean,
-                usr_est,
-                tema_act,
-                cefr_act,
-                texto_act,
                 quiz_json_str,
                 nota_actual if new_num >= 0 else None,
                 new_num if new_num >= 0 else None,
@@ -1173,46 +1170,6 @@ def save_quiz_and_best_score_pg(folio: str, nota_actual: str, quiz_items: list, 
                 return True, f"🏆 ¡Calificación guardada en Supabase para `{f_clean}`: **{nota_actual}**!", nota_actual
             return False, "", ""
 
-        # Si el folio pertenecía a un docente/plantilla y ahora lo resolvió un estudiante, crear/clonar copia para el estudiante
-        dueno_folio = str(row.get("usuario") or "").strip()
-        if usr_est and dueno_folio and dueno_folio.lower() != usr_est.lower():
-            cur.execute("""
-                SELECT id, best_quiz_score, best_quiz_numeric
-                FROM lessons_folios
-                WHERE UPPER(TRIM(folio)) = %s AND LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
-                LIMIT 1;
-            """, (f_clean, usr_est))
-            row_est = cur.fetchone()
-            if not row_est:
-                tema_act = str(st.session_state.get("grammar_topic") or "Lección CEI").strip()
-                cefr_act = str(st.session_state.get("selected_cefr") or "B1").strip()
-                texto_act = str(st.session_state.get("generated_text") or "").strip()
-                cur.execute("""
-                    INSERT INTO lessons_folios (
-                        folio, usuario, tema, nivel_cefr, texto,
-                        quiz_data, best_quiz_score, best_quiz_numeric, best_quiz_answers,
-                        created_at, updated_at
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s::jsonb, NOW(), NOW());
-                """, (
-                    f_clean,
-                    usr_est,
-                    tema_act,
-                    cefr_act,
-                    texto_act,
-                    quiz_json_str,
-                    nota_actual if new_num >= 0 else None,
-                    new_num if new_num >= 0 else None,
-                    ans_json_str,
-                ))
-                try:
-                    load_lessons_history_pg.clear()
-                    fetch_student_gradebook_pg.clear()
-                except Exception:
-                    pass
-                return True, f"🏆 ¡Calificación registrada en tu historial (`{f_clean}`): **{nota_actual}**!", nota_actual
-            row = row_est
-
         prev_best_str = str(row.get("best_quiz_score") or "").strip()
         prev_num = float(row["best_quiz_numeric"]) if row.get("best_quiz_numeric") is not None else _extract_numeric_score(prev_best_str)
 
@@ -1220,8 +1177,8 @@ def save_quiz_and_best_score_pg(folio: str, nota_actual: str, quiz_items: list, 
             cur.execute("""
                 UPDATE lessons_folios
                 SET quiz_data = %s::jsonb, updated_at = NOW()
-                WHERE id = %s;
-            """, (quiz_json_str, row["id"]))
+                WHERE UPPER(TRIM(folio)) = %s;
+            """, (quiz_json_str, f_clean))
             try:
                 load_lessons_history_pg.clear()
                 fetch_student_gradebook_pg.clear()
@@ -1237,13 +1194,13 @@ def save_quiz_and_best_score_pg(folio: str, nota_actual: str, quiz_items: list, 
                     best_quiz_numeric = %s,
                     best_quiz_answers = %s::jsonb,
                     updated_at = NOW()
-                WHERE id = %s;
+                WHERE UPPER(TRIM(folio)) = %s;
             """, (
                 quiz_json_str,
                 nota_actual,
                 new_num,
                 ans_json_str,
-                row["id"],
+                f_clean,
             ))
             try:
                 load_lessons_history_pg.clear()
@@ -1259,12 +1216,6 @@ def save_quiz_and_best_score_pg(folio: str, nota_actual: str, quiz_items: list, 
 
 def save_best_speaking_pg(folio: str, score_pct: int):
     f_clean = str(folio or st.session_state.get("current_folio") or "").strip().upper()
-    usr_est = str(
-        st.session_state.get("current_user")
-        or st.session_state.get("usuario")
-        or ""
-    ).strip()
-
     if not f_clean:
         f_clean = f"CEI-{datetime.now(ZoneInfo('America/Hermosillo')).strftime('%Y%m%d-%H%M%S')}"
         st.session_state["current_folio"] = f_clean
@@ -1275,54 +1226,33 @@ def save_best_speaking_pg(folio: str, score_pct: int):
         eval_json = json.dumps(eval_obj, ensure_ascii=False) if isinstance(eval_obj, dict) else "{}"
 
         with pg_session(dict_rows=True) as cur:
-            # 1. Buscar fila existente del estudiante para este folio
-            if usr_est:
-                cur.execute("""
-                    SELECT id, best_speaking_score
-                    FROM lessons_folios
-                    WHERE UPPER(TRIM(folio)) = %s
-                      AND LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
-                    LIMIT 1;
-                """, (f_clean, usr_est))
-                row_est = cur.fetchone()
-            else:
-                cur.execute("""
-                    SELECT id, best_speaking_score
-                    FROM lessons_folios
-                    WHERE UPPER(TRIM(folio)) = %s
-                    ORDER BY id DESC LIMIT 1;
-                """, (f_clean,))
-                row_est = cur.fetchone()
+            cur.execute("""
+                SELECT folio, best_speaking_score
+                FROM lessons_folios
+                WHERE UPPER(TRIM(folio)) = %s
+                LIMIT 1;
+            """, (f_clean,))
+            row_f = cur.fetchone()
 
-            if row_est:
+            if row_f:
                 cur.execute("""
                     UPDATE lessons_folios
                     SET best_speaking_score = GREATEST(COALESCE(best_speaking_score, -1), %s),
                         speaking_eval_json = COALESCE(%s::jsonb, speaking_eval_json),
                         updated_at = NOW()
-                    WHERE id = %s;
-                """, (score_val, eval_json, row_est["id"]))
+                    WHERE UPPER(TRIM(folio)) = %s;
+                """, (score_val, eval_json, f_clean))
             else:
-                # 2. Si no existía fila del estudiante para este folio, crearla automáticamente
-                tema_act = str(st.session_state.get("grammar_topic") or st.session_state.get("last_topic") or "Lección CEI").strip()
-                cefr_act = str(st.session_state.get("selected_cefr") or "B1").strip()
-                texto_act = str(st.session_state.get("generated_text") or "").strip()
                 cur.execute("""
                     INSERT INTO lessons_folios (
-                        folio, usuario, tema, nivel_cefr, texto,
-                        best_speaking_score, speaking_eval_json,
-                        created_at, updated_at
+                        folio, best_speaking_score, speaking_eval_json, updated_at
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, NOW(), NOW());
-                """, (
-                    f_clean,
-                    usr_est,
-                    tema_act,
-                    cefr_act,
-                    texto_act,
-                    score_val,
-                    eval_json,
-                ))
+                    VALUES (%s, %s, %s::jsonb, NOW())
+                    ON CONFLICT (folio) DO UPDATE SET
+                        best_speaking_score = GREATEST(COALESCE(lessons_folios.best_speaking_score, -1), EXCLUDED.best_speaking_score),
+                        speaking_eval_json = COALESCE(EXCLUDED.speaking_eval_json, lessons_folios.speaking_eval_json),
+                        updated_at = NOW();
+                """, (f_clean, score_val, eval_json))
 
         try:
             load_lessons_history_pg.clear()
@@ -1331,6 +1261,7 @@ def save_best_speaking_pg(folio: str, score_pct: int):
             pass
     except Exception as _e_sp:
         st.warning(f"⚠️ No se pudo guardar la calificación de Speaking/Audio: {_e_sp}")
+
 
 
 
