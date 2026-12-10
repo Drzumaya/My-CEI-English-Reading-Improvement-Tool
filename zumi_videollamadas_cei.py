@@ -2091,8 +2091,15 @@ def _render_sala_webrtc_zumi(
 
     @st.fragment(run_every=1.0)
     def _zumi_python_pg_bridge():
-        box_key = f"zumi_bridge_io_{my_peer_id}"
-        raw_val = st.text_area("zumi_bridge_io", value="", key=box_key, height=68, label_visibility="collapsed")
+        raw_val = ""
+        try:
+            qp_raw = st.query_params.get("zsig", "")
+            if isinstance(qp_raw, list):
+                qp_raw = qp_raw[0] if qp_raw else ""
+            raw_val = str(qp_raw or "")
+        except Exception:
+            raw_val = ""
+
         incoming_rows, new_last_id, pg_status = _zumi_pg_bridge_sync(
             sala_clean=sala_clean,
             my_peer_id=my_peer_id,
@@ -2108,28 +2115,16 @@ def _render_sala_webrtc_zumi(
             f"p.__zumiBridge.pg={pg_status_js};"
             f"const inc={in_json};"
             "if(Array.isArray(inc))for(const it of inc)p.__zumiBridge.inbox.push(it);"
-            "const out=p.__zumiBridge.outbox.splice(0,25);"
-            "const ta=p.document.querySelector('textarea[aria-label=\"zumi_bridge_io\"]');"
-            "if(ta){"
-            "const wrap=ta.closest('[data-testid=\"stTextArea\"]')||ta.parentElement;"
-            "if(wrap)wrap.style.cssText='position:fixed;left:-9999px;top:0;width:120px;height:40px;opacity:0.01;pointer-events:none;';"
-            "const nv=out.length>0?JSON.stringify(out):'';"
-            "if(ta.value!==nv){"
-            "const prevFocus=p.document.activeElement;"
-            "const s=Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set;"
-            "s.call(ta,nv);"
-            "ta.dispatchEvent(new Event('input',{bubbles:true}));"
-            "ta.dispatchEvent(new Event('change',{bubbles:true}));"
-            "ta.dispatchEvent(new FocusEvent('blur',{bubbles:true}));"
-            "if(prevFocus&&typeof prevFocus.focus==='function')prevFocus.focus();"
-            "}}"
+            "const out=p.__zumiBridge.outbox.splice(0,15);"
+            "const u=new URL(p.location.href);"
+            "if(out.length>0){u.searchParams.set('zsig',JSON.stringify(out));}"
+            "else{u.searchParams.delete('zsig');}"
+            "p.history.replaceState(null,'',u.toString());"
             "}catch(e){}})();</script>"
         )
         components.html(pump_js, height=0)
 
     _zumi_python_pg_bridge()
-
-
 
 
 def render_centro_zumi_cei(
