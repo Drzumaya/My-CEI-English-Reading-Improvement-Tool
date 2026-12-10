@@ -1668,6 +1668,10 @@ def _render_sala_webrtc_zumi(
     <button type="button" class="zbtn hangup" onclick="hangUp()">📵 Salir</button>
   </div>
   <script>
+    window.onerror = function(msg, url, line) {
+      var p = document.getElementById('connPill');
+      if (p) { p.innerText = '⚠️ JS L' + line + ': ' + msg; p.style.background = '#dc2626'; }
+    };
     const SALA_ID = '__SALA__';
     const MY_ID = '__MY_ID__';
     const IS_HOST = __IS_HOST__;
