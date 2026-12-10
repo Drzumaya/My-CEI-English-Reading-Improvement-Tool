@@ -1340,18 +1340,20 @@ def leer_senales_webrtc_pg(
           try { pcs[m.from].close(); } catch (e) {}
           delete pcs[m.from];
         }
-        setPill('🔄 Recibiendo enlace...', '#0284c7');
+        setPill('🔄 Recibiendo oferta...', '#0284c7');
         const pc = createPeerConn(m.from);
         await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
         await flushIce(m.from);
         const ans = await pc.createAnswer();
         await pc.setLocalDescription(ans);
         postSignal({ type: 'answer', to: m.from, sdp: ans });
+        setPill('🔄 Answer enviado → ' + m.from.slice(0, 6), '#0284c7');
       } else if (m.type === 'answer' && m.to === MY_ID) {
         const pc = pcs[m.from];
         if (pc && !pc.remoteDescription) {
           await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
           await flushIce(m.from);
+          setPill('🔄 Answer recibido, negociando ICE...', '#0284c7');
         }
       } else if (m.type === 'ice' && m.to === MY_ID && m.candidate) {
         if (!pendingIce[m.from]) pendingIce[m.from] = [];
@@ -1373,6 +1375,7 @@ def leer_senales_webrtc_pg(
         dropRemote(m.from);
       }
     }
+
 
     async function initRoom() {
       populateLessons();
