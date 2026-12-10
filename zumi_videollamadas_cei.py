@@ -1440,7 +1440,7 @@ def leer_senales_webrtc_pg(
 
 
     async function initRoom() {
-      populateLessons();
+      if (typeof populateLessons === 'function') populateLessons();
       try {
         localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
         document.getElementById('localVideo').srcObject = localStream;
@@ -1449,13 +1449,32 @@ def leer_senales_webrtc_pg(
           localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
           document.getElementById('localVideo').srcObject = localStream;
         } catch (e2) {
-          const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; localStream = cv.captureStream(5);
+          const cv = document.createElement('canvas');
+          cv.width = 640;
+          cv.height = 360;
+          localStream = cv.captureStream(5);
         }
       }
-      startWssChannel();
+      if (typeof startWssChannel === 'function') startWssChannel();
       setInterval(pollSignals, 400);
-      setInterval(() => { if (Object.keys(pcs).length === 0) postSignal({ type: 'join' }); }, 8000);
+
+      if (IS_HOST) {
+        setPill('🟢 Sala Abierta (Anfitrión ' + MY_ID.slice(0, 6) + ')', '#16a34a');
+        postSignal({ type: 'join' });
+        setInterval(() => {
+          if (Object.keys(pcs).length === 0) postSignal({ type: 'join' });
+        }, 8000);
+      } else {
+        const wo = document.getElementById('waitingOverlay');
+        if (wo) wo.style.display = 'flex';
+        setPill('⏳ Esperando admisión (' + MY_ID.slice(0, 6) + ')', '#d97706');
+        postSignal({ type: 'knock' });
+        setInterval(() => {
+          if (!admitted) postSignal({ type: 'knock' });
+        }, 4000);
+      }
     }
+
 
     function toggleMic() { if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }
     function toggleCam() { if (!localStream) return; camOn = !camOn; localStream.getVideoTracks().forEach(t => t.enabled = camOn); const b = document.getElementById('btnCam'); b.innerText = camOn ? '📷 Cámara' : '🚫 Off'; b.classList.toggle('muted', !camOn); }
