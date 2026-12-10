@@ -1024,10 +1024,25 @@ def _render_sala_webrtc_zumi(
       }
     });
 
+    let zumiLocalBc = null;
+    try {
+      zumiLocalBc = new BroadcastChannel("cei_zumi_native_bus");
+      zumiLocalBc.onmessage = function(ev) {
+        var d = ev && ev.data;
+        if (d && d.__zumi_in__ === true && Array.isArray(d.msgs)) {
+          var st = getBridgeState();
+          st.inQueue.push.apply(st.inQueue, d.msgs);
+        }
+      };
+    } catch (e) {}
+
     function sendZumiBridgeCmd(cmdObj) {
       try {
         var payloadStr = JSON.stringify(cmdObj);
         var msg = { __zumi_bridge__: true, payload: payloadStr };
+        if (zumiLocalBc) {
+          try { zumiLocalBc.postMessage(msg); } catch (e0) {}
+        }
         var frames = window.parent.document.querySelectorAll("iframe");
         for (var i = 0; i < frames.length; i++) {
           if (frames[i].contentWindow !== window) {
