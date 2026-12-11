@@ -1544,100 +1544,124 @@ def _render_sala_webrtc_zumi(
             except Exception:
                 pass
 
-        incoming_rows, new_last_id, _ = _zumi_pg_bridge_sync(
-            sala_clean=sala_b,
-            my_peer_id=pid_b,
-            outbox_json=json.dumps(out_packets) if out_packets else "",
-            last_id=int(st.session_state.get(lid_key_b, 0)),
-        )
-        st.session_state[lid_key_b] = new_last_id
-        in_json = json.dumps(incoming_rows).replace("</", "<\\/")
-        pump_js = f"""<script>
-        (function() {{
-          try {{
-            const p = window.parent;
-            if (!p.__zumiBusReady) {{
-              p.__zumiBusReady = true;
-              p.__zumiPendingOut = [];
-              try {{
-                const bc = new BroadcastChannel("cei_zumi_native_bus");
-                p.__zumiBcRef = bc;
-                bc.onmessage = function(ev) {{
-                  const d = ev && ev.data;
-                  if (d && d.__zumi_bridge__ && d.payload) {{
-                    try {{ p.__zumiPendingOut.push(JSON.parse(d.payload)); }} catch (e0) {{}}
-                  }}
-                }};
-              }} catch (e1) {{}}
-              p.addEventListener("message", function(ev) {{
-                const d = ev && ev.data;
-                if (d && d.__zumi_bridge__ && d.payload) {{
-                  try {{ p.__zumiPendingOut.push(JSON.parse(d.payload)); }} catch (e2) {{}}
-                }}
-              }});
-            }}
-            if (!p.__zumiWinListenerReady) {{
-              p.__zumiWinListenerReady = true;
-              const _applyParentWinMode = function(mode) {{
-                p.document.querySelectorAll("iframe").forEach(function(fr) {{
-                  if ((fr.height && Number(fr.height) >= 200) || fr.style.position === "fixed") {{
-                    if (mode === "max") {{
-                      fr.style.cssText = "position:fixed !important;inset:0 !important;width:100vw !important;height:100vh !important;z-index:999999 !important;border:none !important;border-radius:0 !important;background:#0b1120 !important;";
-                    }} else if (mode === "min") {{
-                      fr.style.cssText = "position:fixed !important;bottom:14px !important;right:14px !important;width:340px !important;height:215px !important;z-index:999999 !important;border:2px solid #38bdf8 !important;border-radius:14px !important;box-shadow:0 14px 36px rgba(0,0,0,0.65) !important;background:#0b1120 !important;";
-                    }} else {{
-                      fr.style.cssText = "width:100%;height:680px;border:none;border-radius:12px;";
-                    }}
-                  }}
-                }});
-              }};
-              p.addEventListener("message", function(ev) {{
-                if (ev && ev.data && ev.data.__zumi_win_mode__) _applyParentWinMode(ev.data.__zumi_win_mode__);
-              }});
-              try {{
-                const bcW = new BroadcastChannel("cei_zumi_native_bus");
-                bcW.onmessage = function(ev) {{
-                  if (ev && ev.data && ev.data.__zumi_win_mode__) _applyParentWinMode(ev.data.__zumi_win_mode__);
-                }};
-              }} catch (eW) {{}}
-            }}
-            const inc = {in_json};
-            if (Array.isArray(inc) && inc.length > 0) {{
-              const msgIn = {{ __zumi_in__: true, msgs: inc }};
-              if (p.__zumiBcRef) {{
-                try {{ p.__zumiBcRef.postMessage(msgIn); }} catch (e3) {{}}
-              }}
-              p.document.querySelectorAll("iframe").forEach(function(fr) {{
-                try {{ fr.contentWindow.postMessage(msgIn, "*"); }} catch (e4) {{}}
-              }});
-            }}
-            const out = (p.__zumiPendingOut || []).splice(0, 35);
-            const inp = p.document.querySelector('input[aria-label="zumi_bridge_io"]');
-            if (inp) {{
-              inp.style.display = 'none';
-              if (inp.parentElement) inp.parentElement.style.display = 'none';
-              const nextVal = out.length > 0 ? JSON.stringify(out) : '';
-              if (inp.value !== nextVal) {{
-                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-                setter.call(inp, nextVal);
-                inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
-              }}
-            }}
-          }} catch (e) {{}}
-        }})();
-        </script>"""
-        if hasattr(st, "iframe"):
-            st.iframe(pump_js, height=1)
-        else:
-            components.html(pump_js, height=0)
+        for pkt in out_packets:
+            try:
+                _pg_sig_enviar(
+                    sala_b,
+                    str(pkt.get("from") or pid_b),
+                    str(pkt.get("to") or "ALL"),
+                    str(pkt.get("type") or "signal"),
+                    pkt.get("payload") if isinstance(pkt.get("payload"), dict) else {},
+                )
+            except Exception:
+                pass
 
+        last_id = int(st.session_state.get(lid_key_b, 0) or 0)
+        in_msgs, new_last_id = _pg_sig_leer(sala_b, pid_b, last_id)
+        if new_last_id > last_id:
+            st.session_state[lid_key_b] = new_last_id
+
+        payload_json = json.dumps(in_msgs, ensure_ascii=False)
+        pump_js = f"""
+        <script>
+        (function(){{
+            const P = window.parent;
+            const PID = {json.dumps(pid_b)};
+            const SALA = {json.dumps(sala_b)};
+            const IS_MOD = {"true" if es_moderador else "false"};
+            const MY_NAME = {json.dumps(str(nombre_usuario or "Participante"))};
+            P.__zumiOut = P.__zumiOut || [];
+            P.__zumiIn = P.__zumiIn || [];
+            const incoming = {payload_json};
+            if (Array.isArray(incoming) && incoming.length > 0) {{
+                P.__zumiIn.push(...incoming);
+            }}
+
+            function attachDirectBridge() {{
+                const frames = P.document.querySelectorAll('iframe');
+                for (const fr of frames) {{
+                    try {{
+                        const w = fr.contentWindow;
+                        if (!w || w === window || !w.document || !w.document.getElementById('zumi-root')) continue;
+                        if (!w.__zumiDirectHooked) {{
+                            w.__zumiDirectHooked = true;
+                            const origSend = w.sendSig;
+                            w.sendSig = function(to, type, payload) {{
+                                P.__zumiOut.push({{ from: PID, to: to || 'ALL', type: type, payload: payload || {{}} }});
+                                if (typeof origSend === 'function') {{
+                                    try {{ origSend(to, type, payload); }} catch(e) {{}}
+                                }}
+                            }};
+                            if (!IS_MOD && !w.__zumiKnocked) {{
+                                w.__zumiKnocked = true;
+                                P.__zumiOut.push({{ from: PID, to: 'ALL', type: 'knock', payload: {{ name: MY_NAME, role: 'student' }} }});
+                                const st = w.document.getElementById('statusBadge');
+                                if (st) st.textContent = '⏳ En Sala de Espera...';
+                            }} else if (IS_MOD && !w.__zumiModReady) {{
+                                w.__zumiModReady = true;
+                                P.__zumiOut.push({{ from: PID, to: 'ALL', type: 'join', payload: {{ name: MY_NAME, isMod: true }} }});
+                                const st = w.document.getElementById('statusBadge');
+                                if (st) st.textContent = '🟢 Aula lista (Esperando alumnos)';
+                            }}
+                        }}
+                        while (P.__zumiIn.length > 0) {{
+                            const msg = P.__zumiIn.shift();
+                            if (!msg || msg.from === PID) continue;
+                            if (msg.type === 'knock' && IS_MOD) {{
+                                let bar = w.document.getElementById('zumiWaitBar');
+                                if (!bar) {{
+                                    bar = w.document.createElement('div');
+                                    bar.id = 'zumiWaitBar';
+                                    bar.style.cssText = 'position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:99999;background:#1e293b;color:#fff;padding:12px 18px;border-radius:14px;border:1px solid #38bdf8;box-shadow:0 10px 25px rgba(0,0,0,.6);display:flex;align-items:center;gap:12px;font-family:sans-serif;font-size:14px;';
+                                    w.document.body.appendChild(bar);
+                                }}
+                                const guestName = (msg.payload && msg.payload.name) ? msg.payload.name : 'Invitado';
+                                bar.innerHTML = '<span>🚪 <b>' + guestName + '</b> espera en la sala</span>' +
+                                    '<button id="btnAdmitZ" style="background:#22c55e;color:#fff;border:none;padding:6px 12px;border-radius:8px;font-weight:700;cursor:pointer;">Admitir</button>' +
+                                    '<button id="btnDenyZ" style="background:#ef4444;color:#fff;border:none;padding:6px 12px;border-radius:8px;font-weight:700;cursor:pointer;">Rechazar</button>';
+                                bar.querySelector('#btnAdmitZ').onclick = function() {{
+                                    P.__zumiOut.push({{ from: PID, to: msg.from, type: 'admit', payload: {{ hostName: MY_NAME }} }});
+                                    P.__zumiOut.push({{ from: PID, to: msg.from, type: 'join', payload: {{ name: MY_NAME, isMod: true }} }});
+                                    bar.remove();
+                                }};
+                                bar.querySelector('#btnDenyZ').onclick = function() {{
+                                    P.__zumiOut.push({{ from: PID, to: msg.from, type: 'deny', payload: {{}} }});
+                                    bar.remove();
+                                }};
+                            }} else if (msg.type === 'admit' && !IS_MOD) {{
+                                const st = w.document.getElementById('statusBadge');
+                                if (st) st.textContent = '🟢 Admitido en aula';
+                                P.__zumiOut.push({{ from: PID, to: 'ALL', type: 'join', payload: {{ name: MY_NAME, isMod: false }} }});
+                            }} else if (msg.type === 'deny' && !IS_MOD) {{
+                                const st = w.document.getElementById('statusBadge');
+                                if (st) st.textContent = '🚫 Acceso denegado por el anfitrión';
+                            }} else if (typeof w.processMsg === 'function') {{
+                                w.processMsg(msg);
+                            }}
+                        }}
+                    }} catch(e) {{}}
+                }}
+            }}
+            attachDirectBridge();
+
+            const inp = P.document.querySelector('input[aria-label="zumi_bridge_io"]');
+            if (inp) {{
+                const outStr = P.__zumiOut.length > 0 ? JSON.stringify(P.__zumiOut.splice(0, P.__zumiOut.length)) : "";
+                if (inp.value !== outStr) {{
+                    const setter = Object.getOwnPropertyDescriptor(P.HTMLInputElement.prototype, 'value').set;
+                    setter.call(inp, outStr);
+                    inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                    inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                }}
+            }}
+        }})();
+        </script>
+        """
+        st.iframe(pump_js, height=1)
 
     _zumi_python_pg_bridge()
 
 
-
-# L1.
 def render_centro_zumi_cei(
     usuario_actual: str,
     rol_actual: str = "Estudiante",
@@ -1767,7 +1791,7 @@ def render_centro_zumi_cei(
                     width="stretch",
                     key="btn_dl_qr_zumi_png",
                 )
-    # L2.
+                
     sala_url_param = str(st.query_params.get("zumi_sala") or "").strip()
     if sala_url_param and not st.session_state.get("zumi_sala_activa"):
         st.session_state["zumi_sala_activa"] = sala_url_param
@@ -1836,7 +1860,6 @@ def render_centro_zumi_cei(
             except Exception:
                 pass
 
-    # L3.
     c_u1, c_u2, c_u3 = st.columns([2.2, 1.0, 1.0])
     opciones_salas = {
         f"[{s['nivel']}] {s['titulo']} — Prof. {s['docente']} ({s['codigo']})": s["codigo"]
