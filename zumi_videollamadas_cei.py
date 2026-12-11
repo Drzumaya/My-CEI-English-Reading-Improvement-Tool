@@ -1540,24 +1540,30 @@ def _render_sala_webrtc_zumi(
                         if isinstance(entry, dict) and entry.get("type") == "send_batch" and isinstance(entry.get("items"), list):
                             out_packets.extend(entry["items"])
                         elif isinstance(entry, dict):
+                            if entry.get("to") == "ALL":
+                                entry["to"] = ""
                             out_packets.append(entry)
             except Exception:
                 pass
 
-        for pkt in out_packets:
-            try:
-                _pg_sig_enviar(
-                    sala_b,
-                    str(pkt.get("from") or pid_b),
-                    str(pkt.get("to") or "ALL"),
-                    str(pkt.get("type") or "signal"),
-                    pkt.get("payload") if isinstance(pkt.get("payload"), dict) else {},
-                )
-            except Exception:
-                pass
+        outbox_str = json.dumps(out_packets, ensure_ascii=False) if out_packets else ""
+        raw_in = _sync_zumi_signals_pg(
+            sala_b,
+            pid_b,
+            str(nombre_usuario or "Participante"),
+            bool(es_moderador),
+            outbox_json=outbox_str,
+        )
 
         last_id = int(st.session_state.get(lid_key_b, 0) or 0)
-        in_msgs, new_last_id = _pg_sig_leer(sala_b, pid_b, last_id)
+        in_msgs = []
+        new_last_id = last_id
+        for m in raw_in:
+            sid = int(m.get("_sig_id", 0) or 0)
+            if sid > last_id:
+                if sid > new_last_id:
+                    new_last_id = sid
+                in_msgs.append(m)
         if new_last_id > last_id:
             st.session_state[lid_key_b] = new_last_id
 
@@ -1567,7 +1573,6 @@ def _render_sala_webrtc_zumi(
         (function(){{
             const P = window.parent;
             const PID = {json.dumps(pid_b)};
-            const SALA = {json.dumps(sala_b)};
             const IS_MOD = {"true" if es_moderador else "false"};
             const MY_NAME = {json.dumps(str(nombre_usuario or "Participante"))};
             P.__zumiOut = P.__zumiOut || [];
@@ -1587,19 +1592,20 @@ def _render_sala_webrtc_zumi(
                             w.__zumiDirectHooked = true;
                             const origSend = w.sendSig;
                             w.sendSig = function(to, type, payload) {{
-                                P.__zumiOut.push({{ from: PID, to: to || 'ALL', type: type, payload: payload || {{}} }});
+                                const dest = (!to || to === 'ALL') ? '' : to;
+                                P.__zumiOut.push({{ from: PID, to: dest, type: type, payload: payload || {{}} }});
                                 if (typeof origSend === 'function') {{
                                     try {{ origSend(to, type, payload); }} catch(e) {{}}
                                 }}
                             }};
                             if (!IS_MOD && !w.__zumiKnocked) {{
                                 w.__zumiKnocked = true;
-                                P.__zumiOut.push({{ from: PID, to: 'ALL', type: 'knock', payload: {{ name: MY_NAME, role: 'student' }} }});
+                                P.__zumiOut.push({{ from: PID, to: '', type: 'knock', payload: {{ name: MY_NAME, role: 'student' }} }});
                                 const st = w.document.getElementById('statusBadge');
                                 if (st) st.textContent = '⏳ En Sala de Espera...';
                             }} else if (IS_MOD && !w.__zumiModReady) {{
                                 w.__zumiModReady = true;
-                                P.__zumiOut.push({{ from: PID, to: 'ALL', type: 'join', payload: {{ name: MY_NAME, isMod: true }} }});
+                                P.__zumiOut.push({{ from: PID, to: '', type: 'join', payload: {{ name: MY_NAME, isMod: true }} }});
                                 const st = w.document.getElementById('statusBadge');
                                 if (st) st.textContent = '🟢 Aula lista (Esperando alumnos)';
                             }}
@@ -1631,7 +1637,7 @@ def _render_sala_webrtc_zumi(
                             }} else if (msg.type === 'admit' && !IS_MOD) {{
                                 const st = w.document.getElementById('statusBadge');
                                 if (st) st.textContent = '🟢 Admitido en aula';
-                                P.__zumiOut.push({{ from: PID, to: 'ALL', type: 'join', payload: {{ name: MY_NAME, isMod: false }} }});
+                                P.__zumiOut.push({{ from: PID, to: '', type: 'join', payload: {{ name: MY_NAME, isMod: false }} }});
                             }} else if (msg.type === 'deny' && !IS_MOD) {{
                                 const st = w.document.getElementById('statusBadge');
                                 if (st) st.textContent = '🚫 Acceso denegado por el anfitrión';
@@ -1660,6 +1666,7 @@ def _render_sala_webrtc_zumi(
         st.iframe(pump_js, height=1)
 
     _zumi_python_pg_bridge()
+
 
 
 def render_centro_zumi_cei(
