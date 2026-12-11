@@ -675,8 +675,44 @@ def leer_senales_webrtc_pg(
         except Exception:
             pass
     return mensajes
+    
 
-    #8.
+def _render_sala_webrtc_zumi(
+    codigo_sala: str,
+    nombre_participante: str,
+    es_moderador: bool = False,
+    altura_px: int = 690,
+):
+    """Motor WebRTC Multi-Participante Nativo con Puente Python-PostgreSQL + Cloudflare TURN."""
+    sala_clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
+
+    peer_ss_key = f"zumi_fixed_peer_{sala_clean}_{es_moderador}"
+    if peer_ss_key not in st.session_state:
+        prefix_p = "host_" if es_moderador else "stu_"
+        st.session_state[peer_ss_key] = prefix_p + hashlib.sha256(
+            f"{nombre_participante}:{time.time()}:{os.urandom(4).hex()}".encode()
+        ).hexdigest()[:10]
+    my_peer_id = st.session_state[peer_ss_key]
+
+    last_id_key = f"zumi_last_sig_id_{my_peer_id}"
+    if last_id_key not in st.session_state:
+        st.session_state[last_id_key] = 0
+
+    user_esc = html_lib.escape(str(nombre_participante or "Participante CEI"), quote=True)
+    sala_esc = html_lib.escape(sala_clean, quote=True)
+    badge_rol = "🎓 Docente / Anfitrión CEI" if es_moderador else "👤 Estudiante CEI"
+    host_cls = "host" if es_moderador else ""
+    is_host_js = "true" if es_moderador else "false"
+    base_app, _ = _get_zumi_urls_from_secrets()
+    invite_url_esc = html_lib.escape(f"{base_app}/?zumi_sala={sala_clean}", quote=True)
+    invite_btn_html = (
+        '<button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>'
+        if es_moderador
+        else ""
+    )
+
+
+    # F8.
     g_stun = ".".join(["stun", "l", "google", "com"]) + ":19302"
     g_stun2 = ".".join(["stun1", "l", "google", "com"]) + ":19302"
     cf_stun = ".".join(["stun", "cloudflare", "com"]) + ":3478"
