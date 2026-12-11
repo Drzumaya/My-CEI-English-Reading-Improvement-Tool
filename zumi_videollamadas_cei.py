@@ -1712,16 +1712,19 @@ def _render_sala_webrtc_zumi(
       <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Conectando aula...</span>
     </div>
     <div style="display:flex;align-items:center;gap:8px;">
-      <span class="zpill">__ROL__: __USER__</span>
+      <span class="zpill">__BADGE__: __USER__</span>
       <div class="winbar">
-        <button type="button" class="winbtn" id="btnWinMin" title="Minimizar ventana flotante" onclick="toggleWinMin()">🗕</button>
-        <button type="button" class="winbtn" id="btnWinMax" title="Maximizar / Restaurar" onclick="toggleWinMax()">🗖</button>
-        <button type="button" class="winbtn close" title="Cerrar llamada" onclick="hangUp()">✕</button>
+        <button type="button" class="winbtn" id="btnWinMin" title="Minimizar ventana flotante" onclick="toggleWinMin()">
+          <svg width="12" height="12" viewBox="0 0 12 12"><line x1="2" y1="9" x2="10" y2="9" stroke="currentColor" stroke-width="1.8"/></svg>
+        </button>
+        <button type="button" class="winbtn" id="btnWinMax" title="Maximizar / Restaurar" onclick="toggleWinMax()">
+          <svg width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+        <button type="button" class="winbtn close" title="Cerrar llamada" onclick="hangUp()">
+          <svg width="12" height="12" viewBox="0 0 12 12"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5" stroke="currentColor" stroke-width="1.8"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5" stroke="currentColor" stroke-width="1.8"/></svg>
+        </button>
       </div>
     </div>
-  </div>
-
-    <span class="zpill">__BADGE__: __USER__</span>
   </div>
   <div id="waitingOverlay" style="display:none;position:fixed;inset:46px 0 54px 0;background:rgba(11,17,32,0.92);z-index:95;flex-direction:column;justify-content:center;align-items:center;gap:12px;text-align:center;padding:20px;">
     <div style="font-size:42px;">⏳</div>
