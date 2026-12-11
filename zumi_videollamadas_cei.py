@@ -2264,7 +2264,10 @@ def _render_sala_webrtc_zumi(
     )
     components.html(zumi_html, height=altura_px, scrolling=False)
 
-    @st.fragment(run_every=0.5)
+    import logging
+    logging.getLogger("streamlit.elements.iframe").setLevel(logging.ERROR)
+
+    @st.fragment(run_every=0.8)
     def _zumi_python_pg_bridge():
         raw_val = ""
         try:
@@ -2275,16 +2278,35 @@ def _render_sala_webrtc_zumi(
         except Exception:
             raw_val = ""
 
-        last_raw_key = f"zumi_last_raw_{sala_clean}_{my_peer_id}"
-        if raw_val and raw_val == st.session_state.get(last_raw_key, ""):
-            raw_val = ""
-        elif raw_val:
-            st.session_state[last_raw_key] = raw_val
+        # Extraer lista de paquetes sin importar si viene envuelta con seq
+        payload_list_str = ""
+        if raw_val:
+            try:
+                parsed = json.loads(raw_val)
+                if isinstance(parsed, dict) and "pkts" in parsed:
+                    payload_list_str = json.dumps(parsed["pkts"])
+                elif isinstance(parsed, list):
+                    payload_list_str = raw_val
+            except Exception:
+                payload_list_str = ""
+
+        last_seq_key = f"zumi_last_seq_{sala_clean}_{my_peer_id}"
+        cur_seq = ""
+        if raw_val:
+            try:
+                cur_seq = str(json.loads(raw_val).get("seq", raw_val))
+            except Exception:
+                cur_seq = raw_val
+
+        if cur_seq and cur_seq == st.session_state.get(last_seq_key, ""):
+            payload_list_str = ""
+        elif cur_seq:
+            st.session_state[last_seq_key] = cur_seq
 
         incoming_rows, new_last_id, pg_status = _zumi_pg_bridge_sync(
             sala_clean=sala_clean,
             my_peer_id=my_peer_id,
-            outbox_json=raw_val,
+            outbox_json=payload_list_str,
             last_id=int(st.session_state.get(last_id_key, 0)),
         )
         st.session_state[last_id_key] = new_last_id
@@ -2292,16 +2314,15 @@ def _render_sala_webrtc_zumi(
         pg_status_js = json.dumps(pg_status)
         pump_js = (
             "<script>(function(){try{const p=window.parent;"
-            "if(!p.__zumiBridge)p.__zumiBridge={outbox:[],inbox:[],pg:''};"
+            "if(!p.__zumiBridge)p.__zumiBridge={outbox:[],inbox:[],pg:'',seq:0};"
             f"p.__zumiBridge.pg={pg_status_js};"
             f"const inc={in_json};"
             "if(Array.isArray(inc))for(const it of inc)p.__zumiBridge.inbox.push(it);"
             "const out=p.__zumiBridge.outbox.splice(0,25);"
+            "if(out.length>0){"
+            "p.__zumiBridge.seq=(p.__zumiBridge.seq||0)+1;"
             "const u=new URL(p.location.href);"
-            "const prev=u.searchParams.get('zsig')||'';"
-            "const next=out.length>0?JSON.stringify(out):'';"
-            "if(prev!==next){"
-            "if(next){u.searchParams.set('zsig',next);}else{u.searchParams.delete('zsig');}"
+            "u.searchParams.set('zsig',JSON.stringify({seq:p.__zumiBridge.seq,pkts:out}));"
             "p.history.replaceState(null,'',u.toString());"
             "p.dispatchEvent(new PopStateEvent('popstate'));"
             "}"
@@ -2310,6 +2331,7 @@ def _render_sala_webrtc_zumi(
         components.html(pump_js, height=0)
 
     _zumi_python_pg_bridge()
+
 
 
 def render_centro_zumi_cei(
