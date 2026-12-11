@@ -249,25 +249,16 @@ def crear_sala_zumi_pg(
 
 
 def _sync_zumi_signals_pg(codigo_sala: str, peer_id: str, nombre: str, is_host: bool, outbox_json: str = "") -> list[dict]:
-    """Intercambia señales WebRTC (Offer/Answer/ICE/Chat) directamente en Supabase PostgreSQL."""
+    """Intercambia señales WebRTC (Offer/Answer/ICE/Chat) con latencia mínima en Supabase PostgreSQL."""
     conn = _open_zumi_pg()
     if not conn:
         return []
     mensajes_entrantes = []
     try:
         with conn.cursor() as cur:
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS cei_zumi_signals (
-                    id BIGSERIAL PRIMARY KEY,
-                    codigo_sala TEXT NOT NULL,
-                    sender_id TEXT NOT NULL,
-                    target_id TEXT DEFAULT '',
-                    payload_json TEXT NOT NULL,
-                    created_at TIMESTAMPTZ DEFAULT NOW()
-                );
-            """)
-            # Limpiar señales viejas (> 2 minutos) para mantener la tabla ultrarrápida
-            cur.execute("DELETE FROM cei_zumi_signals WHERE created_at < NOW() - INTERVAL '2 minutes';")
+            # Limpieza ocasional (1 de cada 25 llamadas) para no frenar cada tick de 250ms
+            if int(time.time() * 10) % 25 == 0:
+                cur.execute("DELETE FROM cei_zumi_signals WHERE created_at < NOW() - INTERVAL '2 minutes';")
 
             if outbox_json:
                 try:
