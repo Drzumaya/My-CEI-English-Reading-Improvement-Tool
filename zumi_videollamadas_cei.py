@@ -1432,12 +1432,73 @@ def _render_sala_webrtc_zumi(
 </body>
 </html>"""
 
+    panel_abierto_act = bool(st.session_state.get("zumi_panel_central_activo", False))
+    lbl_panel_interno = (
+        "✖️ CERRAR MI PANEL EDUCATIVO"
+        if panel_abierto_act
+        else "📤 MOSTRAR MI PANEL EDUCATIVO"
+    )
+    cls_panel_interno = "muted" if panel_abierto_act else "on"
+    eco_url_esc = invite_url_esc.split("?")[0] + "?embed=true&panel_educativo=1"
+
+    drawer_style = (
+        "display:flex;position:fixed;top:46px;right:0;bottom:58px;width:58%;background:#0f172a;border-left:2px solid #0284c7;flex-direction:column;z-index:9999;"
+        if panel_abierto_act
+        else "display:none;"
+    )
+    grid_style = "width:42%;" if panel_abierto_act else "width:100%;"
+    eco_initial_src = eco_url_esc if panel_abierto_act else "about:blank"
+
+    es_invitado_url = bool(st.query_params.get("sala") or st.query_params.get("invite") or st.query_params.get("guest"))
+    es_mod_real = bool(es_moderador) and not es_invitado_url
+    is_host_js_real = "true" if es_mod_real else "false"
+    my_peer_id_real = my_peer_id
+    if not es_mod_real and str(my_peer_id_real).startswith("host_"):
+        my_peer_id_real = "guest_" + str(my_peer_id_real).split("_", 1)[1]
+
+    zumi_html = (
+        zumi_html.replace("__SALA_ID__", sala_esc)
+        .replace("__MY_ID__", my_peer_id_real)
+        .replace("__IS_HOST__", is_host_js_real)
+        .replace("__MY_NAME__", user_esc)
+        .replace("__BADGE_ROL__", badge_rol)
+        .replace("__HOST_CLASS__", host_cls)
+        .replace("__INVITE_BTN__", invite_btn_html)
+        .replace("__INVITE_URL__", invite_url_esc)
+        .replace("__ICE_SERVERS_JSON__", ice_servers_json)
+        .replace("__LESSONS_JSON__", lecciones_json)
+        .replace("__BTN_PANEL_LABEL__", lbl_panel_interno)
+        .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
+        .replace("__ECO_URL__", eco_url_esc)
+        .replace("__DRAWER_STYLE__", drawer_style)
+        .replace("__GRID_STYLE__", grid_style)
+        .replace("__ECO_INITIAL_SRC__", eco_initial_src)
+    )
+
+    components.html(zumi_html, height=altura_px, scrolling=False)
+
+    st.markdown(
+        """
+        <style>
+        div[data-testid="stTextInput"]:has(input[aria-label="zumi_bridge_io"]) {
+            position: fixed !important;
+            left: -9999px !important;
+            top: -9999px !important;
+            width: 1px !important;
+            height: 1px !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+            overflow: hidden !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
     @st.fragment(run_every=0.7)
     def _zumi_python_pg_bridge():
         sala_b = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
-        es_invitado_url = bool(st.query_params.get("sala") or st.query_params.get("invite") or st.query_params.get("guest"))
-        es_mod_real = bool(es_moderador) and not es_invitado_url
-        pid_b = str(st.session_state.get(f"zumi_fixed_peer_{sala_b}_{es_mod_real}") or my_peer_id)
+        pid_b = str(st.session_state.get(f"zumi_fixed_peer_{sala_b}_{es_mod_real}") or my_peer_id_real)
         if not es_mod_real and pid_b.startswith("host_"):
             pid_b = "guest_" + pid_b.split("_", 1)[1]
         nombre_b = str(user_esc or ("Anfitrión CEI" if es_mod_real else "Estudiante CEI"))
@@ -1495,7 +1556,6 @@ def _render_sala_webrtc_zumi(
 
     _zumi_python_pg_bridge()
 
-    
 
 def render_centro_zumi_cei(
     usuario_actual: str,
