@@ -1705,7 +1705,7 @@ def _render_sala_webrtc_zumi(
   body.minimized .ztile { min-height:110px; border-radius:8px; }
   body.minimized .ztag { font-size:9.5px; padding:2px 6px; bottom:4px; left:4px; }
   </style>
-
+ 
   <div class="ztop">
     <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:8px;">
       <span>📹 ZUMI CEI</span><span class="zpill">Sala: __SALA__</span>
