@@ -20,7 +20,7 @@ import streamlit.components.v1 as components
 import warnings
 warnings.filterwarnings("ignore", message=".*st.components.v1.html.*")
 
-try:
+try: 
     import psycopg
 except Exception:
     psycopg = None
