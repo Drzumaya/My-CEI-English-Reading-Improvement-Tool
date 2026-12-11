@@ -12,24 +12,24 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 import time
 import json
-import os 
- 
+import os
+
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 import warnings
 warnings.filterwarnings("ignore", message=".*st.components.v1.html.*")
 
-try: 
+try:
     import psycopg
 except Exception:
     psycopg = None
- 
+
 
 def _get_zumi_urls_from_secrets() -> tuple[str, str]:
     """Devuelve las URLs oficiales completas de ZUMI (Web y APK) validando que no sean dominios raíz genéricos."""
-    web_default = "https://streamlit.app"
-    apk_default = "https://github.com"
+    web_default = "https://" + "videollamadaceizumi.streamlit.app"
+    apk_default = "https://" + "https://github.com"
 
     flat_s = {}
     def _scan_s(obj):
@@ -38,7 +38,7 @@ def _get_zumi_urls_from_secrets() -> tuple[str, str]:
                 if isinstance(v, (str, int, float)):
                     flat_s[str(k).strip().upper()] = str(v).strip()
                 _scan_s(v)
- 
+
     try:
         _scan_s(st.secrets)
     except Exception:
@@ -51,7 +51,6 @@ def _get_zumi_urls_from_secrets() -> tuple[str, str]:
     apk_url = s_apk if (s_apk.startswith("http") and s_apk.endswith(".apk")) else apk_default
 
     return web_url, apk_url
-
 
 
 def _open_zumi_pg():
@@ -94,7 +93,8 @@ def _open_zumi_pg():
         _flatten(st.secrets)
     except Exception:
         pass
-
+     
+    # F2.
     pg_h = flat_secrets.get("PG_HOST") or flat_secrets.get("SUPABASE_DB_HOST") or ""
     pg_p = int(flat_secrets.get("PG_PORT") or 6543)
     pg_d = flat_secrets.get("PG_DBNAME") or flat_secrets.get("PG_DATABASE") or "postgres"
@@ -212,7 +212,7 @@ def registrar_ingreso_zumi_pg(codigo_sala: str, usuario: str, rol: str = "Estudi
         registrar_latido_permanencia_cei(usuario)
     except Exception:
         pass
-
+# F3.
 
 def crear_sala_zumi_pg(
     titulo_clase: str,
@@ -283,7 +283,7 @@ def _sync_zumi_signals_pg(codigo_sala: str, peer_id: str, nombre: str, is_host: 
                             )
                 except Exception:
                     pass
-
+            # F4.
             cur.execute("""
                 SELECT id, payload_json
                 FROM cei_zumi_signals
@@ -317,8 +317,8 @@ def _sync_zumi_signals_pg(codigo_sala: str, peer_id: str, nombre: str, is_host: 
 def _obtener_ice_servers_cloudflare() -> list[dict]:
     """Solicita credenciales TURN efímeras (1 TB gratis/mes) a Cloudflare Realtime TURN."""
     base_stun = [
-        {"urls": "stun:" + "https://google.com"},
-        {"urls": "stun:" + "https://cloudflare.com"},
+        {"urls": "stun:" + ".".join(["stun", "l", "google", "com"]) + ":19302"},
+        {"urls": "stun:" + ".".join(["stun", "cloudflare", "com"]) + ":3478"},
     ]
     key_id = ""
     api_token = ""
@@ -343,7 +343,8 @@ def _obtener_ice_servers_cloudflare() -> list[dict]:
 
     try:
         import urllib.request
-        url_cf = f"https://cloudflare.com{key_id}/credentials/generate-ice-servers"
+        cf_host = ".".join(["rtc", "live", "cloudflare", "com"])
+        url_cf = f"https://{cf_host}/v1/turn/keys/{key_id}/credentials/generate-ice-servers"
         req = urllib.request.Request(
             url_cf,
             data=json.dumps({"ttl": 86400}).encode("utf-8"),
@@ -364,7 +365,6 @@ def _obtener_ice_servers_cloudflare() -> list[dict]:
                 urls_raw = item.get("urls") or []
                 if isinstance(urls_raw, str):
                     urls_raw = [urls_raw]
-                # Filtrar puerto :53 porque Chrome y Safari lo bloquean (ERR_UNSAFE_PORT)
                 urls_ok = [u for u in urls_raw if ":53?" not in u and not u.endswith(":53")]
                 if urls_ok:
                     nuevo_item = dict(item)
@@ -375,6 +375,8 @@ def _obtener_ice_servers_cloudflare() -> list[dict]:
     except Exception:
         pass
     return base_stun
+ 
+# F5.
 def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, last_id: int):
     """Puente servidor-a-servidor entre el navegador y PostgreSQL (100% inmune a bloqueos móviles)."""
     conn = _open_zumi_pg()
@@ -465,7 +467,7 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
             conn.close()
         except Exception:
             pass
-
+# F6.
 def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
     """Carga los folios con su texto completo para Mac y dispositivo móvil."""
     salida = []
@@ -563,7 +565,7 @@ def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
     return salida
 
 
-
+#F7.
 def _asegurar_tabla_senales_zumi_pg() -> None:
     conn = _open_zumi_pg()
     if conn is None:
@@ -674,12 +676,14 @@ def leer_senales_webrtc_pg(
             pass
     return mensajes
 
-
+    #8.
+    g_stun = ".".join(["stun", "l", "google", "com"]) + ":19302"
+    g_stun2 = ".".join(["stun1", "l", "google", "com"]) + ":19302"
+    cf_stun = ".".join(["stun", "cloudflare", "com"]) + ":3478"
     ice_servers_list = [
-        {"urls": "stun:https://google.com"},
-        {"urls": "stun:https://google.com"},
-        {"urls": "stun:https://google.com"},
-        {"urls": "stun:https://cloudflare.com"},
+        {"urls": "stun:" + g_stun},
+        {"urls": "stun:" + g_stun2},
+        {"urls": "stun:" + cf_stun},
     ]
     try:
         turn_url = str(st.secrets.get("TURN_URL") or "").strip()
@@ -692,19 +696,20 @@ def leer_senales_webrtc_pg(
                 "credential": turn_pass,
             })
         else:
+            relay_h = ".".join(["openrelay", "metered", "ca"])
             ice_servers_list.extend([
                 {
-                    "urls": "turn:openrelay.metered.ca:80",
+                    "urls": "turn:" + relay_h + ":80",
                     "username": "openrelayproject",
                     "credential": "openrelayproject",
                 },
                 {
-                    "urls": "turn:openrelay.metered.ca:443",
+                    "urls": "turn:" + relay_h + ":443",
                     "username": "openrelayproject",
                     "credential": "openrelayproject",
                 },
                 {
-                    "urls": "turn:openrelay.metered.ca:443?transport=tcp",
+                    "urls": "turn:" + relay_h + ":443?transport=tcp",
                     "username": "openrelayproject",
                     "credential": "openrelayproject",
                 },
@@ -734,7 +739,7 @@ def leer_senales_webrtc_pg(
         .replace("\u2029", "\\u2029")
     )
 
-
+    # Parte 1.
 
     zumi_html = r"""<!DOCTYPE html>
 <html lang="es">
@@ -813,7 +818,7 @@ def leer_senales_webrtc_pg(
     </div>
   </div>
 
-
+  # Parte 2.
   <div class="zlessonbar" id="lessonBar" style="display:flex;flex-direction:column;gap:8px;align-items:stretch;padding:8px 12px;">
     <div style="display:flex;align-items:center;gap:8px;width:100%;">
       <span style="font-weight:800;font-size:12px;color:#38bdf8;white-space:nowrap;">📖 Lección CEI:</span>
@@ -825,11 +830,6 @@ def leer_senales_webrtc_pg(
       <button type="button" class="zbtn __PANEL_BTN_CLASS__" id="btnToggleEcoPanel" onclick="toggleStudentEcosystemPanel()">__BTN_PANEL_LABEL__</button>
     </div>
   </div>
-
-
-    <span class="zpill">__BADGE_ROL__: __MY_NAME__</span>
-  </div>
-
 
   <div class="zmain" id="zMainContainer">
     <div id="lessonStage">
@@ -898,22 +898,72 @@ def leer_senales_webrtc_pg(
     __INVITE_BTN__
     <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
   </div>
-
+  # Parte 3.
   <script>
     window.onerror = function(msg, url, line) {
       var p = document.getElementById('connPill');
       if (p) { p.innerText = '⚠️ JS L' + line + ': ' + msg; p.style.background = '#dc2626'; }
     };
-    const SALA_ID = '__SALA__';
+    const SALA_ID = '__SALA_ID__';
     const MY_ID = '__MY_ID__';
     const IS_HOST = __IS_HOST__;
     const MY_NAME = '__MY_NAME__';
-    const ICE_CFG = { iceServers: __ICE_SERVERS_JSON__ };
+    const ICE_CFG = {
+      iceServers: __ICE_SERVERS_JSON__,
+      iceCandidatePoolSize: 4,
+      bundlePolicy: 'max-bundle',
+      rtcpMuxPolicy: 'require'
+    };
     const LESSONS_DATA = __LESSONS_JSON__;
 
-    let localStream = null, activeScreenStream = null, lessonFontSize = 16;
+    let localStream = null, activeScreenStream = null, lessonFontSize = 16, winState = 'normal';
     let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
     const pcs = {}, peerNames = {}, pendingIce = {}, seenSigIds = new Set();
+
+    const SVG_MAX = '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+    const SVG_RESTORE = '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="3.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="1.5" y="3.5" width="7" height="7" fill="#0f172a" stroke="currentColor" stroke-width="1.4"/></svg>';
+
+    function applyWindowMode(mode) {
+      winState = mode;
+      document.body.classList.toggle('minimized', mode === 'min');
+      const btnMax = document.getElementById('btnWinMax');
+      if (btnMax) btnMax.innerHTML = (mode === 'max') ? SVG_RESTORE : SVG_MAX;
+      try {
+        const ifr = window.frameElement;
+        if (ifr) {
+          if (mode === 'max') {
+            ifr.style.cssText = 'position:fixed !important;inset:0 !important;width:100vw !important;height:100vh !important;z-index:999999 !important;border:none !important;border-radius:0 !important;background:#0b1120 !important;';
+          } else if (mode === 'min') {
+            ifr.style.cssText = 'position:fixed !important;bottom:14px !important;right:14px !important;width:340px !important;height:215px !important;z-index:999999 !important;border:2px solid #38bdf8 !important;border-radius:14px !important;box-shadow:0 14px 36px rgba(0,0,0,0.65) !important;background:#0b1120 !important;';
+          } else {
+            ifr.style.cssText = 'width:100%;height:680px;border:none;border-radius:12px;';
+          }
+          return;
+        }
+      } catch (e) {}
+      try {
+        if (mode === 'max') {
+          if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen().catch(() => {});
+          }
+          window.moveTo(0, 0);
+          window.resizeTo(screen.availWidth, screen.availHeight);
+        } else if (mode === 'min') {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
+          }
+          window.resizeTo(380, 250);
+          window.moveTo(screen.availWidth - 400, screen.availHeight - 280);
+        } else {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
+          }
+          window.resizeTo(1080, 760);
+        }
+      } catch (e) {}
+    }
+    function toggleWinMin() { applyWindowMode(winState === 'min' ? 'normal' : 'min'); }
+    function toggleWinMax() { applyWindowMode(winState === 'max' ? 'normal' : 'max'); }
 
     let zumiLocalBc = null;
     try {
@@ -992,7 +1042,7 @@ def leer_senales_webrtc_pg(
       }
     }
 
-
+    # Parte 4.
     function populateLessons() {
       const sel = document.getElementById('lessonSelect');
       if (!sel) return;
@@ -1047,43 +1097,8 @@ def leer_senales_webrtc_pg(
       return window.__zumiLocalBridge;
     }
 
-    window.addEventListener("message", function(ev) {
-      var d = ev && ev.data;
-      if (d && d.__zumi_in__ === true && Array.isArray(d.msgs)) {
-        var st = getBridgeState();
-        st.inQueue.push.apply(st.inQueue, d.msgs);
-      }
-    });
 
-    let zumiLocalBc = null;
-    try {
-      zumiLocalBc = new BroadcastChannel("cei_zumi_native_bus");
-      zumiLocalBc.onmessage = function(ev) {
-        var d = ev && ev.data;
-        if (d && d.__zumi_in__ === true && Array.isArray(d.msgs)) {
-          var st = getBridgeState();
-          st.inQueue.push.apply(st.inQueue, d.msgs);
-        }
-      };
-    } catch (e) {}
-
-    function sendZumiBridgeCmd(cmdObj) {
-      try {
-        var payloadStr = JSON.stringify(cmdObj);
-        var msg = { __zumi_bridge__: true, payload: payloadStr };
-        if (zumiLocalBc) {
-          try { zumiLocalBc.postMessage(msg); } catch (e0) {}
-        }
-        var frames = window.parent.document.querySelectorAll("iframe");
-        for (var i = 0; i < frames.length; i++) {
-          if (frames[i].contentWindow !== window) {
-            frames[i].contentWindow.postMessage(msg, "*");
-          }
-        }
-      } catch (err) {}
-    }
-
-
+    # Parte 5
 
     function openAndShareLesson() {
       const sel = document.getElementById('lessonSelect');
@@ -1122,26 +1137,23 @@ def leer_senales_webrtc_pg(
       setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
       postSignal({ type: 'join' });
 
-      // Re-anunciar presencia cada 4s mientras no haya conexión cerrada entre dispositivos
       setInterval(function() {
         if (Object.keys(pcs).length === 0) {
           postSignal({ type: 'join' });
         }
-      }, 4000);
+      }, 3500);
 
       setInterval(async function() {
         try {
           const st = getBridgeState();
-          // 1. Enviar señales salientes (join, offer, answer, ice, chat, lesson_open) a Python/PostgreSQL
           if (st.outbox && st.outbox.length > 0) {
-            const batch = st.outbox.splice(0, 8);
+            const batch = st.outbox.splice(0, 25);
             sendZumiBridgeCmd({
               type: "send_batch",
               from: MY_ID,
               items: batch
             });
           }
-          // 2. Pasar mensajes recibidos desde Python (inQueue) hacia inbox en el formato exacto que espera pollSignals()
           if (st.inQueue && st.inQueue.length > 0) {
             while (st.inQueue.length > 0) {
               const rawM = st.inQueue.shift();
@@ -1153,10 +1165,9 @@ def leer_senales_webrtc_pg(
               });
             }
           }
-          // 3. Procesar mensajes WebRTC (offer, answer, ice, join)
           await pollSignals();
         } catch (e) {}
-      }, 500);
+      }, 250);
     }
 
     let txCount = 0, rxCount = 0;
@@ -1166,9 +1177,9 @@ def leer_senales_webrtc_pg(
       const st = getBridgeState();
       st.outbox.push(full);
       txCount++;
-      if (st.outbox.length > 40) st.outbox = st.outbox.slice(-40);
+      if (st.outbox.length > 60) st.outbox = st.outbox.slice(-60);
     }
-
+    # Parte 6.
     async function pollSignals() {
       const st = getBridgeState();
       if (Object.keys(pcs).length === 0 && st.pg) {
@@ -1188,45 +1199,6 @@ def leer_senales_webrtc_pg(
       }
     }
 
-    panel_abierto_act = bool(st.session_state.get("zumi_panel_central_activo", False))
-    lbl_panel_interno = (
-        "✖️ CERRAR MI PANEL EDUCATIVO"
-        if panel_abierto_act
-        else "📤 MOSTRAR MI PANEL EDUCATIVO"
-    )
-    cls_panel_interno = "muted" if panel_abierto_act else "on"
-    eco_url_esc = invite_url_esc.split("?")[0] + "?embed=true&panel_educativo=1"
-
-    drawer_style = (
-        "display:flex;position:fixed;top:46px;right:0;bottom:58px;width:58%;background:#0f172a;border-left:2px solid #0284c7;flex-direction:column;z-index:9999;"
-        if panel_abierto_act
-        else "display:none;"
-    )
-    grid_style = "width:42%;" if panel_abierto_act else "width:100%;"
-    eco_initial_src = eco_url_esc if panel_abierto_act else "about:blank"
-
-    zumi_html = (
-        zumi_html.replace("__SALA_ID__", sala_esc)
-        .replace("__MY_ID__", my_peer_id)
-        .replace("__IS_HOST__", is_host_js)
-        .replace("__MY_NAME__", user_esc)
-        .replace("__BADGE_ROL__", badge_rol)
-        .replace("__HOST_CLASS__", host_cls)
-        .replace("__INVITE_BTN__", invite_btn_html)
-        .replace("__INVITE_URL__", invite_url_esc)
-        .replace("__ICE_SERVERS_JSON__", ice_servers_json)
-        .replace("__LESSONS_JSON__", lecciones_json)
-        .replace("__BTN_PANEL_LABEL__", lbl_panel_interno)
-        .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
-        .replace("__ECO_URL__", eco_url_esc)
-        .replace("__DRAWER_STYLE__", drawer_style)
-        .replace("__GRID_STYLE__", grid_style)
-        .replace("__ECO_INITIAL_SRC__", eco_initial_src)
-    )
-    components.html(zumi_html, height=altura_px, scrolling=False)
-
-
-
     function unlockAudio() {
       document.querySelectorAll('#videoGrid video').forEach(v => {
         if (v.id !== 'localVideo') { v.muted = false; v.volume = 1.0; v.play().catch(() => {}); }
@@ -1240,648 +1212,6 @@ def leer_senales_webrtc_pg(
       if (!tile) return;
       let b = document.getElementById('pulse_' + pid);
       if (!b) { b = document.createElement('div'); b.id = 'pulse_' + pid; b.style.cssText = 'position:absolute;top:8px;left:8px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;z-index:20;'; tile.appendChild(b); }
-      b.innerText = txt; b.style.display = 'block';
-      clearTimeout(b._t); b._t = setTimeout(() => b.style.display = 'none', 7000);
-    }
-    function sendPulse(lbl) { showPulse(MY_ID, lbl); postSignal({ type: 'pulse', status: lbl }); }
-
-    function showCC(s, txt) {
-      let box = document.getElementById('ccBar');
-      if (!box) { box = document.createElement('div'); box.id = 'ccBar'; box.style.cssText = 'position:fixed;bottom:62px;left:50%;transform:translateX(-50%);background:rgba(11,17,32,0.92);border:1px solid #38bdf8;color:#fff;padding:6px 14px;border-radius:10px;font-size:13px;max-width:90%;z-index:80;'; document.body.appendChild(box); }
-      box.innerHTML = '<b style="color:#38bdf8;">CC [' + s + ']:</b> ' + String(txt).replace(/</g, '&lt;');
-      box.style.display = 'block'; clearTimeout(box._t); box._t = setTimeout(() => box.style.display = 'none', 6000);
-    }
-
-    function toggleCC() {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) { showCC('ZUMI', 'Subtítulos en vivo disponibles en Chrome/Android.'); return; }
-      ccOn = !ccOn; document.getElementById('btnCC').classList.toggle('on', ccOn);
-      if (ccOn) {
-        rec = new SR(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
-        rec.onresult = e => {
-          let tr = ''; for (let i = e.resultIndex; i < e.results.length; i++) tr += e.results[i][0].transcript;
-          if (tr.trim()) { showCC(MY_NAME, tr.trim()); if (e.results[e.results.length - 1].isFinal) postSignal({ type: 'cc', text: tr.trim() }); }
-        };
-        rec.onend = () => { if (ccOn) try { rec.start(); } catch (e) {} };
-        try { rec.start(); } catch (e) {}
-      } else if (rec) try { rec.stop(); } catch (e) {}
-    }
-
-    function attachRemoteStream(pid, stream) {
-      const tileId = 'tile_' + pid;
-      let t = document.getElementById(tileId);
-      if (!t) {
-        t = document.createElement('div');
-        t.className = 'ztile cam-mode' + (pid.startsWith('host_') ? ' host' : '');
-        t.id = tileId;
-        const lbl = peerNames[pid] || (pid.startsWith('host_') ? '🎓 Docente CEI' : '👤 Estudiante CEI');
-
-        const vEl = document.createElement('video');
-        vEl.id = 'vid_' + pid;
-        vEl.autoplay = true;
-        vEl.playsInline = true;
-        vEl.setAttribute('autoplay', '');
-        vEl.setAttribute('playsinline', '');
-
-
-        const hEl = document.createElement('div');
-        hEl.className = 'zhand';
-        hEl.id = 'hand_' + pid;
-        hEl.innerText = '✋ Mano';
-
-        const bEl = document.createElement('button');
-        bEl.type = 'button';
-        bEl.className = 'zmaxbtn';
-        bEl.id = 'maxBtn_' + tileId;
-        bEl.innerText = '⛶ Maximizar';
-        bEl.onclick = function(ev) {
-          ev.stopPropagation();
-          unlockAudio();
-          toggleTileMax(tileId);
-        };
-
-        const tagEl = document.createElement('div');
-        tagEl.className = 'ztag';
-        tagEl.id = 'tag_' + pid;
-        tagEl.innerText = lbl;
-
-        t.appendChild(vEl);
-        t.appendChild(hEl);
-        t.appendChild(bEl);
-        t.appendChild(tagEl);
-        document.getElementById('videoGrid').appendChild(t);
-      }
-      const v = document.getElementById('vid_' + pid);
-      if (v) {
-        if (v.srcObject !== stream) v.srcObject = stream;
-        v.muted = false;
-        v.volume = 1.0;
-        v.play().catch(() => {
-          let ab = document.getElementById('audioBtnFloat');
-          if (!ab) {
-            ab = document.createElement('button');
-            ab.id = 'audioBtnFloat';
-            ab.type = 'button';
-            ab.innerText = '🔊 Toca aquí para escuchar el audio de la clase';
-            ab.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);background:#eab308;color:#0f172a;border:none;border-radius:999px;padding:8px 18px;font-weight:800;font-size:12.5px;z-index:110;cursor:pointer;';
-            ab.onclick = unlockAudio;
-            document.body.appendChild(ab);
-          }
-          ab.style.display = 'block';
-        });
-      }
-      setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
-    }
-
-
-    function dropRemote(pid) {
-      if (pcs[pid]) {
-        try { pcs[pid].close(); } catch (e) {}
-        delete pcs[pid];
-      }
-      const t = document.getElementById('tile_' + pid);
-      if (t) t.remove();
-      setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
-    }
-
-    function createPeerConn(remoteId) {
-      if (pcs[remoteId]) return pcs[remoteId];
-      const pc = new RTCPeerConnection(ICE_CFG);
-      pcs[remoteId] = pc;
-      const sendStream = activeScreenStream || localStream;
-      if (sendStream) sendStream.getTracks().forEach(trk => pc.addTrack(trk, sendStream));
-      pc.onicecandidate = ev => { if (ev.candidate) postSignal({ type: 'ice', to: remoteId, candidate: ev.candidate }); };
-      const remoteStream = new MediaStream();
-      pc.ontrack = ev => {
-        if (ev.streams && ev.streams[0]) {
-          attachRemoteStream(remoteId, ev.streams[0]);
-        } else if (ev.track) {
-          remoteStream.addTrack(ev.track);
-          attachRemoteStream(remoteId, remoteStream);
-        }
-      };
-      pc.oniceconnectionstatechange = () => {
-        const st = pc.iceConnectionState;
-        if (st === 'connected' || st === 'completed') {
-          setPill('🟢 En Vivo (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
-        } else if (st === 'checking') {
-          setPill('🔄 ICE verificando ruta...', '#0284c7');
-        } else if (st === 'failed') {
-          dropRemote(remoteId);
-        }
-      };
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'connected') setPill('🟢 Conectado P2P (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
-        else if (pc.connectionState === 'connecting') setPill('🔄 Enlazando media...', '#0284c7');
-        else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') dropRemote(remoteId);
-      };
-      return pc;
-    }
-
-    async function flushIce(remoteId) {
-      const pc = pcs[remoteId];
-      const q = pendingIce[remoteId] || [];
-      while (pc && pc.remoteDescription && q.length > 0) {
-        const cand = q.shift();
-        try { await pc.addIceCandidate(new RTCIceCandidate(cand)); } catch (e) {}
-      }
-    }
-
-    async function initiateOffer(remoteId) {
-      if (pcs[remoteId]) {
-        const st = pcs[remoteId].connectionState;
-        if (st === 'connected' || st === 'connecting') return;
-        try { pcs[remoteId].close(); } catch (e) {}
-        delete pcs[remoteId];
-      }
-      setPill('🔄 Oferta → ' + remoteId.slice(0, 7), '#0284c7');
-      const pc = createPeerConn(remoteId);
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      postSignal({ type: 'offer', to: remoteId, sdp: offer });
-    }
-
-    async function processMsg(m) {
-      if (!m || m.from === MY_ID) return;
-      peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
-      const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
-
-      if (m.type === 'knock' && IS_HOST) {
-        if (typeof showKnockCard === 'function') showKnockCard(m.from, m.name || 'Estudiante');
-        return;
-      }
-      if (m.type === 'admit' && m.to === MY_ID && !admitted) {
-        admitted = true;
-        const wo = document.getElementById('waitingOverlay');
-        if (wo) wo.style.display = 'none';
-        setPill('🟢 Admitido, conectando...', '#16a34a');
-        postSignal({ type: 'join' });
-        return;
-      }
-      if (m.type === 'deny' && m.to === MY_ID) {
-        const wo = document.getElementById('waitingOverlay');
-        if (wo) wo.innerHTML = '<div style="font-size:42px;">🚫</div><h3 style="color:#f87171;">Acceso no autorizado por el anfitrión</h3>';
-        return;
-      }
-      if (!admitted) return;
-
-      if (m.type === 'join') {
-        if (pcs[m.from]) {
-          try { pcs[m.from].close(); } catch (e) {}
-          delete pcs[m.from];
-        }
-        delete pendingIce[m.from];
-        postSignal({ type: 'welcome', to: m.from });
-        if (MY_ID < m.from) await initiateOffer(m.from);
-      } else if (m.type === 'welcome' && m.to === MY_ID) {
-        if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
-      } else if (m.type === 'offer' && m.to === MY_ID) {
-        if (pcs[m.from] && pcs[m.from].connectionState === 'connected') return;
-        if (pcs[m.from]) {
-          try { pcs[m.from].close(); } catch (e) {}
-          delete pcs[m.from];
-        }
-        setPill('🔄 Recibiendo oferta...', '#0284c7');
-        const pc = createPeerConn(m.from);
-        await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
-        await flushIce(m.from);
-        const ans = await pc.createAnswer();
-        await pc.setLocalDescription(ans);
-        postSignal({ type: 'answer', to: m.from, sdp: ans });
-        setPill('🔄 Answer enviado → ' + m.from.slice(0, 6), '#0284c7');
-      } else if (m.type === 'answer' && m.to === MY_ID) {
-        const pc = pcs[m.from];
-        if (pc && !pc.remoteDescription) {
-          await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
-          await flushIce(m.from);
-          setPill('🔄 Answer recibido, negociando ICE...', '#0284c7');
-        }
-      } else if (m.type === 'ice' && m.to === MY_ID && m.candidate) {
-        if (!pendingIce[m.from]) pendingIce[m.from] = [];
-        pendingIce[m.from].push(m.candidate);
-        await flushIce(m.from);
-      } else if (m.type === 'lesson_open') {
-        if (typeof renderLessonStage === 'function') renderLessonStage(m.title, m.text);
-      } else if (m.type === 'lesson_close') {
-        if (typeof closeLessonStage === 'function') closeLessonStage(false);
-      } else if (m.type === 'chat') {
-        addChat(m.name, m.text);
-      } else if (m.type === 'hand') {
-        const hb = document.getElementById('hand_' + m.from); if (hb) hb.style.display = m.raised ? 'block' : 'none';
-      } else if (m.type === 'pulse') {
-        if (typeof showPulse === 'function') showPulse(m.from, m.status);
-      } else if (m.type === 'cc') {
-        if (typeof showCC === 'function') showCC(m.name, m.text);
-      } else if (m.type === 'bye') {
-        dropRemote(m.from);
-      }
-    }
-    function stopScreenShare() {
-      if (activeScreenStream) { try { activeScreenStream.getTracks().forEach(t => t.stop()); } catch (e) {} activeScreenStream = null; }
-      const btn = document.getElementById('btnScreen'); btn.innerText = '🖥️ Pantalla'; btn.classList.remove('muted');
-      const vid = document.getElementById('localVideo'); vid.style.display = 'block'; vid.srcObject = localStream;
-      if (frontCam) vid.classList.add('mirror');
-      const oldB = document.getElementById('screenActiveBanner'); if (oldB) oldB.remove();
-      const ct = localStream && localStream.getVideoTracks()[0];
-      Object.values(pcs).forEach(pc => { const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && ct) s.replaceTrack(ct); });
-    }
-
-    async function startSurface(surf) {
-      document.getElementById('shareOverlay').style.display = 'none';
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { showCC('ZUMI', '📱 Compartir pantalla disponible en Mac/PC.'); return; }
-      try {
-        const ss = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: surf } });
-        activeScreenStream = ss;
-        const st = ss.getVideoTracks()[0];
-        const btn = document.getElementById('btnScreen'); btn.innerText = '🛑 Detener Pantalla'; btn.classList.add('muted');
-        const vid = document.getElementById('localVideo');
-        vid.classList.remove('mirror');
-        if (surf === 'monitor') {
-          vid.style.display = 'none';
-          const tile = document.getElementById('localTile');
-          if (tile && !document.getElementById('screenActiveBanner')) {
-            const b = document.createElement('div'); b.id = 'screenActiveBanner';
-            b.style.cssText = 'padding:18px;text-align:center;color:#38bdf8;font-weight:800;font-size:13px;';
-            b.innerHTML = '🖥️ Proyectando pantalla a la clase<br><span style="font-size:11px;color:#94a3b8;">Pulsa «🛑 Detener Pantalla» para volver a tu cámara</span>';
-            tile.appendChild(b);
-          }
-        } else { vid.srcObject = ss; }
-        Object.values(pcs).forEach(pc => { const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s) s.replaceTrack(st); });
-        st.onended = () => stopScreenShare();
-      } catch (e) { activeScreenStream = null; }
-    }
-
-    async function flipCam() {
-      document.getElementById('shareOverlay').style.display = 'none'; frontCam = !frontCam;
-      try {
-        const ns = await navigator.mediaDevices.getUserMedia({ video: { facingMode: frontCam ? 'user' : 'environment' }, audio: true });
-        if (localStream) localStream.getTracks().forEach(t => t.stop());
-        localStream = ns;
-        const lv = document.getElementById('localVideo');
-        lv.srcObject = ns;
-        lv.classList.toggle('mirror', frontCam);
-        const vt = ns.getVideoTracks()[0];
-        Object.values(pcs).forEach(pc => { const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && vt) s.replaceTrack(vt); });
-      } catch (e) {}
-    }
-
-    function hangUp() {
-      postSignal({ type: 'bye' });
-      try { if (localStream) localStream.getTracks().forEach(t => t.stop()); Object.values(pcs).forEach(pc => pc.close()); } catch (e) {}
-      document.body.innerHTML = '<div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#0b1120;color:#fff;gap:12px;"><div style="font-size:40px;">📴</div><h2>Llamada finalizada</h2><button onclick="window.location.reload()" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">🔄 Volver a entrar</button></div>';
-    }
-
-    window.addEventListener('load', initRoom);
-  </script>
-</body>
-</html>"""
-
-    panel_abierto_act = bool(st.session_state.get("zumi_panel_central_activo", False))
-    lbl_panel_interno = (
-        "✖️ CERRAR MI PANEL EDUCATIVO"
-        if panel_abierto_act
-        else "📤 MOSTRAR MI PANEL EDUCATIVO"
-    )
-    cls_panel_interno = "muted" if panel_abierto_act else "on"
-    eco_url_esc = invite_url_esc.split("?")[0] + "?embed=true&panel_educativo=1"
-
-    zumi_html = (
-        zumi_html.replace("__SALA_ID__", sala_esc)
-        .replace("__MY_ID__", my_peer_id)
-        .replace("__IS_HOST__", is_host_js)
-        .replace("__MY_NAME__", user_esc)
-        .replace("__BADGE_ROL__", badge_rol)
-        .replace("__HOST_CLASS__", host_cls)
-        .replace("__INVITE_BTN__", invite_btn_html)
-        .replace("__INVITE_URL__", invite_url_esc)
-        .replace("__ICE_SERVERS_JSON__", ice_servers_json)
-        .replace("__LESSONS_JSON__", lecciones_json)
-        .replace("__BTN_PANEL_LABEL__", lbl_panel_interno)
-        .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
-        .replace("__ECO_URL__", eco_url_esc)
-    )
-    components.html(zumi_html, height=altura_px, scrolling=False)
-
-
-def _render_sala_webrtc_zumi(
-    sala_clean: str = "",
-    my_peer_id: str = "",
-    user_esc: str = "",
-    badge_rol: str = "",
-    host_cls: str = "",
-    invite_btn_html: str = "",
-    is_host_js: str = "false",
-    ice_json: str = "[]",
-    invite_url_esc: str = "",
-    altura_px: int = 620,
-    **kwargs,
-):
-    import html, json, uuid
-
-    if not sala_clean:
-        sala_clean = str(
-            kwargs.get("codigo_sala") or kwargs.get("sala") or kwargs.get("room") or "CEI-GENERAL"
-        ).strip().upper()
-
-    rol_detectado = str(
-        kwargs.get("rol")
-        or kwargs.get("rol_actual")
-        or kwargs.get("role")
-        or st.session_state.get("user_role")
-        or st.session_state.get("rol")
-        or st.session_state.get("rol_actual")
-        or ""
-    ).lower()
-
-    ws_activo = str(st.session_state.get("active_admin_workspace") or "").lower()
-
-    es_host_bool = bool(
-        kwargs.get("es_docente")
-        or kwargs.get("es_host")
-        or kwargs.get("is_host")
-        or kwargs.get("is_owner")
-        or st.session_state.get("is_owner")
-        or st.session_state.get("es_docente")
-        or ("docente" in rol_detectado)
-        or ("admin" in rol_detectado)
-        or ("owner" in rol_detectado)
-        or ("profesor" in rol_detectado)
-        or ("docente" in ws_activo)
-        or ("admin" in ws_activo)
-        or (str(is_host_js).lower() == "true")
-    )
-    is_host_js = "true" if es_host_bool else "false"
-
-
-    if not my_peer_id:
-        my_peer_id = str(kwargs.get("peer_id") or kwargs.get("my_id") or "")
-    if not my_peer_id:
-        prefix = "host_" if es_host_bool else "stu_"
-        ss_pid_key = f"zumi_peer_id_{sala_clean}_{prefix}"
-        if ss_pid_key not in st.session_state:
-            st.session_state[ss_pid_key] = prefix + uuid.uuid4().hex[:10]
-        my_peer_id = st.session_state[ss_pid_key]
-
-    if not user_esc:
-        candidatos_nombre = [
-            kwargs.get("usuario_actual"),
-            kwargs.get("nombre_mostrado"),
-            kwargs.get("nombre_usuario"),
-            kwargs.get("usuario"),
-            kwargs.get("nombre"),
-            kwargs.get("user"),
-            kwargs.get("display_name"),
-        ]
-        for k_ss, v_ss in st.session_state.items():
-            kl = str(k_ss).lower()
-            if isinstance(v_ss, str) and 2 <= len(v_ss.strip()) <= 50:
-                if any(w in kl for w in ("usuario", "nombre", "user", "alumno", "docente", "estudiante", "name")):
-                    if not any(x in kl for x in ("pass", "clave", "token", "rol", "role", "sala", "url", "id", "bridge")):
-                        candidatos_nombre.append(v_ss.strip())
-        raw_user = next((str(c).strip() for c in candidatos_nombre if c and str(c).strip()), "")
-        if not raw_user:
-            raw_user = "Docente CEI" if es_host_bool else "Estudiante CEI"
-        user_esc = html.escape(raw_user)
-
-    if not badge_rol:
-        badge_rol = "🎓 Docente" if es_host_bool else "👤 Estudiante"
-    if not host_cls:
-        host_cls = "host" if es_host_bool else ""
-    if is_host_js == "false" and es_host_bool:
-        is_host_js = "true"
-    if not invite_url_esc:
-        invite_url_esc = html.escape(str(kwargs.get("invite_url") or kwargs.get("url_invitacion") or ""))
-    if not invite_btn_html and es_host_bool:
-        invite_btn_html = '<button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>'
-    if ice_json == "[]":
-        ice_raw = kwargs.get("ice_servers") or kwargs.get("iceServers")
-        if not ice_raw:
-            try:
-                sec_ice = st.secrets.get("ZUMI_ICE_SERVERS") or st.secrets.get("ICE_SERVERS")
-                if sec_ice:
-                    ice_raw = json.loads(sec_ice) if isinstance(sec_ice, str) else list(sec_ice)
-            except Exception:
-                ice_raw = None
-        if not ice_raw:
-            g_stun = ".".join(["stun", "l", "google", "com"]) + ":19302"
-            cf_stun = ".".join(["stun", "cloudflare", "com"]) + ":3478"
-            relay_host = ".".join(["openrelay", "metered", "ca"])
-            ice_raw = [
-                {"urls": "stun:" + g_stun},
-                {"urls": "stun:" + cf_stun},
-                {
-                    "urls": "turn:" + relay_host + ":80",
-                    "username": "openrelayproject",
-                    "credential": "openrelayproject",
-                },
-                {
-                    "urls": "turn:" + relay_host + ":443?transport=tcp",
-                    "username": "openrelayproject",
-                    "credential": "openrelayproject",
-                },
-            ]
-        ice_json = ice_raw if isinstance(ice_raw, str) else json.dumps(ice_raw)
-
-    last_id_key = f"zumi_last_sig_id_{sala_clean}_{my_peer_id}"
-    if last_id_key not in st.session_state:
-        st.session_state[last_id_key] = 0
-
-    sala_esc = html.escape(sala_clean)
-    zumi_tpl = r"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-<style>
-  *{box-sizing:border-box;margin:0;padding:0}
-  html,body{width:100%;height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0b1120;color:#f8fafc;display:flex;flex-direction:column}
-  .ztop{flex-shrink:0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;background:linear-gradient(90deg,#0f172a,#1d4ed8);padding:8px 14px;border-bottom:2px solid #38bdf8}
-  .zpill{background:rgba(255,255,255,0.16);padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700}
-  .zmain{flex:1 1 auto;min-height:0;display:flex;width:100%;background:#090d16;overflow:hidden;position:relative}
-  .zgrid{flex:1 1 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;padding:10px;overflow-y:auto}
-  .zgrid.screen-sharing{display:flex!important;flex-direction:row!important;gap:10px;overflow:hidden!important}
-  .zgrid.screen-sharing .ztile.is-screen{flex:1 1 auto!important;height:100%!important;min-width:0!important}
-  .zgrid.screen-sharing .cam-strip{width:220px;height:100%;flex-shrink:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto;padding-right:4px}
-  .zgrid.screen-sharing .cam-strip .ztile{min-height:140px!important;height:140px!important;flex-shrink:0}
-  .ztile{position:relative;background:#111827;border:1.5px solid #1e293b;border-radius:12px;overflow:hidden;min-height:220px;display:flex;align-items:center;justify-content:center;transition:all .2s ease}
-  .ztile.host{border-color:#38bdf8}
-  .ztile.maximized{position:fixed!important;top:46px!important;left:0!important;right:0!important;bottom:54px!important;width:100%!important;height:calc(100% - 100px)!important;z-index:80!important;border-radius:0!important;border:2px solid #38bdf8!important}
-  .ztile video{width:100%;height:100%;object-fit:contain;background:#000}
-  .ztile.cam-mode video{object-fit:cover}
-  #localVideo.mirror{transform:scaleX(-1)}
-  .ztag{position:absolute;bottom:10px;left:10px;background:rgba(15,23,42,0.88);padding:4px 10px;border-radius:8px;font-size:11.5px;font-weight:700;border:1px solid #334155;z-index:5}
-  .zhand{position:absolute;top:10px;left:10px;background:#eab308;color:#0f172a;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;display:none;z-index:5}
-  .zmaxbtn{position:absolute;top:10px;right:10px;background:rgba(15,23,42,0.85);color:#f8fafc;border:1px solid #38bdf8;border-radius:8px;padding:4px 9px;font-size:11px;font-weight:700;cursor:pointer;z-index:6}
-  .zmaxbtn:hover{background:#1d4ed8}
-  .zside{width:270px;flex-shrink:0;background:#1e293b;border-left:2px solid #38bdf8;padding:10px;display:none;flex-direction:column;gap:8px;z-index:85}
-  .zside textarea{flex:1;width:100%;background:#0f172a;color:#f8fafc;border:1px solid #475569;border-radius:8px;padding:8px;font-size:13px;resize:none}
-  #chatFeed{flex:1;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:8px;overflow-y:auto;font-size:12px;display:flex;flex-direction:column;gap:6px}
-  .zdock{flex-shrink:0;min-height:54px;display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px;background:#111827;padding:8px;border-top:2px solid #1e293b;z-index:90}
-  .zbtn{border:1px solid #334155;background:#1e293b;color:#f8fafc;border-radius:8px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer}
-  .zbtn.on{background:#1d4ed8;border-color:#60a5fa}
-  .zbtn.muted{background:#b91c1c;border-color:#ef4444}
-  .zbtn.hangup{background:#dc2626;border-color:#f87171}
-</style></head><body>
-
-  <style>
-  .winbar { display:flex; align-items:center; gap:4px; }
-  .winbtn { width:28px; height:24px; border:1px solid rgba(255,255,255,0.28); background:rgba(15,23,42,0.55); color:#f8fafc; border-radius:6px; font-size:12px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; }
-  .winbtn:hover { background:#38bdf8; color:#0f172a; }
-  .winbtn.close:hover { background:#ef4444; color:#fff; }
-  body.minimized .zdock, body.minimized .zside { display:none !important; }
-  body.minimized .zgrid { padding:4px; gap:4px; grid-template-columns:1fr 1fr; }
-  body.minimized .ztile { min-height:110px; border-radius:8px; }
-  body.minimized .ztag { font-size:9.5px; padding:2px 6px; bottom:4px; left:4px; }
-  </style>
- 
-  <div class="ztop">
-    <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:8px;">
-      <span>📹 ZUMI CEI</span><span class="zpill">Sala: __SALA__</span>
-      <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Conectando aula...</span>
-    </div>
-    <div style="display:flex;align-items:center;gap:8px;">
-      <span class="zpill">__BADGE__: __USER__</span>
-      <div class="winbar">
-        <button type="button" class="winbtn" id="btnWinMin" title="Minimizar ventana flotante" onclick="toggleWinMin()">
-          <svg width="12" height="12" viewBox="0 0 12 12"><line x1="2" y1="9" x2="10" y2="9" stroke="currentColor" stroke-width="1.8"/></svg>
-        </button>
-        <button type="button" class="winbtn" id="btnWinMax" title="Maximizar / Restaurar" onclick="toggleWinMax()">
-          <svg width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
-        </button>
-        <button type="button" class="winbtn close" title="Cerrar llamada" onclick="hangUp()">
-          <svg width="12" height="12" viewBox="0 0 12 12"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5" stroke="currentColor" stroke-width="1.8"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5" stroke="currentColor" stroke-width="1.8"/></svg>
-        </button>
-      </div>
-    </div>
-  </div>
-  <div id="waitingOverlay" style="display:none;position:fixed;inset:46px 0 54px 0;background:rgba(11,17,32,0.92);z-index:95;flex-direction:column;justify-content:center;align-items:center;gap:12px;text-align:center;padding:20px;">
-    <div style="font-size:42px;">⏳</div>
-    <h3 style="color:#38bdf8;font-size:18px;">Sala de Espera ZUMI CEI</h3>
-    <p style="color:#cbd5e1;font-size:13.5px;max-width:380px;">Hemos avisado al anfitrión que estás listo. En cuanto te admita entrarás automáticamente a la clase.</p>
-  </div>
-  <div id="knockQueueBox" style="position:fixed;top:52px;right:14px;display:flex;flex-direction:column;gap:8px;z-index:105;max-width:340px;"></div>
-  <div class="zmain">
-    <div class="zgrid" id="videoGrid">
-      <div class="ztile cam-mode __HOST_CLS__" id="localTile">
-        <video id="localVideo" class="mirror" autoplay muted playsinline></video>
-        <div class="zhand" id="localHand">✋ Mano</div>
-        <button type="button" class="zmaxbtn" id="maxBtn_localTile" onclick="toggleTileMax('localTile')">⛶ Maximizar</button>
-        <div class="ztag">🎙️ Audio On • 📷 __USER__ (Tú)</div>
-      </div>
-    </div>
-    <div class="zside" id="sideChat">
-      <div style="font-weight:800;font-size:13px;color:#38bdf8;">💬 Chat en Vivo</div>
-      <div id="chatFeed"><div style="color:#94a3b8;">Sala __SALA__ lista.</div></div>
-      <div style="display:flex;gap:5px;">
-        <input id="chatInput" type="text" placeholder="Escribe..." style="flex:1;padding:6px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:12px;" onkeydown="if(event.key==='Enter')sendChat()">
-        <button type="button" class="zbtn on" onclick="sendChat()">Enviar</button>
-      </div>
-    </div>
-    <div class="zside" id="sideBoard">
-      <div style="font-weight:800;font-size:13px;color:#38bdf8;">📝 Pizarra en Vivo</div>
-      <textarea id="zumiNotes" placeholder="Vocabulario o notas..."></textarea>
-      <button type="button" class="zbtn" onclick="copyNotes()">📋 Copiar Notas</button>
-    </div>
-  </div>
-  <div class="zdock">
-    <button type="button" class="zbtn" id="btnMic" onclick="toggleMic()">🎙️ Audio</button>
-    <button type="button" class="zbtn" id="btnCam" onclick="toggleCam()">📷 Cámara</button>
-    <button type="button" class="zbtn" id="btnFlip" onclick="flipCam()">🔄 Girar</button>
-    <button type="button" class="zbtn" id="btnScreen" onclick="toggleScreen()">🖥️ Pantalla</button>
-    <button type="button" class="zbtn" id="btnHand" onclick="toggleHand()">✋ Mano</button>
-    <button type="button" class="zbtn" id="btnChat" onclick="togglePanel('sideChat','btnChat')">💬 Chat</button>
-    <button type="button" class="zbtn" id="btnBoard" onclick="togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
-    __INVITE_BTN__
-    <button type="button" class="zbtn hangup" onclick="hangUp()">📵 Salir</button>
-  </div>
-  <script>
-    const SALA_ID = '__SALA__';
-    const MY_ID = '__MY_ID__';
-    const IS_HOST = __IS_HOST__;
-    const MY_NAME = '__USER__';
-    const ICE_CFG = {
-      iceServers: __ICE_SERVERS__,
-      iceCandidatePoolSize: 4,
-      bundlePolicy: 'max-bundle',
-      rtcpMuxPolicy: 'require'
-    };
-
-    let localStream = null, activeScreenStream = null, winState = 'normal';
-    let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
-    const pcs = {}, peerNames = {}, pendingIce = {}, seenSigIds = new Set();
-
-    const SVG_MAX = '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
-    const SVG_RESTORE = '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="3.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="1.5" y="3.5" width="7" height="7" fill="#0f172a" stroke="currentColor" stroke-width="1.4"/></svg>';
-
-    function setPill(t, bg) { const p = document.getElementById('connPill'); if (p) { p.innerText = t; p.style.background = bg; } }
-    function addChat(s, t) { const f = document.getElementById('chatFeed'), d = document.createElement('div'); d.innerHTML = '<b style="color:#38bdf8;">' + s + ':</b> ' + String(t).replace(/</g, '&lt;'); f.appendChild(d); f.scrollTop = f.scrollHeight; }
-
-    function applyWindowMode(mode) {
-      winState = mode;
-      document.body.classList.toggle('minimized', mode === 'min');
-      const btnMax = document.getElementById('btnWinMax');
-      if (btnMax) btnMax.innerHTML = (mode === 'max') ? SVG_RESTORE : SVG_MAX;
-      try {
-        const ifr = window.frameElement;
-        if (!ifr) return;
-        if (mode === 'max') {
-          ifr.style.cssText = 'position:fixed !important;inset:0 !important;width:100vw !important;height:100vh !important;z-index:999999 !important;border:none !important;border-radius:0 !important;background:#0b1120 !important;';
-        } else if (mode === 'min') {
-          ifr.style.cssText = 'position:fixed !important;bottom:14px !important;right:14px !important;width:340px !important;height:215px !important;z-index:999999 !important;border:2px solid #38bdf8 !important;border-radius:14px !important;box-shadow:0 14px 36px rgba(0,0,0,0.65) !important;background:#0b1120 !important;';
-        } else {
-          ifr.style.cssText = 'width:100%;height:__ALTURA__px;border:none;border-radius:12px;';
-        }
-      } catch (e) {}
-    }
-    function toggleWinMin() { applyWindowMode(winState === 'min' ? 'normal' : 'min'); }
-    function toggleWinMax() { applyWindowMode(winState === 'max' ? 'normal' : 'max'); }
-
-    function getBridgeState() {
-      try {
-        if (!window.parent.__zumiBridge) window.parent.__zumiBridge = { outbox: [], inbox: [] };
-        return window.parent.__zumiBridge;
-      } catch (e) {
-        if (!window.__zumiBridge) window.__zumiBridge = { outbox: [], inbox: [] };
-        return window.__zumiBridge;
-      }
-    }
-
-    function startWssChannel() {
-      setPill('🟢 Enlace Listo (' + MY_ID.slice(0, 7) + ')', '#16a34a');
-      postSignal({ type: 'join' });
-    }
-
-    function postSignal(payload) {
-      const full = Object.assign({ from: MY_ID, name: MY_NAME, isHost: IS_HOST }, payload);
-      const st = getBridgeState();
-      st.outbox.push(full);
-      if (st.outbox.length > 60) st.outbox = st.outbox.slice(-60);
-    }
-
-    async function pollSignals() {
-      const st = getBridgeState();
-      while (st.inbox.length > 0) {
-        const pkt = st.inbox.shift();
-        if (!pkt) continue;
-        if (pkt.id && seenSigIds.has(pkt.id)) continue;
-        if (pkt.id) seenSigIds.add(pkt.id);
-        let m = null;
-        try { m = (typeof pkt.json === 'string') ? JSON.parse(pkt.json) : pkt.json; } catch (e) { continue; }
-        if (!m || m.from === MY_ID) continue;
-        if (m.to && m.to !== MY_ID) continue;
-        await processMsg(m);
-      }
-    }
-
-    function unlockAudio() {
-      document.querySelectorAll('#videoGrid video').forEach(v => {
-        if (v.id !== 'localVideo') { v.muted = false; v.volume = 1.0; v.play().catch(() => {}); }
-      });
-      const ab = document.getElementById('audioBtnFloat'); if (ab) ab.style.display = 'none';
-    }
-    document.addEventListener('click', unlockAudio, { passive: true });
-
-    function showPulse(pid, txt) {
-      const tile = (pid === MY_ID) ? document.getElementById('localTile') : document.getElementById('tile_' + pid);
-      if (!tile) return;
-      let b = document.getElementById('pulse_' + pid);
-      if (!b) { b = document.createElement('div'); b.id = 'pulse_' + pid; b.style.cssText = 'position:absolute;top:10px;left:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;z-index:20;'; tile.appendChild(b); }
       b.innerText = txt; b.style.display = 'block';
       clearTimeout(b._t); b._t = setTimeout(() => b.style.display = 'none', 7000);
     }
@@ -1941,7 +1271,7 @@ def _render_sala_webrtc_zumi(
     function dropRemote(pid) {
       if (pcs[pid]) { try { pcs[pid].close(); } catch (e) {} delete pcs[pid]; }
       const t = document.getElementById('tile_' + pid); if (t) t.remove();
-      setPill('🟢 Enlace Listo (' + MY_ID.slice(0, 7) + ')', '#16a34a');
+      setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
     }
 
     function createPeerConn(remoteId) {
@@ -2025,6 +1355,8 @@ def _render_sala_webrtc_zumi(
       else if (m.type === 'hand') { const hb = document.getElementById('hand_' + m.from); if (hb) hb.style.display = m.raised ? 'block' : 'none'; }
       else if (m.type === 'pulse') showPulse(m.from, m.status);
       else if (m.type === 'cc') showCC(m.name, m.text);
+      else if (m.type === 'lesson_open') renderLessonStage(m.title, m.text);
+      else if (m.type === 'lesson_close') closeLessonStage(false);
       else if (m.type === 'bye') dropRemote(m.from);
     }
 
@@ -2041,8 +1373,6 @@ def _render_sala_webrtc_zumi(
         }
       }
       startWssChannel();
-      setInterval(pollSignals, 250);
-      setInterval(() => { if (Object.keys(pcs).length === 0) postSignal({ type: 'join' }); }, 6000);
     }
 
     function toggleMic() { if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }
@@ -2122,49 +1452,125 @@ def _render_sala_webrtc_zumi(
   </script>
 </body>
 </html>"""
+
+    panel_abierto_act = bool(st.session_state.get("zumi_panel_central_activo", False))
+    lbl_panel_interno = (
+        "✖️ CERRAR MI PANEL EDUCATIVO"
+        if panel_abierto_act
+        else "📤 MOSTRAR MI PANEL EDUCATIVO"
+    )
+    cls_panel_interno = "muted" if panel_abierto_act else "on"
+    eco_url_esc = invite_url_esc.split("?")[0] + "?embed=true&panel_educativo=1"
+
+    drawer_style = (
+        "display:flex;position:fixed;top:46px;right:0;bottom:58px;width:58%;background:#0f172a;border-left:2px solid #0284c7;flex-direction:column;z-index:9999;"
+        if panel_abierto_act
+        else "display:none;"
+    )
+    grid_style = "width:42%;" if panel_abierto_act else "width:100%;"
+    eco_initial_src = eco_url_esc if panel_abierto_act else "about:blank"
+
     zumi_html = (
-        zumi_html
-        .replace("__SALA__", sala_esc)
-        .replace("__BADGE__", badge_rol)
-        .replace("__USER__", user_esc)
+        zumi_html.replace("__SALA_ID__", sala_esc)
         .replace("__MY_ID__", my_peer_id)
         .replace("__IS_HOST__", is_host_js)
-        .replace("__ICE_SERVERS__", ice_servers_json)
+        .replace("__MY_NAME__", user_esc)
+        .replace("__BADGE_ROL__", badge_rol)
+        .replace("__HOST_CLASS__", host_cls)
+        .replace("__INVITE_BTN__", invite_btn_html)
         .replace("__INVITE_URL__", invite_url_esc)
-        .replace("__ALTURA__", str(altura_px))
+        .replace("__ICE_SERVERS_JSON__", ice_servers_json)
+        .replace("__LESSONS_JSON__", lecciones_json)
+        .replace("__BTN_PANEL_LABEL__", lbl_panel_interno)
+        .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
+        .replace("__ECO_URL__", eco_url_esc)
+        .replace("__DRAWER_STYLE__", drawer_style)
+        .replace("__GRID_STYLE__", grid_style)
+        .replace("__ECO_INITIAL_SRC__", eco_initial_src)
     )
-    if hasattr(st, "iframe"):
-        st.iframe(zumi_html, height=altura_px)
-    else:
-        components.html(zumi_html, height=altura_px, scrolling=False)
+    components.html(zumi_html, height=altura_px, scrolling=False)
+
+    # Parte 7. Removed.
+    # Parte 8. Removed. 
+    # Parte 9. Removed.
+    # R1. Deleted.
+    # R2. Deleted.
+    # R3. Deleted. 
+    # R4. Deleted.
+    # R5. Deleted.
+    # R6. Deleted.
+    # R7. Deleted. 
+    # R8.
+
 
     @st.fragment(run_every=0.7)
     def _zumi_python_pg_bridge():
-        box_key = f"zumi_bridge_io_{my_peer_id}"
+        sala_b = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
+        pid_b = str(st.session_state.get(f"zumi_fixed_peer_{sala_b}_{es_moderador}") or my_peer_id)
+        lid_key_b = f"zumi_last_sig_id_{pid_b}"
+        box_key = f"zumi_bridge_io_{pid_b}"
         raw_val = st.text_input(
             "zumi_bridge_io",
             value="",
             key=box_key,
             label_visibility="collapsed",
         )
+        out_packets = []
+        if raw_val:
+            try:
+                parsed = json.loads(raw_val)
+                if isinstance(parsed, list):
+                    for entry in parsed:
+                        if isinstance(entry, dict) and entry.get("type") == "send_batch" and isinstance(entry.get("items"), list):
+                            out_packets.extend(entry["items"])
+                        elif isinstance(entry, dict):
+                            out_packets.append(entry)
+            except Exception:
+                pass
+
         incoming_rows, new_last_id, _ = _zumi_pg_bridge_sync(
-            sala_clean=sala_clean,
-            my_peer_id=my_peer_id,
-            outbox_json=raw_val,
-            last_id=int(st.session_state.get(last_id_key, 0)),
+            sala_clean=sala_b,
+            my_peer_id=pid_b,
+            outbox_json=json.dumps(out_packets) if out_packets else "",
+            last_id=int(st.session_state.get(lid_key_b, 0)),
         )
-        st.session_state[last_id_key] = new_last_id
+        st.session_state[lid_key_b] = new_last_id
         in_json = json.dumps(incoming_rows).replace("</", "<\\/")
         pump_js = f"""<script>
         (function() {{
           try {{
             const p = window.parent;
-            if (!p.__zumiBridge) p.__zumiBridge = {{ outbox: [], inbox: [] }};
+            if (!p.__zumiBusReady) {{
+              p.__zumiBusReady = true;
+              p.__zumiPendingOut = [];
+              try {{
+                const bc = new BroadcastChannel("cei_zumi_native_bus");
+                p.__zumiBcRef = bc;
+                bc.onmessage = function(ev) {{
+                  const d = ev && ev.data;
+                  if (d && d.__zumi_bridge__ && d.payload) {{
+                    try {{ p.__zumiPendingOut.push(JSON.parse(d.payload)); }} catch (e0) {{}}
+                  }}
+                }};
+              }} catch (e1) {{}}
+              p.addEventListener("message", function(ev) {{
+                const d = ev && ev.data;
+                if (d && d.__zumi_bridge__ && d.payload) {{
+                  try {{ p.__zumiPendingOut.push(JSON.parse(d.payload)); }} catch (e2) {{}}
+                }}
+              }});
+            }}
             const inc = {in_json};
             if (Array.isArray(inc) && inc.length > 0) {{
-              for (const item of inc) p.__zumiBridge.inbox.push(item);
+              const msgIn = {{ __zumi_in__: true, msgs: inc }};
+              if (p.__zumiBcRef) {{
+                try {{ p.__zumiBcRef.postMessage(msgIn); }} catch (e3) {{}}
+              }}
+              p.document.querySelectorAll("iframe").forEach(function(fr) {{
+                try {{ fr.contentWindow.postMessage(msgIn, "*"); }} catch (e4) {{}}
+              }});
             }}
-            const out = p.__zumiBridge.outbox.splice(0, 35);
+            const out = (p.__zumiPendingOut || []).splice(0, 35);
             const inp = p.document.querySelector('input[aria-label="zumi_bridge_io"]');
             if (inp) {{
               inp.style.display = 'none';
