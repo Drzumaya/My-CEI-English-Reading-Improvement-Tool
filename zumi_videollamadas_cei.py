@@ -2330,7 +2330,6 @@ def _render_sala_webrtc_zumi(
 
     zumi_html = (
         zumi_tpl
-        .replace("__ROL__", "🎓 Docente CEI" if es_moderador else "👤 Estudiante CEI")
         .replace("__BADGE__", badge_rol)
         .replace("__USER__", user_esc)
         .replace("__HOST_CLS__", host_cls)
