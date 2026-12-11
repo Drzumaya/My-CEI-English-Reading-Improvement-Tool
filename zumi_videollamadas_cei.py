@@ -1686,6 +1686,12 @@ def _render_sala_webrtc_zumi(
     </div>
     <span class="zpill">__BADGE__: __USER__</span>
   </div>
+  <div id="waitingOverlay" style="display:none;position:fixed;inset:46px 0 54px 0;background:rgba(11,17,32,0.92);z-index:95;flex-direction:column;justify-content:center;align-items:center;gap:12px;text-align:center;padding:20px;">
+    <div style="font-size:42px;">⏳</div>
+    <h3 style="color:#38bdf8;font-size:18px;">Sala de Espera ZUMI CEI</h3>
+    <p style="color:#cbd5e1;font-size:13.5px;max-width:380px;">Hemos avisado al anfitrión que estás listo. En cuanto te admita entrarás automáticamente a la clase.</p>
+  </div>
+  <div id="knockQueueBox" style="position:fixed;top:52px;right:14px;display:flex;flex-direction:column;gap:8px;z-index:105;max-width:340px;"></div>
   <div class="zmain">
     <div class="zgrid" id="videoGrid">
       <div class="ztile cam-mode __HOST_CLS__" id="localTile">
@@ -1831,7 +1837,7 @@ def _render_sala_webrtc_zumi(
 
     async function pollSignals() {
       const st = getBridgeState();
-      if (Object.keys(pcs).length === 0) {
+      if (Object.keys(pcs).length === 0 && admitted) {
         const pgTxt = st.pg ? (' • ' + st.pg) : '';
         setPill('🟢 Aula (' + MY_ID.slice(0, 6) + ')' + pgTxt + ' [↑' + txCount + ' ↓' + rxCount + ']', '#16a34a');
       }
