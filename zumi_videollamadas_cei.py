@@ -1597,7 +1597,7 @@ def _render_sala_webrtc_zumi(
         .replace("__GRID_STYLE__", grid_style)
         .replace("__ECO_INITIAL_SRC__", eco_initial_src)
     )
-    components.html(zumi_html, height=altura_px, scrolling=False)
+st.iframe(zumi_html, height=altura_px)
 
     st.markdown(
         """
@@ -1768,7 +1768,8 @@ def _render_sala_webrtc_zumi(
         }})();
         </script>
         """
-        components.html(pump_js, height=1)
+st.iframe(pump_js, height=1)
+
 
     _zumi_python_pg_bridge()
 
