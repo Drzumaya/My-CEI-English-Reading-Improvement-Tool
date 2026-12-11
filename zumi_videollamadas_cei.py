@@ -1768,7 +1768,7 @@ def _render_sala_webrtc_zumi(
         }})();
         </script>
         """
-st.iframe(pump_js, height=1)
+    st.iframe(pump_js, height=1)
 
 
     _zumi_python_pg_bridge()
