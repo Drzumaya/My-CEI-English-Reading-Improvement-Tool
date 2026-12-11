@@ -1485,9 +1485,11 @@ def _render_sala_webrtc_zumi(
         if new_last_id > last_id:
             st.session_state[lid_key_b] = new_last_id
 
+        import html as _html
+
         payload_json = json.dumps(in_msgs, ensure_ascii=False)
         st.markdown(
-            f'<div id="zumi-pg-in" data-msgs="{html.escape(payload_json)}" style="display:none;"></div>',
+            f'<div id="zumi-pg-in" data-msgs="{_html.escape(payload_json)}" style="display:none;"></div>',
             unsafe_allow_html=True,
         )
 
