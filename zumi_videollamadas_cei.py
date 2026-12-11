@@ -1500,6 +1500,24 @@ def _render_sala_webrtc_zumi(
 
     components.html(zumi_html, height=altura_px, scrolling=False)
 
+/* Ocultar barra superior, menú hamburguesa, botón Deploy y badges inferiores de Streamlit / GitHub */
+header[data-testid="stHeader"],
+div[data-testid="stToolbar"],
+div[data-testid="stDecoration"],
+div[data-testid="stStatusWidget"],
+footer,
+#MainMenu,
+.stAppDeployButton,
+a[href*="streamlit.io"],
+a[href*="github.com"],
+div[class*="viewerBadge"],
+div[class*="StatusWidget"] {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
     st.markdown(
         """
         <style>
