@@ -2168,11 +2168,27 @@ def render_centro_zumi_cei(
     is_owner: bool = False,
     es_docente_o_admin: bool = False,
 ):
-
     """
     Interfaz Principal de ZUMI (Videollamadas Oficiales de Career English Institute).
     Permite crear aulas virtuales, unirse con un clic, compartir invitación y auditar asistencia.
     """
+    q_u_ext = str(st.query_params.get("zumi_user") or "").strip()
+    q_r_ext = str(st.query_params.get("zumi_rol") or "").strip()
+    if q_u_ext:
+        st.session_state["zumi_ext_user_persist"] = q_u_ext
+    if q_r_ext:
+        st.session_state["zumi_ext_rol_persist"] = q_r_ext
+
+    if st.session_state.get("zumi_ext_user_persist"):
+        usuario_actual = str(st.session_state["zumi_ext_user_persist"]).strip()
+    if st.session_state.get("zumi_ext_rol_persist"):
+        rol_actual = str(st.session_state["zumi_ext_rol_persist"]).strip()
+        if rol_actual.lower() in ["owner", "propietario"]:
+            is_owner = True
+            es_docente_o_admin = True
+        elif rol_actual.lower() in ["docente", "admin", "administrador", "teacher"]:
+            es_docente_o_admin = True
+
     st.markdown(
         """
         <style>
@@ -2182,14 +2198,7 @@ def render_centro_zumi_cei(
             display: none !important;
             visibility: hidden !important;
         }
-        [data-stale="true"], .stale-element, div[data-testid="stVerticalBlock"],
-        [data-testid="stCustomComponentV1"], iframe {
-            opacity: 1 !important;
-            transition: none !important;
-            filter: none !important;
-        }
         </style>
-
         """,
         unsafe_allow_html=True,
     )
