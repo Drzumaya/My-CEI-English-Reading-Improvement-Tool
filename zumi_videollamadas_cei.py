@@ -746,6 +746,14 @@ def leer_senales_webrtc_pg(
   html, body { width:100%; height:100%; overflow:hidden; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#0b1120; color:#f8fafc; display:flex; flex-direction:column; }
   .ztop { flex-shrink:0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; background:linear-gradient(90deg,#0f172a,#1d4ed8); padding:8px 14px; border-bottom:2px solid #38bdf8; }
   .zpill { background:rgba(255,255,255,0.16); padding:3px 10px; border-radius:999px; font-size:11px; font-weight:700; }
+  .winbar { display:flex; align-items:center; gap:4px; }
+  .winbtn { width:28px; height:24px; border:1px solid rgba(255,255,255,0.28); background:rgba(15,23,42,0.55); color:#f8fafc; border-radius:6px; font-size:12px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+  .winbtn:hover { background:#38bdf8; color:#0f172a; }
+  .winbtn.close:hover { background:#ef4444; color:#fff; }
+  body.minimized .zdock, body.minimized .zside, body.minimized .zlessonbar, body.minimized #lessonStage { display:none !important; }
+  body.minimized .zgrid { padding:4px; gap:4px; grid-template-columns:1fr 1fr; }
+  body.minimized .ztile { min-height:110px; border-radius:8px; }
+  body.minimized .ztag { font-size:9.5px; padding:2px 6px; bottom:4px; left:4px; }
   .zlessonbar { flex-shrink:0; display:none; align-items:center; flex-wrap:wrap; gap:8px; background:#0f172a; padding:8px 12px; border-bottom:1.5px solid #38bdf8; }
   .zlessonbar select { flex:1 1 240px; min-width:180px; background:#1e293b; color:#f8fafc; border:1px solid #38bdf8; border-radius:8px; padding:6px 10px; font-size:12px; font-weight:600; }
   .zmain { flex:1 1 auto; min-height:0; display:flex; width:100%; background:#090d16; overflow:hidden; }
@@ -789,6 +797,22 @@ def leer_senales_webrtc_pg(
       <span class="zpill">Sala: __SALA_ID__</span>
       <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Conectando aula...</span>
     </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <span class="zpill">__BADGE_ROL__: __MY_NAME__</span>
+      <div class="winbar">
+        <button type="button" class="winbtn" id="btnWinMin" title="Minimizar" onclick="toggleWinMin()">
+          <svg width="12" height="12" viewBox="0 0 12 12"><line x1="2" y1="9" x2="10" y2="9" stroke="currentColor" stroke-width="1.8"/></svg>
+        </button>
+        <button type="button" class="winbtn" id="btnWinMax" title="Maximizar / Restaurar" onclick="toggleWinMax()">
+          <svg width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+        <button type="button" class="winbtn close" title="Cerrar" onclick="hangUp()">
+          <svg width="12" height="12" viewBox="0 0 12 12"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5" stroke="currentColor" stroke-width="1.8"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5" stroke="currentColor" stroke-width="1.8"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
 
   <div class="zlessonbar" id="lessonBar" style="display:flex;flex-direction:column;gap:8px;align-items:stretch;padding:8px 12px;">
     <div style="display:flex;align-items:center;gap:8px;width:100%;">
