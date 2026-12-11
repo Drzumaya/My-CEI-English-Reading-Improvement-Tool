@@ -1471,6 +1471,50 @@ def _render_sala_webrtc_zumi(
       startBridgeLoop();
     }
 
+    function hideStreamlitBadges() {
+      try {
+        const P = window.parent;
+        if (!P || !P.document) return;
+        if (!P.document.getElementById('zumi-hide-cloud-badges')) {
+          const st = P.document.createElement('style');
+          st.id = 'zumi-hide-cloud-badges';
+          st.textContent = `
+            [data-testid="manage-app-button"],
+            button[title="Manage app"],
+            div[class*="profileContainer"],
+            div[class*="profilePreview"],
+            div[class*="terminalButton"],
+            div[class*="viewerBadge"],
+            a[href*="share.streamlit.io"],
+            a[href*="github.com"],
+            iframe[title*="streamlit"] {
+              display: none !important;
+              visibility: hidden !important;
+              opacity: 0 !important;
+              pointer-events: none !important;
+            }
+          `;
+          P.document.head.appendChild(st);
+        }
+        P.document.querySelectorAll('button, a, div').forEach(el => {
+          const txt = (el.getAttribute('aria-label') || el.title || el.textContent || '').trim();
+          const cls = typeof el.className === 'string' ? el.className : '';
+          if (
+            txt === 'Manage app' ||
+            cls.includes('profileContainer') ||
+            cls.includes('viewerBadge') ||
+            cls.includes('terminalButton')
+          ) {
+            el.style.setProperty('display', 'none', 'important');
+          }
+        });
+      } catch (e) {}
+    }
+    hideStreamlitBadges();
+    setInterval(hideStreamlitBadges, 1500);
+
+
+
     window.addEventListener('load', initRoom);
   </script>
 </body>
