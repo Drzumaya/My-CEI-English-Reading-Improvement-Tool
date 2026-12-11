@@ -919,247 +919,455 @@ def _render_sala_webrtc_zumi(
     <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
   </div>
   <script>
-    window.onerror = function(msg, url, line) {
-      var p = document.getElementById('connPill');
-      if (p) { p.innerText = '⚠️ JS L' + line + ': ' + msg; p.style.background = '#dc2626'; }
-    };
-    const SALA_ID = '__SALA_ID__';
-    const MY_ID = '__MY_ID__';
+    const SALA_ID = "__SALA_ID__";
+    const MY_ID = "__MY_ID__";
     const IS_HOST = __IS_HOST__;
-    const MY_NAME = '__MY_NAME__';
-    const ICE_CFG = {
-      iceServers: __ICE_SERVERS_JSON__,
-      iceCandidatePoolSize: 4,
-      bundlePolicy: 'max-bundle',
-      rtcpMuxPolicy: 'require'
-    };
-    const LESSONS_DATA = __LESSONS_JSON__;
+    const MY_NAME = "__MY_NAME__";
+    const ICE_SERVERS = __ICE_SERVERS_JSON__;
 
-    let localStream = null, activeScreenStream = null, lessonFontSize = 16, winState = 'normal';
-    let micOn = true, camOn = true, handOn = false, frontCam = true, ccOn = false, rec = null;
-    const pcs = {}, peerNames = {}, pendingIce = {}, seenSigIds = new Set();
+    let localStream = null;
+    let activeScreenStream = null;
+    let micOn = true;
+    let camOn = true;
+    let handOn = false;
+    let frontCam = true;
+    let isAdmitted = IS_HOST;
 
-    const SVG_MAX = '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
-    const SVG_RESTORE = '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="3.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="1.5" y="3.5" width="7" height="7" fill="#0f172a" stroke="currentColor" stroke-width="1.4"/></svg>';
+    const pcs = {};
+    const remoteNames = {};
+    const pendingCandidates = {};
+    const seenMsgIds = new Set();
+    const outQueue = [];
+    let lastProcessedRaw = "";
 
-    function applyWindowMode(mode) {
-      winState = mode;
-      document.body.classList.toggle('minimized', mode === 'min');
-      const btnMax = document.getElementById('btnWinMax');
-      if (btnMax) btnMax.innerHTML = (mode === 'max') ? SVG_RESTORE : SVG_MAX;
-      try {
-        const winMsg = { __zumi_win_mode__: mode };
-        if (window.parent) window.parent.postMessage(winMsg, '*');
-        if (window.top && window.top !== window.parent) window.top.postMessage(winMsg, '*');
-        if (typeof zumiLocalBc !== 'undefined' && zumiLocalBc) zumiLocalBc.postMessage(winMsg);
-      } catch (e) {}
-
-      try {
-        const ifr = window.frameElement;
-        if (ifr) {
-          if (mode === 'max') {
-            ifr.style.cssText = 'position:fixed !important;inset:0 !important;width:100vw !important;height:100vh !important;z-index:999999 !important;border:none !important;border-radius:0 !important;background:#0b1120 !important;';
-          } else if (mode === 'min') {
-            ifr.style.cssText = 'position:fixed !important;bottom:14px !important;right:14px !important;width:340px !important;height:215px !important;z-index:999999 !important;border:2px solid #38bdf8 !important;border-radius:14px !important;box-shadow:0 14px 36px rgba(0,0,0,0.65) !important;background:#0b1120 !important;';
-          } else {
-            ifr.style.cssText = 'width:100%;height:680px;border:none;border-radius:12px;';
-          }
-          return;
-        }
-      } catch (e) {}
-      try {
-        if (mode === 'max') {
-          if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-            document.documentElement.requestFullscreen().catch(() => {});
-          }
-          window.moveTo(0, 0);
-          window.resizeTo(screen.availWidth, screen.availHeight);
-        } else if (mode === 'min') {
-          if (document.fullscreenElement && document.exitFullscreen) {
-            document.exitFullscreen().catch(() => {});
-          }
-          window.resizeTo(380, 250);
-          window.moveTo(screen.availWidth - 400, screen.availHeight - 280);
-        } else {
-          if (document.fullscreenElement && document.exitFullscreen) {
-            document.exitFullscreen().catch(() => {});
-          }
-          window.resizeTo(1080, 760);
-        }
-      } catch (e) {}
-    }
-    function toggleWinMin() { applyWindowMode(winState === 'min' ? 'normal' : 'min'); }
-    function toggleWinMax() { applyWindowMode(winState === 'max' ? 'normal' : 'max'); }
-
-
-    let zumiLocalBc = null;
-    try {
-      zumiLocalBc = new BroadcastChannel("cei_zumi_native_bus");
-      zumiLocalBc.onmessage = function(ev) {
-        var d = ev && ev.data;
-        if (d && d.__zumi_in__ === true && Array.isArray(d.msgs)) {
-          var st = getBridgeState();
-          st.inQueue.push.apply(st.inQueue, d.msgs);
-        }
-      };
-    } catch (e) {}
-
-    window.addEventListener("message", function(ev) {
-      var d = ev && ev.data;
-      if (d && d.__zumi_in__ === true && Array.isArray(d.msgs)) {
-        var st = getBridgeState();
-        st.inQueue.push.apply(st.inQueue, d.msgs);
+    function setPill(txt, bg) {
+      const el = document.getElementById('connPill');
+      if (el) {
+        el.textContent = txt;
+        if (bg) el.style.background = bg;
       }
-    });
+    }
 
     function sendZumiBridgeCmd(cmdObj) {
-      var payloadStr = JSON.stringify(cmdObj);
-      var msg = { __zumi_bridge__: true, payload: payloadStr };
-      if (zumiLocalBc) {
-        try { zumiLocalBc.postMessage(msg); } catch (e0) {}
-      }
+      outQueue.push(cmdObj);
+    }
+
+    function postSignal(payload) {
+      const full = Object.assign({ from: MY_ID, name: MY_NAME, isHost: IS_HOST }, payload);
+      outQueue.push(full);
+      if (outQueue.length > 80) outQueue.splice(0, outQueue.length - 80);
+    }
+
+    function toggleWinMin() {
+      document.body.classList.toggle('minimized');
+    }
+
+    function toggleWinMax() {
       try {
-        var frames = window.parent.document.querySelectorAll("iframe");
-        for (var i = 0; i < frames.length; i++) {
-          if (frames[i].contentWindow !== window) {
-            frames[i].contentWindow.postMessage(msg, "*");
+        const P = window.parent;
+        if (window.frameElement) {
+          const isMax = window.frameElement.dataset.zmax === "1";
+          if (!isMax) {
+            window.frameElement.dataset.zmax = "1";
+            window.frameElement.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:999999;border:none;";
+          } else {
+            window.frameElement.dataset.zmax = "0";
+            window.frameElement.style.cssText = "";
           }
         }
-      } catch (err) {}
+      } catch (e) {}
     }
 
-    let ecoPanelOpen = false;
-    const ECO_PANEL_URL = '__ECO_URL__';
-
-    function reloadEcoFrame() {
-      const fr = document.getElementById('ecoPanelFrame');
-      if (fr && ECO_PANEL_URL) fr.src = ECO_PANEL_URL;
+    function hangUp() {
+      stopScreenShare();
+      Object.values(pcs).forEach(pc => { try { pc.close(); } catch (e) {} });
+      if (localStream) { try { localStream.getTracks().forEach(t => t.stop()); } catch (e) {} }
+      setPill('📴 Llamada finalizada', '#dc2626');
     }
 
-    function toggleStudentEcosystemPanel() {
-      ecoPanelOpen = !ecoPanelOpen;
-      var btn = document.getElementById("btnToggleEcoPanel");
-      var drawer = document.getElementById("ecoPanelDrawer");
-      var frame = document.getElementById("ecoPanelFrame");
-      var grid = document.getElementById("videoGrid");
+    function addChat(sender, text) {
+      const feed = document.getElementById('chatFeed');
+      if (!feed) return;
+      const row = document.createElement('div');
+      row.style.cssText = 'background:#1e293b;padding:6px 8px;border-radius:8px;';
+      row.innerHTML = '<b style="color:#38bdf8;">' + sender + ':</b> ' + String(text).replace(/</g, '&lt;');
+      feed.appendChild(row);
+      feed.scrollTop = feed.scrollHeight;
+    }
 
-      if (btn) {
-        btn.innerText = ecoPanelOpen ? "✖️ CERRAR MI PANEL EDUCATIVO" : "📚 MOSTRAR MI PANEL EDUCATIVO";
-        btn.style.background = ecoPanelOpen ? "#dc2626" : "#0284c7";
-      }
+    function sendChat() {
+      const i = document.getElementById('chatInput');
+      const t = i ? i.value.trim() : '';
+      if (!t) return;
+      addChat(MY_NAME, t);
+      postSignal({ type: 'chat', text: t });
+      i.value = '';
+    }
 
-      if (drawer) {
-        if (ecoPanelOpen) {
-          drawer.style.cssText = "display:flex;position:fixed;top:46px;right:0;bottom:58px;width:58%;background:#0f172a;border-left:2px solid #0284c7;flex-direction:column;z-index:95;";
-        } else {
-          drawer.style.display = "none";
-        }
-      }
+    function sendPulse(txt) {
+      addChat(MY_NAME, txt);
+      postSignal({ type: 'chat', text: txt });
+    }
 
-      if (grid) {
-        grid.style.width = ecoPanelOpen ? "42%" : "100%";
-      }
+    function copyNotes() {
+      const t = document.getElementById('zumiNotes').value;
+      if (navigator.clipboard && t) navigator.clipboard.writeText(t);
+    }
 
-      if (ecoPanelOpen && frame && (!frame.src || frame.src === "about:blank")) {
-        frame.src = ECO_PANEL_URL;
-      }
-
-      if (typeof sendZumiBridgeCmd === "function") {
-        sendZumiBridgeCmd({ type: "toggle_panel", open: ecoPanelOpen, ts: Date.now() });
+    function copyInvite() {
+      if (!IS_HOST) return;
+      const b = document.getElementById('btnInvite');
+      if (b && navigator.clipboard) {
+        navigator.clipboard.writeText('__INVITE_URL__');
+        b.innerText = '✅ Copiado';
+        setTimeout(() => b.innerText = '🔗 Invitar', 2000);
       }
     }
 
+    function toggleMic() {
+      if (!localStream) return;
+      micOn = !micOn;
+      localStream.getAudioTracks().forEach(t => t.enabled = micOn);
+      const b = document.getElementById('btnMic');
+      if (b) { b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }
+    }
 
-    function populateLessons() {
-      const sel = document.getElementById('lessonSelect');
-      if (!sel) return;
-      sel.innerHTML = '';
-      if (!Array.isArray(LESSONS_DATA) || LESSONS_DATA.length === 0) {
-        const opt = document.createElement('option');
-        opt.value = '';
-        opt.textContent = 'Sin lecciones guardadas aún';
-        sel.appendChild(opt);
-        return;
-      }
-      LESSONS_DATA.forEach((item, idx) => {
-        const opt = document.createElement('option');
-        opt.value = String(idx);
-        opt.textContent = item.label || item.title || ('Lección ' + (idx + 1));
-        sel.appendChild(opt);
+    function toggleCam() {
+      if (!localStream) return;
+      camOn = !camOn;
+      localStream.getVideoTracks().forEach(t => t.enabled = camOn);
+      const b = document.getElementById('btnCam');
+      if (b) { b.innerText = camOn ? '📷 Cámara' : '🚫 Off'; b.classList.toggle('muted', !camOn); }
+    }
+
+    function toggleHand() {
+      handOn = !handOn;
+      const h = document.getElementById('localHand');
+      if (h) h.style.display = handOn ? 'block' : 'none';
+      const b = document.getElementById('btnHand');
+      if (b) b.classList.toggle('on', handOn);
+      postSignal({ type: 'hand', raised: handOn });
+    }
+
+    function togglePanel(pid, bid) {
+      ['sideChat', 'sideBoard'].forEach((p, i) => {
+        const e = document.getElementById(p);
+        const b = document.getElementById(['btnChat', 'btnBoard'][i]);
+        const open = (p === pid && e && e.style.display !== 'flex');
+        if (e) e.style.display = open ? 'flex' : 'none';
+        if (b) b.classList.toggle('on', open);
       });
     }
 
-    populateLessons();
-
-    function toggleLessonBar(forceState) {
-      const bar = document.getElementById('lessonBar');
-      const btn = document.getElementById('btnLessons');
-      if (!bar) return;
-      const show = (typeof forceState === 'boolean') ? forceState : (bar.style.display === 'none' || !bar.style.display);
-      bar.style.display = show ? 'flex' : 'none';
-      if (btn) btn.classList.toggle('on', show);
+    async function flipCam() {
+      document.getElementById('shareOverlay').style.display = 'none';
+      if (!localStream) return;
+      frontCam = !frontCam;
+      try {
+        const ns = await navigator.mediaDevices.getUserMedia({ video: { facingMode: frontCam ? 'user' : 'environment' }, audio: false });
+        const nt = ns.getVideoTracks()[0];
+        const oldT = localStream.getVideoTracks()[0];
+        if (oldT) { localStream.removeTrack(oldT); oldT.stop(); }
+        localStream.addTrack(nt);
+        const lv = document.getElementById('localVideo');
+        if (lv) {
+          lv.srcObject = localStream;
+          lv.classList.toggle('mirror', frontCam);
+        }
+        if (!activeScreenStream) {
+          Object.values(pcs).forEach(pc => {
+            const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
+            if (s) s.replaceTrack(nt);
+          });
+        }
+      } catch (e) {}
     }
 
-    function renderLessonStage(title, text) {
-      const stg = document.getElementById('lessonStage');
-      const ttl = document.getElementById('lessonStageTitle');
-      const bdy = document.getElementById('lessonStageBody');
-      const grd = document.getElementById('videoGrid');
-      const zm = document.getElementById('zMainContainer');
-      const btnTop = document.getElementById('btnCloseLessonTop');
-      if (!stg || !bdy || !grd) return;
-      if (ttl) ttl.innerText = '📖 ' + (title || 'Lección CEI en Vivo');
-      bdy.textContent = text || '';
-      bdy.style.fontSize = lessonFontSize + 'px';
-      stg.style.display = 'flex';
-      grd.classList.add('filmstrip');
-      if (zm) zm.classList.add('stage-open');
-      if (btnTop) btnTop.style.display = 'inline-block';
-    }
-
-    function getBridgeState() {
-      if (!window.__zumiLocalBridge) {
-        window.__zumiLocalBridge = { outbox: [], inbox: [], inQueue: [] };
+    function selectFilmstripTile(tileEl) {
+      document.querySelectorAll('#videoGrid .ztile').forEach(t => {
+        t.style.borderColor = t.classList.contains('host') ? '#38bdf8' : '#1e293b';
+        t.style.boxShadow = 'none';
+      });
+      if (tileEl) {
+        tileEl.style.borderColor = '#22c55e';
+        tileEl.style.boxShadow = '0 0 0 2px #22c55e';
       }
-      return window.__zumiLocalBridge;
     }
 
-
-    function openAndShareLesson() {
-      const sel = document.getElementById('lessonSelect');
-      if (!sel || sel.value === '') return;
-      const item = LESSONS_DATA[Number(sel.value)];
-      if (!item) return;
-      const cuerpo = (
-        item.text || item.Texto || item.texto || item.generated_text ||
-        item.reading_text || item.contenido || item.body || ''
-      ).toString().trim();
-      const textoFinal = cuerpo || ('⚠️ Esta lección (' + item.title + ') no tiene texto largo guardado. Pulsa "📤 COMPARTIR PANEL EDUCATIVO / MI PANEL ESTUDIANTIL" a la derecha para abrir el generador y lector completo.');
-      const titleShared = item.title + ' (Compartida por ' + MY_NAME + ')';
-      renderLessonStage(titleShared, textoFinal);
-      postSignal({ type: 'lesson_open', title: titleShared, text: textoFinal });
-    }
-
-    function closeLessonStage(broadcast) {
+    function closeLessonStage(stopShareAlso) {
       const stg = document.getElementById('lessonStage');
-      const grd = document.getElementById('videoGrid');
-      const zm = document.getElementById('zMainContainer');
-      const btnTop = document.getElementById('btnCloseLessonTop');
+      const mainC = document.getElementById('zMainContainer');
+      const grid = document.getElementById('videoGrid');
       if (stg) stg.style.display = 'none';
-      if (grd) grd.classList.remove('filmstrip');
-      if (zm) zm.classList.remove('stage-open');
-      if (btnTop) btnTop.style.display = 'none';
-      if (broadcast) postSignal({ type: 'lesson_close' });
+      if (mainC) mainC.classList.remove('stage-open');
+      if (grid) grid.classList.remove('filmstrip');
+      if (stopShareAlso && activeScreenStream) stopScreenShare();
     }
 
-    function zoomLessonText(delta) {
-      lessonFontSize = Math.min(28, Math.max(12, lessonFontSize + delta));
-      const bdy = document.getElementById('lessonStageBody');
-      if (bdy) bdy.style.fontSize = lessonFontSize + 'px';
+    function handleScreenBtnClick() {
+      if (activeScreenStream) stopScreenShare();
+      else document.getElementById('shareOverlay').style.display = 'flex';
     }
 
-    let isAdmitted = IS_HOST;
-    function startWssChannel() {
+    function stopScreenShare() {
+      if (activeScreenStream) {
+        try { activeScreenStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+        activeScreenStream = null;
+      }
+      const btn = document.getElementById('btnScreen');
+      if (btn) { btn.innerText = '🖥️ Pantalla'; btn.classList.remove('muted'); }
+      const body = document.getElementById('lessonStageBody');
+      if (body) body.innerHTML = '';
+      closeLessonStage(false);
+      const ct = localStream && localStream.getVideoTracks()[0];
+      Object.values(pcs).forEach(pc => {
+        const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
+        if (s && ct) s.replaceTrack(ct);
+      });
+    }
+
+    async function startSurface(surf) {
+      const ov = document.getElementById('shareOverlay');
+      if (ov) ov.style.display = 'none';
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        addChat('ZUMI', '📱 Compartir pantalla disponible en navegador de escritorio (Mac/PC).');
+        return;
+      }
+      try {
+        const ss = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        activeScreenStream = ss;
+        const st = ss.getVideoTracks()[0];
+        const btn = document.getElementById('btnScreen');
+        if (btn) { btn.innerText = '🛑 Detener Pantalla'; btn.classList.add('muted'); }
+
+        const mainC = document.getElementById('zMainContainer');
+        const stg = document.getElementById('lessonStage');
+        const titleEl = document.getElementById('lessonStageTitle');
+        const bodyEl = document.getElementById('lessonStageBody');
+        const grid = document.getElementById('videoGrid');
+
+        if (mainC) mainC.classList.add('stage-open');
+        if (grid) grid.classList.add('filmstrip');
+        if (titleEl) titleEl.textContent = '🖥️ Pantalla Compartida en Vivo (ZUMI)';
+        if (bodyEl) {
+          bodyEl.style.padding = '6px';
+          bodyEl.style.overflow = 'hidden';
+          bodyEl.innerHTML = '<video id="sharedScreenVideo" autoplay playsinline muted style="width:100%;height:100%;object-fit:contain;background:#000;border-radius:10px;"></video>';
+        }
+        if (stg) stg.style.display = 'flex';
+
+        const sv = document.getElementById('sharedScreenVideo');
+        if (sv) {
+          sv.srcObject = ss;
+          await sv.play().catch(() => {});
+        }
+
+        Object.values(pcs).forEach(pc => {
+          const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
+          if (s) s.replaceTrack(st);
+        });
+        st.onended = () => stopScreenShare();
+      } catch (e) {
+        activeScreenStream = null;
+      }
+    }
+
+    function ensureRemoteTile(peerId, peerName, peerIsHost) {
+      let tile = document.getElementById('tile_' + peerId);
+      if (!tile) {
+        const grid = document.getElementById('videoGrid');
+        tile = document.createElement('div');
+        tile.id = 'tile_' + peerId;
+        tile.className = 'ztile' + (peerIsHost ? ' host' : '');
+        tile.onclick = function() {
+          if (document.getElementById('videoGrid').classList.contains('filmstrip')) {
+            selectFilmstripTile(tile);
+          } else {
+            tile.style.gridColumn = (tile.style.gridColumn === '1 / -1') ? '' : '1 / -1';
+          }
+        };
+        const vEl = document.createElement('video');
+        vEl.id = 'vid_' + peerId;
+        vEl.autoplay = true;
+        vEl.playsInline = true;
+
+        const hEl = document.createElement('div');
+        hEl.id = 'hand_' + peerId;
+        hEl.className = 'zhand';
+        hEl.textContent = '✋ Mano';
+
+        const tEl = document.createElement('div');
+        tEl.className = 'ztag';
+        tEl.textContent = '🟢 ' + (peerName || 'Participante');
+
+        tile.appendChild(vEl);
+        tile.appendChild(hEl);
+        tile.appendChild(tEl);
+        grid.appendChild(tile);
+      }
+      return tile;
+    }
+
+    function getOrCreatePC(peerId, peerName, peerIsHost) {
+      if (pcs[peerId]) return pcs[peerId];
+      const cfg = (Array.isArray(ICE_SERVERS) && ICE_SERVERS.length > 0)
+        ? { iceServers: ICE_SERVERS }
+        : { iceServers: [{ urls: 'stun:https://google.com' }] };
+      const pc = new RTCPeerConnection(cfg);
+      pcs[peerId] = pc;
+      remoteNames[peerId] = peerName || 'Participante';
+
+      const activeTrack = activeScreenStream && activeScreenStream.getVideoTracks()[0];
+      if (localStream) {
+        localStream.getTracks().forEach(track => {
+          if (track.kind === 'video' && activeTrack) pc.addTrack(activeTrack, activeScreenStream);
+          else pc.addTrack(track, localStream);
+        });
+      }
+
+      pc.onicecandidate = function(ev) {
+        if (ev.candidate) {
+          postSignal({ type: 'ice', to: peerId, candidate: ev.candidate });
+        }
+      };
+
+      pc.ontrack = function(ev) {
+        ensureRemoteTile(peerId, remoteNames[peerId], peerIsHost);
+        const v = document.getElementById('vid_' + peerId);
+        if (v && ev.streams && ev.streams[0]) {
+          v.srcObject = ev.streams[0];
+          v.play().catch(() => {});
+        }
+        setPill('🟢 En vivo (' + (Object.keys(pcs).length + 1) + ' en aula)', '#16a34a');
+      };
+
+      pc.onconnectionstatechange = function() {
+        if (pc.connectionState === 'connected') {
+          setPill('🟢 En vivo (' + (Object.keys(pcs).length + 1) + ' en aula)', '#16a34a');
+        } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          const t = document.getElementById('tile_' + peerId);
+          if (t) t.remove();
+          delete pcs[peerId];
+        }
+      };
+
+      return pc;
+    }
+
+    async function handleIncomingSignal(m) {
+      if (!m || !m.from || m.from === MY_ID) return;
+      if (m.to && m.to !== '' && m.to !== 'ALL' && m.to !== MY_ID) return;
+
+      const sigKey = m._sig_id ? ('id_' + m._sig_id) : (m.from + '_' + m.type + '_' + JSON.stringify(m.sdp || m.candidate || m.text || ''));
+      if (seenMsgIds.has(sigKey)) return;
+      seenMsgIds.add(sigKey);
+
+      if (m.type === 'knock' && IS_HOST) {
+        let bar = document.getElementById('zumiWaitBar');
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.id = 'zumiWaitBar';
+          bar.style.cssText = 'position:fixed;top:54px;left:50%;transform:translateX(-50%);z-index:99999;background:#0f172a;color:#fff;padding:12px 18px;border-radius:14px;border:2px solid #38bdf8;box-shadow:0 12px 30px rgba(0,0,0,.75);display:flex;align-items:center;gap:12px;font-family:sans-serif;font-size:14px;';
+          document.body.appendChild(bar);
+        }
+        const gName = m.name || 'Invitado';
+        bar.innerHTML = '';
+        const lbl = document.createElement('span');
+        lbl.textContent = '🚪 ' + gName + ' espera en la sala';
+        const btnOk = document.createElement('button');
+        btnOk.textContent = 'Admitir';
+        btnOk.style.cssText = 'background:#22c55e;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:700;cursor:pointer;';
+        btnOk.onclick = function() {
+          postSignal({ type: 'admit', to: m.from });
+          postSignal({ type: 'join', to: m.from });
+          bar.remove();
+        };
+        const btnNo = document.createElement('button');
+        btnNo.textContent = 'Rechazar';
+        btnNo.style.cssText = 'background:#ef4444;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:700;cursor:pointer;';
+        btnNo.onclick = function() {
+          postSignal({ type: 'deny', to: m.from });
+          bar.remove();
+        };
+        bar.appendChild(lbl);
+        bar.appendChild(btnOk);
+        bar.appendChild(btnNo);
+        return;
+      }
+
+      if (m.type === 'admit' && !IS_HOST) {
+        isAdmitted = true;
+        setPill('🟢 Admitido • Conectando video...', '#16a34a');
+        postSignal({ type: 'join' });
+        return;
+      }
+
+      if (m.type === 'deny' && !IS_HOST) {
+        setPill('🚫 Acceso denegado por el anfitrión', '#dc2626');
+        return;
+      }
+
+      if (!isAdmitted && !IS_HOST) return;
+
+      if (m.type === 'chat') {
+        addChat(m.name || 'Participante', m.text || '');
+        return;
+      }
+
+      if (m.type === 'hand') {
+        const h = document.getElementById('hand_' + m.from);
+        if (h) h.style.display = m.raised ? 'block' : 'none';
+        return;
+      }
+
+      if (m.type === 'join') {
+        const pc = getOrCreatePC(m.from, m.name, m.isHost);
+        if (MY_ID > m.from || IS_HOST) {
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          postSignal({ type: 'offer', to: m.from, sdp: pc.localDescription });
+        }
+        return;
+      }
+
+      if (m.type === 'offer' && m.sdp) {
+        const pc = getOrCreatePC(m.from, m.name, m.isHost);
+        await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
+        if (pendingCandidates[m.from]) {
+          for (const c of pendingCandidates[m.from]) await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+          delete pendingCandidates[m.from];
+        }
+        const ans = await pc.createAnswer();
+        await pc.setLocalDescription(ans);
+        postSignal({ type: 'answer', to: m.from, sdp: pc.localDescription });
+        return;
+      }
+
+      if (m.type === 'answer' && m.sdp) {
+        const pc = pcs[m.from];
+        if (pc) {
+          await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
+          if (pendingCandidates[m.from]) {
+            for (const c of pendingCandidates[m.from]) await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+            delete pendingCandidates[m.from];
+          }
+        }
+        return;
+      }
+
+      if (m.type === 'ice' && m.candidate) {
+        const pc = pcs[m.from];
+        if (pc && pc.remoteDescription) {
+          await pc.addIceCandidate(new RTCIceCandidate(m.candidate)).catch(() => {});
+        } else {
+          pendingCandidates[m.from] = pendingCandidates[m.from] || [];
+          pendingCandidates[m.from].push(m.candidate);
+        }
+      }
+    }
+
+    function startBridgeLoop() {
+      const P = window.parent;
       if (IS_HOST) {
         setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
         postSignal({ type: 'join' });
@@ -1178,219 +1386,28 @@ def _render_sala_webrtc_zumi(
 
       setInterval(async function() {
         try {
-          const st = getBridgeState();
-          if (st.outbox && st.outbox.length > 0) {
-            const batch = st.outbox.splice(0, 25);
-            sendZumiBridgeCmd({
-              type: "send_batch",
-              from: MY_ID,
-              items: batch
-            });
+          const inp = P.document.querySelector('input[aria-label="zumi_bridge_io"]');
+          if (inp && outQueue.length > 0) {
+            const outStr = JSON.stringify(outQueue.splice(0, 30));
+            const setter = Object.getOwnPropertyDescriptor(P.HTMLInputElement.prototype, 'value').set;
+            setter.call(inp, outStr);
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            inp.dispatchEvent(new Event('change', { bubbles: true }));
           }
-          if (st.inQueue && st.inQueue.length > 0) {
-            while (st.inQueue.length > 0) {
-              const rawM = st.inQueue.shift();
-              if (!rawM) continue;
-              const pl = rawM.payload || rawM;
-              st.inbox.push({
-                id: rawM.id || (pl.from + "_" + Date.now() + "_" + Math.random()),
-                json: pl
-              });
+
+          const inDiv = P.document.getElementById('zumi-pg-in');
+          if (inDiv) {
+            const rawAttr = inDiv.getAttribute('data-msgs') || '';
+            if (rawAttr && rawAttr !== lastProcessedRaw) {
+              lastProcessedRaw = rawAttr;
+              const msgs = JSON.parse(rawAttr);
+              for (const m of msgs) {
+                await handleIncomingSignal(m);
+              }
             }
           }
-          await pollSignals();
         } catch (e) {}
-      }, 250);
-    }
-
-    let txCount = 0, rxCount = 0;
-
-    function postSignal(payload) {
-      const full = Object.assign({ from: MY_ID, name: MY_NAME, isHost: IS_HOST }, payload);
-      const st = getBridgeState();
-      st.outbox.push(full);
-      txCount++;
-      if (st.outbox.length > 60) st.outbox = st.outbox.slice(-60);
-    }
-
-    async function pollSignals() {
-      const st = getBridgeState();
-      if (Object.keys(pcs).length === 0 && st.pg) {
-        setPill('🟢 Aula (' + MY_ID.slice(0, 6) + ') • ' + st.pg + ' [↑' + txCount + ' ↓' + rxCount + ']', '#16a34a');
-      }
-      while (st.inbox.length > 0) {
-        const pkt = st.inbox.shift();
-        if (!pkt) continue;
-        if (pkt.id && seenSigIds.has(pkt.id)) continue;
-        if (pkt.id) seenSigIds.add(pkt.id);
-        let m = null;
-        try { m = (typeof pkt.json === 'string') ? JSON.parse(pkt.json) : pkt.json; } catch (e) { continue; }
-        if (!m || m.from === MY_ID) continue;
-        if (m.to && m.to !== MY_ID) continue;
-        rxCount++;
-        await processMsg(m);
-      }
-    }
-
-    function unlockAudio() {
-      document.querySelectorAll('#videoGrid video').forEach(v => {
-        if (v.id !== 'localVideo') { v.muted = false; v.volume = 1.0; v.play().catch(() => {}); }
-      });
-      const ab = document.getElementById('audioBtnFloat'); if (ab) ab.style.display = 'none';
-    }
-    document.addEventListener('click', unlockAudio, { passive: true });
-
-    function showPulse(pid, txt) {
-      const tile = (pid === MY_ID) ? document.getElementById('localTile') : document.getElementById('tile_' + pid);
-      if (!tile) return;
-      let b = document.getElementById('pulse_' + pid);
-      if (!b) { b = document.createElement('div'); b.id = 'pulse_' + pid; b.style.cssText = 'position:absolute;top:8px;left:8px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;z-index:20;'; tile.appendChild(b); }
-      b.innerText = txt; b.style.display = 'block';
-      clearTimeout(b._t); b._t = setTimeout(() => b.style.display = 'none', 7000);
-    }
-    function sendPulse(lbl) { showPulse(MY_ID, lbl); postSignal({ type: 'pulse', status: lbl }); }
-
-    function showCC(s, txt) {
-      let box = document.getElementById('ccBar');
-      if (!box) { box = document.createElement('div'); box.id = 'ccBar'; box.style.cssText = 'position:fixed;bottom:62px;left:50%;transform:translateX(-50%);background:rgba(11,17,32,0.92);border:1px solid #38bdf8;color:#fff;padding:6px 14px;border-radius:10px;font-size:13px;max-width:90%;z-index:80;'; document.body.appendChild(box); }
-      box.innerHTML = '<b style="color:#38bdf8;">CC [' + s + ']:</b> ' + String(txt).replace(/</g, '&lt;');
-      box.style.display = 'block'; clearTimeout(box._t); box._t = setTimeout(() => box.style.display = 'none', 6000);
-    }
-
-    function toggleCC() {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) { showCC('ZUMI', 'Subtítulos en vivo disponibles en Chrome/Android.'); return; }
-      ccOn = !ccOn; document.getElementById('btnCC').classList.toggle('on', ccOn);
-      if (ccOn) {
-        rec = new SR(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
-        rec.onresult = e => {
-          let tr = ''; for (let i = e.resultIndex; i < e.results.length; i++) tr += e.results[i][0].transcript;
-          if (tr.trim()) { showCC(MY_NAME, tr.trim()); if (e.results[e.results.length - 1].isFinal) postSignal({ type: 'cc', text: tr.trim() }); }
-        };
-        rec.onend = () => { if (ccOn) try { rec.start(); } catch (e) {} };
-        try { rec.start(); } catch (e) {}
-      } else if (rec) try { rec.stop(); } catch (e) {}
-    }
-
-    function attachRemoteStream(pid, stream) {
-      let t = document.getElementById('tile_' + pid);
-      if (!t) {
-        t = document.createElement('div');
-        t.className = 'ztile' + (pid.startsWith('host_') ? ' host' : '');
-        t.id = 'tile_' + pid;
-        t.onclick = () => { unlockAudio(); t.style.gridColumn = (t.style.gridColumn === '1 / -1') ? '' : '1 / -1'; };
-        const lbl = peerNames[pid] || (pid.startsWith('host_') ? '🎓 Docente CEI' : '👤 Estudiante CEI');
-        t.innerHTML = '<video id="vid_' + pid + '" autoplay playsinline></video><div class="zhand" id="hand_' + pid + '">✋ Mano</div><div class="ztag" id="tag_' + pid + '">' + lbl + '</div>';
-        document.getElementById('videoGrid').appendChild(t);
-      }
-      const v = document.getElementById('vid_' + pid);
-      if (v) {
-        if (v.srcObject !== stream) v.srcObject = stream;
-        v.muted = false; v.volume = 1.0;
-        v.play().catch(() => {
-          let ab = document.getElementById('audioBtnFloat');
-          if (!ab) {
-            ab = document.createElement('button'); ab.id = 'audioBtnFloat'; ab.type = 'button';
-            ab.innerText = '🔊 Toca aquí para escuchar el audio de la clase';
-            ab.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);background:#eab308;color:#0f172a;border:none;border-radius:999px;padding:8px 18px;font-weight:800;font-size:12.5px;z-index:110;cursor:pointer;';
-            ab.onclick = unlockAudio; document.body.appendChild(ab);
-          }
-          ab.style.display = 'block';
-        });
-      }
-      setPill('🟢 En Vivo P2P (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
-    }
-
-    function dropRemote(pid) {
-      if (pcs[pid]) { try { pcs[pid].close(); } catch (e) {} delete pcs[pid]; }
-      const t = document.getElementById('tile_' + pid); if (t) t.remove();
-      setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
-    }
-
-    function createPeerConn(remoteId) {
-      if (pcs[remoteId]) return pcs[remoteId];
-      const pc = new RTCPeerConnection(ICE_CFG);
-      pcs[remoteId] = pc;
-      const sendStream = activeScreenStream || localStream;
-      if (sendStream) sendStream.getTracks().forEach(trk => pc.addTrack(trk, sendStream));
-      pc.onicecandidate = ev => { if (ev.candidate) postSignal({ type: 'ice', to: remoteId, candidate: ev.candidate }); };
-      const remoteStream = new MediaStream();
-      pc.ontrack = ev => {
-        if (ev.streams && ev.streams[0]) attachRemoteStream(remoteId, ev.streams[0]);
-        else if (ev.track) { remoteStream.addTrack(ev.track); attachRemoteStream(remoteId, remoteStream); }
-      };
-      pc.oniceconnectionstatechange = () => {
-        const st = pc.iceConnectionState;
-        if (st === 'connected' || st === 'completed') setPill('🟢 En Vivo P2P (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
-        else if (st === 'disconnected') { try { pc.restartIce(); } catch (e) {} }
-        else if (st === 'failed') dropRemote(remoteId);
-      };
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'connected') setPill('🟢 En Vivo P2P (' + (Object.keys(pcs).length + 1) + ')', '#16a34a');
-        else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') dropRemote(remoteId);
-      };
-      return pc;
-    }
-
-    async function flushIce(remoteId) {
-      const pc = pcs[remoteId];
-      const q = pendingIce[remoteId] || [];
-      while (pc && pc.remoteDescription && q.length > 0) {
-        const cand = q.shift();
-        try { await pc.addIceCandidate(new RTCIceCandidate(cand)); } catch (e) {}
-      }
-    }
-
-    async function initiateOffer(remoteId) {
-      if (pcs[remoteId]) {
-        const st = pcs[remoteId].connectionState;
-        if (st === 'connected' || st === 'connecting') return;
-        try { pcs[remoteId].close(); } catch (e) {} delete pcs[remoteId];
-      }
-      setPill('⚡ Enlazando P2P...', '#0284c7');
-      const pc = createPeerConn(remoteId);
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      postSignal({ type: 'offer', to: remoteId, sdp: offer });
-    }
-
-    async function processMsg(m) {
-      if (!m || m.from === MY_ID) return;
-      peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
-      const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
-
-      if (m.type === 'join') {
-        postSignal({ type: 'welcome', to: m.from });
-        if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
-      } else if (m.type === 'welcome' && m.to === MY_ID) {
-        if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
-      } else if (m.type === 'offer' && m.to === MY_ID) {
-        if (pcs[m.from] && pcs[m.from].connectionState === 'connected') return;
-        if (pcs[m.from]) { try { pcs[m.from].close(); } catch (e) {} delete pcs[m.from]; }
-        setPill('⚡ Aceptando P2P...', '#0284c7');
-        const pc = createPeerConn(m.from);
-        await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
-        await flushIce(m.from);
-        const ans = await pc.createAnswer();
-        await pc.setLocalDescription(ans);
-        postSignal({ type: 'answer', to: m.from, sdp: ans });
-      } else if (m.type === 'answer' && m.to === MY_ID) {
-        const pc = pcs[m.from];
-        if (pc && !pc.remoteDescription) {
-          await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
-          await flushIce(m.from);
-        }
-      } else if (m.type === 'ice' && m.to === MY_ID && m.candidate) {
-        if (!pendingIce[m.from]) pendingIce[m.from] = [];
-        pendingIce[m.from].push(m.candidate);
-        await flushIce(m.from);
-      } else if (m.type === 'chat') addChat(m.name, m.text);
-      else if (m.type === 'hand') { const hb = document.getElementById('hand_' + m.from); if (hb) hb.style.display = m.raised ? 'block' : 'none'; }
-      else if (m.type === 'pulse') showPulse(m.from, m.status);
-      else if (m.type === 'cc') showCC(m.name, m.text);
-      else if (m.type === 'lesson_open') renderLessonStage(m.title, m.text);
-      else if (m.type === 'lesson_close') closeLessonStage(false);
-      else if (m.type === 'bye') dropRemote(m.from);
+      }, 300);
     }
 
     async function initRoom() {
@@ -1402,264 +1419,81 @@ def _render_sala_webrtc_zumi(
           localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
           document.getElementById('localVideo').srcObject = localStream;
         } catch (e2) {
-          const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; localStream = cv.captureStream(5);
+          const cv = document.createElement('canvas');
+          cv.width = 640; cv.height = 360;
+          localStream = cv.captureStream(5);
         }
       }
-      startWssChannel();
-    }
-
-    function toggleMic() { if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }
-    function toggleCam() { if (!localStream) return; camOn = !camOn; localStream.getVideoTracks().forEach(t => t.enabled = camOn); const b = document.getElementById('btnCam'); b.innerText = camOn ? '📷 Cámara' : '🚫 Off'; b.classList.toggle('muted', !camOn); }
-    function toggleHand() { handOn = !handOn; document.getElementById('localHand').style.display = handOn ? 'block' : 'none'; document.getElementById('btnHand').classList.toggle('on', handOn); postSignal({ type: 'hand', raised: handOn }); }
-    function togglePanel(pid, bid) { ['sideChat', 'sideBoard'].forEach((p, i) => { const e = document.getElementById(p), b = document.getElementById(['btnChat', 'btnBoard'][i]); const open = (p === pid && e.style.display !== 'flex'); e.style.display = open ? 'flex' : 'none'; b.classList.toggle('on', open); }); }
-    function sendChat() { const i = document.getElementById('chatInput'), t = i.value.trim(); if (!t) return; addChat(MY_NAME, t); postSignal({ type: 'chat', text: t }); i.value = ''; }
-    function copyNotes() { const t = document.getElementById('zumiNotes').value; if (navigator.clipboard && t) navigator.clipboard.writeText(t); }
-    function copyInvite() {
-      if (!IS_HOST) return;
-      const b = document.getElementById('btnInvite');
-      if (b && navigator.clipboard) { navigator.clipboard.writeText('__INVITE_URL__'); b.innerText = '✅ Copiado'; setTimeout(() => b.innerText = '🔗 Invitar', 2000); }
-    }
-
-     function handleScreenBtnClick() {
-      if (activeScreenStream) stopScreenShare();
-      else document.getElementById('shareOverlay').style.display = 'flex';
-    }
-
-    function stopScreenShare() {
-      if (activeScreenStream) {
-        try { activeScreenStream.getTracks().forEach(t => t.stop()); } catch (e) {}
-        activeScreenStream = null;
-      }
-      const btn = document.getElementById('btnScreen');
-      if (btn) {
-        btn.innerText = '🖥️ Pantalla';
-        btn.classList.remove('muted');
-      }
-      const stage = document.getElementById('zumiScreenStage');
-      if (stage) stage.remove();
-      const vid = document.getElementById('localVideo');
-      if (vid) {
-        vid.style.display = 'block';
-        vid.srcObject = localStream;
-        if (frontCam) vid.classList.add('mirror');
-      }
-      const oldB = document.getElementById('screenActiveBanner');
-      if (oldB) oldB.remove();
-      const ct = localStream && localStream.getVideoTracks()[0];
-      Object.values(pcs).forEach(pc => {
-        const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
-        if (s && ct) s.replaceTrack(ct);
-      });
-    }
-
-    async function startSurface(surf) {
-      const ov = document.getElementById('shareOverlay');
-      if (ov) ov.style.display = 'none';
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-        if (typeof showCC === 'function') {
-          showCC('ZUMI', '📱 Compartir pantalla disponible en navegador de escritorio (Mac/PC).');
-        }
-        return;
-      }
-      try {
-        const ss = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-        activeScreenStream = ss;
-        const st = ss.getVideoTracks()[0];
-        const btn = document.getElementById('btnScreen');
-        if (btn) {
-          btn.innerText = '🛑 Detener Pantalla';
-          btn.classList.add('muted');
-        }
-
-        let stage = document.getElementById('zumiScreenStage');
-        if (!stage) {
-          stage = document.createElement('div');
-          stage.id = 'zumiScreenStage';
-          stage.style.cssText = 'position:fixed;top:48px;left:10px;right:10px;bottom:62px;background:#020617;border:2px solid #38bdf8;border-radius:14px;z-index:8500;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,0.75);';
-          stage.innerHTML = '<div style="background:#0f172a;color:#38bdf8;padding:6px 14px;font-size:13px;font-weight:700;display:flex;justify-content:space-between;align-items:center;"><span>🖥️ Pantalla compartida en ZUMI</span><button type="button" onclick="stopScreenShare()" style="background:#ef4444;color:#fff;border:none;padding:4px 12px;border-radius:8px;cursor:pointer;font-weight:700;">🛑 Detener</button></div><video id="zumiScreenVideo" autoplay playsinline muted style="width:100%;height:100%;object-fit:contain;background:#000;"></video>';
-          document.body.appendChild(stage);
-        }
-        const sVid = document.getElementById('zumiScreenVideo');
-        if (sVid) {
-          sVid.srcObject = ss;
-          await sVid.play().catch(() => {});
-        }
-
-        Object.values(pcs).forEach(pc => {
-          const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
-          if (s) s.replaceTrack(st);
-        });
-        st.onended = () => stopScreenShare();
-      } catch (e) {
-        activeScreenStream = null;
-        console.warn('Screen share cancelado o bloqueado:', e);
-      }
-    }
-
-    async function flipCam() {
-      document.getElementById('shareOverlay').style.display = 'none'; frontCam = !frontCam;
-      try {
-        const ns = await navigator.mediaDevices.getUserMedia({ video: { facingMode: frontCam ? 'user' : 'environment' }, audio: true });
-        if (localStream) localStream.getTracks().forEach(t => t.stop());
-        localStream = ns;
-        const lv = document.getElementById('localVideo');
-        lv.srcObject = ns;
-        lv.classList.toggle('mirror', frontCam);
-        const vt = ns.getVideoTracks()[0];
-        Object.values(pcs).forEach(pc => { const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && vt) s.replaceTrack(vt); });
-      } catch (e) {}
-    }
-
-    function hangUp() {
-      applyWindowMode('normal');
-      postSignal({ type: 'bye' });
-      try { if (localStream) localStream.getTracks().forEach(t => t.stop()); Object.values(pcs).forEach(pc => pc.close()); } catch (e) {}
-      document.body.innerHTML = '<div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#0b1120;color:#fff;gap:12px;"><div style="font-size:40px;">📴</div><h2>Llamada finalizada</h2><button onclick="window.location.reload()" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">🔄 Volver a entrar</button></div>';
+      startBridgeLoop();
     }
 
     window.addEventListener('load', initRoom);
   </script>
-  <script>
-  (function(){
-    const P = window.parent;
-    const outQueue = [];
-    let lastProcessedRaw = "";
-
-    window.sendZumiBridgeCmd = function(cmdObj) {
-      outQueue.push(cmdObj);
-    };
-
-    setInterval(function() {
-      try {
-        const inp = P.document.querySelector('input[aria-label="zumi_bridge_io"]');
-        if (inp) {
-          const outStr = outQueue.length > 0 ? JSON.stringify(outQueue.splice(0, outQueue.length)) : "";
-          if (inp.value !== outStr) {
-            const setter = Object.getOwnPropertyDescriptor(P.HTMLInputElement.prototype, 'value').set;
-            setter.call(inp, outStr);
-            inp.dispatchEvent(new Event('input', { bubbles: true }));
-            inp.dispatchEvent(new Event('change', { bubbles: true }));
-          }
-        }
-
-        const inDiv = P.document.getElementById('zumi-pg-in');
-        if (inDiv) {
-          const rawAttr = inDiv.getAttribute('data-msgs') || "";
-          if (rawAttr && rawAttr !== lastProcessedRaw) {
-            lastProcessedRaw = rawAttr;
-            const msgs = JSON.parse(rawAttr);
-            const st = (typeof getBridgeState === "function") ? getBridgeState() : null;
-            for (const m of msgs) {
-              if (!m || m.from === MY_ID) continue;
-
-              if (m.type === "knock" && IS_HOST) {
-                let bar = document.getElementById("zumiWaitBar");
-                if (!bar) {
-                  bar = document.createElement("div");
-                  bar.id = "zumiWaitBar";
-                  bar.style.cssText = "position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:99999;background:#0f172a;color:#fff;padding:12px 18px;border-radius:14px;border:2px solid #38bdf8;box-shadow:0 12px 30px rgba(0,0,0,.75);display:flex;align-items:center;gap:12px;font-family:sans-serif;font-size:14px;";
-                  document.body.appendChild(bar);
-                }
-                const gName = m.name || (m.payload && m.payload.name) || "Invitado";
-                bar.innerHTML = '<span>🚪 <b>' + gName + '</b> espera en la sala</span>' +
-                  '<button id="btnAdmitZ" style="background:#22c55e;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:700;cursor:pointer;">Admitir</button>' +
-                  '<button id="btnDenyZ" style="background:#ef4444;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:700;cursor:pointer;">Rechazar</button>';
-                bar.querySelector("#btnAdmitZ").onclick = function() {
-                  postSignal({ type: "admit", to: m.from });
-                  postSignal({ type: "join", to: m.from });
-                  bar.remove();
-                };
-                bar.querySelector("#btnDenyZ").onclick = function() {
-                  postSignal({ type: "deny", to: m.from });
-                  bar.remove();
-                };
-                continue;
-              }
-
-              if (m.type === "admit" && !IS_HOST) {
-                isAdmitted = true;
-                setPill("🟢 Admitido en aula", "#16a34a");
-                postSignal({ type: "join" });
-                continue;
-              }
-
-              if (m.type === "deny" && !IS_HOST) {
-                setPill("🚫 Acceso denegado", "#dc2626");
-                continue;
-              }
-
-              if (!isAdmitted && !IS_HOST) continue;
-              if (st && Array.isArray(st.inQueue)) {
-                st.inQueue.push(m);
-              }
-            }
-          }
-        }
-      } catch (e) {}
-    }, 300);
-  })();
-  </script>
 </body>
 </html>"""
+
+    @st.fragment(run_every=0.7)
+    def _zumi_python_pg_bridge():
+        sala_b = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
+        es_invitado_url = bool(st.query_params.get("sala") or st.query_params.get("invite") or st.query_params.get("guest"))
+        es_mod_real = bool(es_moderador) and not es_invitado_url
+        pid_b = str(st.session_state.get(f"zumi_fixed_peer_{sala_b}_{es_mod_real}") or my_peer_id)
+        if not es_mod_real and pid_b.startswith("host_"):
+            pid_b = "guest_" + pid_b.split("_", 1)[1]
+        nombre_b = str(user_esc or ("Anfitrión CEI" if es_mod_real else "Estudiante CEI"))
+        lid_key_b = f"zumi_last_sig_id_{pid_b}"
+        box_key = f"zumi_bridge_io_{pid_b}"
+        raw_val = st.text_input(
+            "zumi_bridge_io",
+            value="",
+            key=box_key,
+            label_visibility="collapsed",
+        )
+        out_packets = []
+        if raw_val:
+            try:
+                parsed = json.loads(raw_val)
+                if isinstance(parsed, list):
+                    for entry in parsed:
+                        if isinstance(entry, dict) and entry.get("type") == "send_batch" and isinstance(entry.get("items"), list):
+                            out_packets.extend(entry["items"])
+                        elif isinstance(entry, dict):
+                            if entry.get("to") == "ALL":
+                                entry["to"] = ""
+                            out_packets.append(entry)
+            except Exception:
+                pass
+
+        outbox_str = json.dumps(out_packets, ensure_ascii=False) if out_packets else ""
+        raw_in = _sync_zumi_signals_pg(
+            sala_b,
+            pid_b,
+            nombre_b,
+            es_mod_real,
+            outbox_json=outbox_str,
+        )
+
+        last_id = int(st.session_state.get(lid_key_b, 0) or 0)
+        in_msgs = []
+        new_last_id = last_id
+        for m in raw_in:
+            sid = int(m.get("_sig_id", 0) or 0)
+            if sid > last_id:
+                if sid > new_last_id:
+                    new_last_id = sid
+                in_msgs.append(m)
+        if new_last_id > last_id:
+            st.session_state[lid_key_b] = new_last_id
+
+        payload_json = json.dumps(in_msgs, ensure_ascii=False)
+        st.markdown(
+            f'<div id="zumi-pg-in" data-msgs="{html.escape(payload_json)}" style="display:none;"></div>',
+            unsafe_allow_html=True,
+        )
+
+    _zumi_python_pg_bridge()
+
     
-
-    panel_abierto_act = bool(st.session_state.get("zumi_panel_central_activo", False))
-    lbl_panel_interno = (
-        "✖️ CERRAR MI PANEL EDUCATIVO"
-        if panel_abierto_act
-        else "📤 MOSTRAR MI PANEL EDUCATIVO"
-    )
-    cls_panel_interno = "muted" if panel_abierto_act else "on"
-    eco_url_esc = invite_url_esc.split("?")[0] + "?embed=true&panel_educativo=1"
-
-    drawer_style = (
-        "display:flex;position:fixed;top:46px;right:0;bottom:58px;width:58%;background:#0f172a;border-left:2px solid #0284c7;flex-direction:column;z-index:9999;"
-        if panel_abierto_act
-        else "display:none;"
-    )
-    grid_style = "width:42%;" if panel_abierto_act else "width:100%;"
-    eco_initial_src = eco_url_esc if panel_abierto_act else "about:blank"
-
-    zumi_html = (
-        zumi_html.replace("__SALA_ID__", sala_esc)
-        .replace("__MY_ID__", my_peer_id)
-        .replace("__IS_HOST__", is_host_js)
-        .replace("__MY_NAME__", user_esc)
-        .replace("__BADGE_ROL__", badge_rol)
-        .replace("__HOST_CLASS__", host_cls)
-        .replace("__INVITE_BTN__", invite_btn_html)
-        .replace("__INVITE_URL__", invite_url_esc)
-        .replace("__ICE_SERVERS_JSON__", ice_servers_json)
-        .replace("__LESSONS_JSON__", lecciones_json)
-        .replace("__BTN_PANEL_LABEL__", lbl_panel_interno)
-        .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
-        .replace("__ECO_URL__", eco_url_esc)
-        .replace("__DRAWER_STYLE__", drawer_style)
-        .replace("__GRID_STYLE__", grid_style)
-        .replace("__ECO_INITIAL_SRC__", eco_initial_src)
-    )
-
-    components.html(zumi_html, height=altura_px, scrolling=False)
-
-    st.markdown(
-        """
-        <style>
-        div[data-testid="stTextInput"]:has(input[aria-label="zumi_bridge_io"]) {
-            position: fixed !important;
-            left: -9999px !important;
-            top: -9999px !important;
-            width: 1px !important;
-            height: 1px !important;
-            opacity: 0 !important;
-            pointer-events: none !important;
-            overflow: hidden !important;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
     @st.fragment(run_every=0.7)
     def _zumi_python_pg_bridge():
         sala_b = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
