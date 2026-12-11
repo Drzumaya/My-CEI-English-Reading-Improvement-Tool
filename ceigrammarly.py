@@ -6086,12 +6086,31 @@ with col_logout:
     )
     puede_ver_zumi_hdr = is_owner or can("Ver_Boton_ZUMI")
     if puede_ver_zumi_hdr:
-        if st.button(
+        raw_zumi_ext = str(st.secrets.get("ZUMI_APP_URL") or "").strip()
+        base_zumi_ext = (
+            raw_zumi_ext
+            if raw_zumi_ext.startswith("http")
+            else ("https://" + "videollamadaceizumi.streamlit.app")
+        ).rstrip("/")
+        u_real_ss = str(
+            st.session_state.get("user_full_name")
+            or st.session_state.get("nombre_completo")
+            or st.session_state.get("current_user")
+            or usuario
+            or "Participante CEI"
+        ).strip()
+        r_real_ss = "Owner" if is_owner else ("Docente" if es_perfil_staff_o_doc else "Estudiante")
+        url_zumi_nueva_ventana = (
+            f"{base_zumi_ext}/?zumi_user={urllib.parse.quote(u_real_ss)}"
+            f"&zumi_rol={urllib.parse.quote(r_real_ss)}"
+        )
+
+        st.link_button(
             "📹 ZUMI",
+            url=url_zumi_nueva_ventana,
             type="primary",
             width="stretch",
-            key="btn_top_header_zumi_blue",
-            help="Abrir ZUMI — Plataforma Oficial de Videollamadas CEI",
+            help="Abrir ZUMI en una ventana nueva sin salir de tu Panel Educativo",
         ):
             st.session_state["active_stage_5"] = "PORTAL"
             st.session_state["show_lesson_creator"] = False
