@@ -951,6 +951,9 @@ def _render_sala_webrtc_zumi(
       const btnMax = document.getElementById('btnWinMax');
       if (btnMax) btnMax.innerHTML = (mode === 'max') ? SVG_RESTORE : SVG_MAX;
       try {
+        window.parent.postMessage({ __zumi_win_mode__: mode }, '*');
+      } catch (e) {}
+      try {
         const ifr = window.frameElement;
         if (ifr) {
           if (mode === 'max') {
@@ -986,6 +989,7 @@ def _render_sala_webrtc_zumi(
     }
     function toggleWinMin() { applyWindowMode(winState === 'min' ? 'normal' : 'min'); }
     function toggleWinMax() { applyWindowMode(winState === 'max' ? 'normal' : 'max'); }
+
 
     let zumiLocalBc = null;
     try {
