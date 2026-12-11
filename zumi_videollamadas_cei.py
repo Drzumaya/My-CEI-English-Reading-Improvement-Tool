@@ -912,7 +912,6 @@ def _render_sala_webrtc_zumi(
   <div class="zdock">
     <button type="button" class="zbtn" id="btnMic" onclick="toggleMic()">🎙️ Audio</button>
     <button type="button" class="zbtn" id="btnCam" onclick="toggleCam()">📷 Cámara</button>
-    <button type="button" class="zbtn on" id="btnLessons" onclick="toggleLessonBar()">📖 Lecciones</button>
     <button type="button" class="zbtn" id="btnScreen" onclick="handleScreenBtnClick()">🖥️ Pantalla</button>
     <button type="button" class="zbtn" id="btnHand" onclick="toggleHand()">✋ Mano</button>
     <button type="button" class="zbtn" id="btnCC" onclick="toggleCC()">🔤 CC EN</button>
