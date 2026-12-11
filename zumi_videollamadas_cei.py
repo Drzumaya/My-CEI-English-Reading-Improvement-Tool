@@ -951,8 +951,12 @@ def _render_sala_webrtc_zumi(
       const btnMax = document.getElementById('btnWinMax');
       if (btnMax) btnMax.innerHTML = (mode === 'max') ? SVG_RESTORE : SVG_MAX;
       try {
-        window.parent.postMessage({ __zumi_win_mode__: mode }, '*');
+        const winMsg = { __zumi_win_mode__: mode };
+        if (window.parent) window.parent.postMessage(winMsg, '*');
+        if (window.top && window.top !== window.parent) window.top.postMessage(winMsg, '*');
+        if (typeof zumiLocalBc !== 'undefined' && zumiLocalBc) zumiLocalBc.postMessage(winMsg);
       } catch (e) {}
+
       try {
         const ifr = window.frameElement;
         if (ifr) {
@@ -1586,6 +1590,31 @@ def _render_sala_webrtc_zumi(
                 }}
               }});
             }}
+            if (!p.__zumiWinListenerReady) {{
+              p.__zumiWinListenerReady = true;
+              const _applyParentWinMode = function(mode) {{
+                p.document.querySelectorAll("iframe").forEach(function(fr) {{
+                  if ((fr.height && Number(fr.height) >= 200) || fr.style.position === "fixed") {{
+                    if (mode === "max") {{
+                      fr.style.cssText = "position:fixed !important;inset:0 !important;width:100vw !important;height:100vh !important;z-index:999999 !important;border:none !important;border-radius:0 !important;background:#0b1120 !important;";
+                    }} else if (mode === "min") {{
+                      fr.style.cssText = "position:fixed !important;bottom:14px !important;right:14px !important;width:340px !important;height:215px !important;z-index:999999 !important;border:2px solid #38bdf8 !important;border-radius:14px !important;box-shadow:0 14px 36px rgba(0,0,0,0.65) !important;background:#0b1120 !important;";
+                    }} else {{
+                      fr.style.cssText = "width:100%;height:680px;border:none;border-radius:12px;";
+                    }}
+                  }}
+                }});
+              }};
+              p.addEventListener("message", function(ev) {{
+                if (ev && ev.data && ev.data.__zumi_win_mode__) _applyParentWinMode(ev.data.__zumi_win_mode__);
+              }});
+              try {{
+                const bcW = new BroadcastChannel("cei_zumi_native_bus");
+                bcW.onmessage = function(ev) {{
+                  if (ev && ev.data && ev.data.__zumi_win_mode__) _applyParentWinMode(ev.data.__zumi_win_mode__);
+                }};
+              }} catch (eW) {{}}
+            }}
             const inc = {in_json};
             if (Array.isArray(inc) && inc.length > 0) {{
               const msgIn = {{ __zumi_in__: true, msgs: inc }};
@@ -1615,6 +1644,7 @@ def _render_sala_webrtc_zumi(
         components.html(pump_js, height=0)
 
     _zumi_python_pg_bridge()
+
 
 
 # L1.
