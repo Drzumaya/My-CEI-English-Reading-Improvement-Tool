@@ -1419,37 +1419,55 @@ def _render_sala_webrtc_zumi(
 
     function stopScreenShare() {
       if (activeScreenStream) { try { activeScreenStream.getTracks().forEach(t => t.stop()); } catch (e) {} activeScreenStream = null; }
-      const btn = document.getElementById('btnScreen'); btn.innerText = '🖥️ Pantalla'; btn.classList.remove('muted');
-      const vid = document.getElementById('localVideo'); vid.style.display = 'block'; vid.srcObject = localStream;
-      if (frontCam) vid.classList.add('mirror');
+      const btn = document.getElementById('btnScreen');
+      if (btn) { btn.innerText = '🖥️ Pantalla'; btn.classList.remove('muted'); }
+      const stage = document.getElementById('zumiScreenStage');
+      if (stage) stage.remove();
+      const vid = document.getElementById('localVideo');
+      if (vid) {
+        vid.style.display = 'block';
+        vid.srcObject = localStream;
+        if (frontCam) vid.classList.add('mirror');
+      }
       const oldB = document.getElementById('screenActiveBanner'); if (oldB) oldB.remove();
       const ct = localStream && localStream.getVideoTracks()[0];
       Object.values(pcs).forEach(pc => { const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && ct) s.replaceTrack(ct); });
     }
 
     async function startSurface(surf) {
-      document.getElementById('shareOverlay').style.display = 'none';
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { showCC('ZUMI', '📱 Compartir pantalla disponible en Mac/PC.'); return; }
+      const ov = document.getElementById('shareOverlay');
+      if (ov) ov.style.display = 'none';
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        if (typeof showCC === 'function') showCC('ZUMI', '📱 Compartir pantalla disponible en Mac/PC.');
+        return;
+      }
       try {
-        const ss = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: surf } });
+        const constraints = surf ? { video: { displaySurface: surf }, audio: true } : { video: true, audio: true };
+        const ss = await navigator.mediaDevices.getDisplayMedia(constraints);
         activeScreenStream = ss;
         const st = ss.getVideoTracks()[0];
-        const btn = document.getElementById('btnScreen'); btn.innerText = '🛑 Detener Pantalla'; btn.classList.add('muted');
-        const vid = document.getElementById('localVideo');
-        vid.classList.remove('mirror');
-        if (surf === 'monitor') {
-          vid.style.display = 'none';
-          const tile = document.getElementById('localTile');
-          if (tile && !document.getElementById('screenActiveBanner')) {
-            const b = document.createElement('div'); b.id = 'screenActiveBanner';
-            b.style.cssText = 'padding:18px;text-align:center;color:#38bdf8;font-weight:800;font-size:13px;';
-            b.innerHTML = '🖥️ Proyectando pantalla a la clase<br><span style="font-size:11px;color:#94a3b8;">Pulsa «🛑 Detener Pantalla» para volver a tu cámara</span>';
-            tile.appendChild(b);
-          }
-        } else { vid.srcObject = ss; }
-        Object.values(pcs).forEach(pc => { const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s) s.replaceTrack(st); });
+        const btn = document.getElementById('btnScreen');
+        if (btn) { btn.innerText = '🛑 Detener Pantalla'; btn.classList.add('muted'); }
+
+        let stage = document.getElementById('zumiScreenStage');
+        if (!stage) {
+          stage = document.createElement('div');
+          stage.id = 'zumiScreenStage';
+          stage.style.cssText = 'position:fixed;top:48px;left:10px;right:10px;bottom:62px;background:#020617;border:2px solid #38bdf8;border-radius:14px;z-index:8500;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,0.75);';
+          stage.innerHTML = '<div style="background:#0f172a;color:#38bdf8;padding:6px 14px;font-size:13px;font-weight:700;display:flex;justify-content:space-between;align-items:center;"><span>🖥️ Pantalla compartida en ZUMI</span><button type="button" onclick="stopScreenShare()" style="background:#ef4444;color:#fff;border:none;padding:4px 12px;border-radius:8px;cursor:pointer;font-weight:700;">🛑 Detener</button></div><video id="zumiScreenVideo" autoplay playsinline muted style="width:100%;height:100%;object-fit:contain;background:#000;"></video>';
+          document.body.appendChild(stage);
+        }
+        const sVid = document.getElementById('zumiScreenVideo');
+        if (sVid) sVid.srcObject = ss;
+
+        Object.values(pcs).forEach(pc => {
+          const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
+          if (s) s.replaceTrack(st);
+        });
         st.onended = () => stopScreenShare();
-      } catch (e) { activeScreenStream = null; }
+      } catch (e) {
+        activeScreenStream = null;
+      }
     }
 
     async function flipCam() {
