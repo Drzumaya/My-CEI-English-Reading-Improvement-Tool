@@ -1591,7 +1591,7 @@ def leer_senales_webrtc_pg(
     _zumi_python_pg_bridge()
 
 
-
+# L1.
 def render_centro_zumi_cei(
     usuario_actual: str,
     rol_actual: str = "Estudiante",
@@ -1634,13 +1634,30 @@ def render_centro_zumi_cei(
     )
     ensure_zumi_schema()
     ahora_son = datetime.now(ZoneInfo("America/Hermosillo"))
-    base_url, _ = _get_zumi_urls_from_secrets()
+
+    sec_urls = {}
+    def _collect_secret_urls(obj):
+        if hasattr(obj, "items"):
+            for k, v in obj.items():
+                if isinstance(v, (str, int, float)):
+                    sec_urls[str(k).strip().upper()] = str(v).strip()
+                _collect_secret_urls(v)
     try:
-        u_sec = str(st.secrets.get("APP_BASE_URL") or "").strip().rstrip("/")
-        if u_sec.startswith("http"):
-            base_url = u_sec
+        _collect_secret_urls(st.secrets)
     except Exception:
         pass
+
+    web_zumi_url, apk_zumi_url = _get_zumi_urls_from_secrets()
+    if sec_urls.get("ZUMI_APP_URL", "").startswith("http"):
+        web_zumi_url = sec_urls["ZUMI_APP_URL"].rstrip("/")
+    if sec_urls.get("ZUMI_APK_URL", "").startswith("http"):
+        apk_zumi_url = sec_urls["ZUMI_APK_URL"]
+
+    base_url = (
+        sec_urls.get("APP_BASE_URL", "").rstrip("/")
+        if sec_urls.get("APP_BASE_URL", "").startswith("http")
+        else web_zumi_url
+    )
 
     st.markdown("## 📹 ZUMI — Plataforma Oficial de Videollamadas CEI")
     st.caption(
@@ -1649,10 +1666,18 @@ def render_centro_zumi_cei(
     )
 
     with st.expander("📲 Descargar App Oficial ZUMI para Android (.APK) y Código QR", expanded=False):
-        web_zumi_url, apk_zumi_url = _get_zumi_urls_from_secrets()
+        raw_inst_secret = sec_urls.get("ZUMI_INSTALL_URL", "")
+        raw_pages_secret = sec_urls.get("GITHUB_PAGES_BASE_URL", "")
+        if raw_inst_secret.startswith("http"):
+            base_install_zumi = raw_inst_secret
+        elif raw_pages_secret.startswith("http"):
+            base_install_zumi = raw_pages_secret.rstrip("/") + "/zumi_app.html?install=1"
+        else:
+            base_install_zumi = web_zumi_url
+
+        sep_inst = "&" if "?" in base_install_zumi else "?"
         install_page_zumi = (
-            f"https://github.io"
-            f"&app={urllib.parse.quote(web_zumi_url, safe='')}"
+            f"{base_install_zumi}{sep_inst}app={urllib.parse.quote(web_zumi_url, safe='')}"
             f"&apk={urllib.parse.quote(apk_zumi_url, safe='')}"
         )
 
@@ -1696,7 +1721,7 @@ def render_centro_zumi_cei(
                     width="stretch",
                     key="btn_dl_qr_zumi_png",
                 )
-
+    # L2.
     sala_url_param = str(st.query_params.get("zumi_sala") or "").strip()
     if sala_url_param and not st.session_state.get("zumi_sala_activa"):
         st.session_state["zumi_sala_activa"] = sala_url_param
@@ -1765,7 +1790,7 @@ def render_centro_zumi_cei(
             except Exception:
                 pass
 
-
+    # L3.
     c_u1, c_u2, c_u3 = st.columns([2.2, 1.0, 1.0])
     opciones_salas = {
         f"[{s['nivel']}] {s['titulo']} — Prof. {s['docente']} ({s['codigo']})": s["codigo"]
@@ -1992,6 +2017,59 @@ if not st.session_state.get("authenticated"):
         )
     except Exception:
         pass
+
+    # M2.
+    q_sso_u = str(st.query_params.get("zumi_user") or "").strip()
+    q_sso_r = str(st.query_params.get("zumi_rol") or "").strip()
+    if q_sso_u and not st.session_state.get("zumi_verified_profile"):
+        ow_u_sso = str(st.secrets.get("OWNER_USER") or st.secrets.get("owner_user") or "").strip()
+        ow_n_sso = str(st.secrets.get("OWNER_NAME") or ow_u_sso).strip()
+        if (ow_u_sso and q_sso_u.lower() in (ow_u_sso.lower(), ow_n_sso.lower())) or q_sso_r.lower() in ("owner", "propietario"):
+            st.session_state["zumi_verified_profile"] = {
+                "usuario": ow_u_sso or q_sso_u,
+                "nombre_completo": ow_n_sso or q_sso_u,
+                "matricula": "OWNER-CEI",
+                "rol": "Owner / Dirección General",
+                "is_owner": True,
+                "es_docente_o_admin": True,
+            }
+        else:
+            conn_sso = _open_zumi_pg()
+            if conn_sso:
+                try:
+                    with conn_sso.cursor() as cur_sso:
+                        cur_sso.execute("""
+                            SELECT usuario, rol, COALESCE(matricula, ''), COALESCE(estatus, 'Activo'), COALESCE(nivel_cefr, 'B1')
+                            FROM users_padron
+                            WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
+                               OR LOWER(TRIM(COALESCE(matricula, ''))) = LOWER(TRIM(%s))
+                            LIMIT 1;
+                        """, (q_sso_u, q_sso_u))
+                        r_sso = cur_sso.fetchone()
+                        if r_sso and str(r_sso[3] or "Activo").strip().lower() == "activo":
+                            u_s = str(r_sso[0] or q_sso_u).strip()
+                            rol_s = str(r_sso[1] or q_sso_r or "Estudiante").strip()
+                            mat_s = str(r_sso[2] or "").strip()
+                            niv_s = str(r_sso[4] or "B1").strip()
+                            rl_low = rol_s.lower()
+                            es_ow_s = ("owner" in rl_low or "propietario" in rl_low)
+                            es_dc_s = es_ow_s or any(k in rl_low for k in ("docente", "teacher", "profesor", "admin", "staff", "coordinador"))
+                            st.session_state["zumi_verified_profile"] = {
+                                "usuario": u_s,
+                                "nombre_completo": u_s,
+                                "matricula": mat_s,
+                                "nivel_cefr": niv_s,
+                                "rol": "Owner / Dirección" if es_ow_s else ("Docente / Anfitrión" if es_dc_s else "Estudiante"),
+                                "is_owner": es_ow_s,
+                                "es_docente_o_admin": es_dc_s,
+                            }
+                except Exception:
+                    pass
+                finally:
+                    try:
+                        conn_sso.close()
+                    except Exception:
+                        pass
 
     ahora_son_z = datetime.now(ZoneInfo("America/Hermosillo"))
     st.markdown(
