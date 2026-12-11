@@ -375,7 +375,6 @@ def _obtener_ice_servers_cloudflare() -> list[dict]:
     except Exception:
         pass
     return base_stun
-
 def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, last_id: int):
     """Puente servidor-a-servidor entre el navegador y PostgreSQL (100% inmune a bloqueos móviles)."""
     conn = _open_zumi_pg()
@@ -401,19 +400,26 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
                 )
                 """
             )
+            cur.execute(
+                "CREATE INDEX IF NOT EXISTS idx_cei_zumi_sig_sala_id ON cei_zumi_signals (codigo_sala, id);"
+            )
             if outbox_json:
                 try:
                     pkts = json.loads(outbox_json)
                     if isinstance(pkts, list):
-                        for p in pkts[-25:]:
-                            if isinstance(p, dict):
-                                cur.execute(
-                                    """
-                                    INSERT INTO cei_zumi_signals (codigo_sala, sender_id, target_id, payload_json)
-                                    VALUES (%s, %s, %s, %s)
-                                    """,
-                                    (sala_clean, my_peer_id, str(p.get("to") or ""), json.dumps(p)),
-                                )
+                        batch = [
+                            (sala_clean, my_peer_id, str(p.get("to") or ""), json.dumps(p))
+                            for p in pkts[-25:]
+                            if isinstance(p, dict)
+                        ]
+                        if batch:
+                            cur.executemany(
+                                """
+                                INSERT INTO cei_zumi_signals (codigo_sala, sender_id, target_id, payload_json)
+                                VALUES (%s, %s, %s, %s)
+                                """,
+                                batch,
+                            )
                 except Exception:
                     pass
 
@@ -459,8 +465,6 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
             conn.close()
         except Exception:
             pass
-
-
 
 def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
     """Carga los folios con su texto completo para Mac y dispositivo móvil."""
