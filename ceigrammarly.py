@@ -6111,7 +6111,7 @@ with col_logout:
             type="primary",
             width="stretch",
             help="Abrir ZUMI en una ventana nueva sin salir de tu Panel Educativo",
-        ):
+        )
             st.session_state["active_stage_5"] = "PORTAL"
             st.session_state["show_lesson_creator"] = False
             st.session_state["creator_missing_fields"] = []
