@@ -1751,6 +1751,8 @@ def _render_sala_webrtc_zumi(
 
     const admittedNames = {};
 
+    const admittedNames = {};
+
     function showKnockCard(peerId, peerName) {
       if (!IS_HOST) return;
       const cleanKey = (peerName || peerId).trim().toLowerCase();
@@ -1802,8 +1804,6 @@ def _render_sala_webrtc_zumi(
       card.appendChild(row);
       box.appendChild(card);
     }
-
-
 
     let localStream = null, activeScreenStream = null;
     let micOn = true, camOn = true, handOn = false, frontCam = true;
@@ -2024,14 +2024,14 @@ def _render_sala_webrtc_zumi(
       const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
 
       if (m.type === 'knock' && IS_HOST) {
-        if (typeof showKnockCard === 'function') showKnockCard(m.from, m.name || 'Estudiante');
+        showKnockCard(m.from, m.name || 'Estudiante');
         return;
       }
       if (m.type === 'admit' && m.to === MY_ID && !admitted) {
         admitted = true;
         const wo = document.getElementById('waitingOverlay');
         if (wo) wo.style.display = 'none';
-        setPill('🟢 Admitido, conectando...', '#16a34a');
+        setPill('🟢 Admitido, enlazando...', '#16a34a');
         postSignal({ type: 'join' });
         return;
       }
