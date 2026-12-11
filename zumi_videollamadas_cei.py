@@ -1695,11 +1695,32 @@ def _render_sala_webrtc_zumi(
   .zbtn.hangup{background:#dc2626;border-color:#f87171}
 </style></head><body>
 
+  <style>
+    .winbar { display:flex; align-items:center; gap:4px; }
+    .winbtn { width:28px; height:24px; border:1px solid rgba(255,255,255,0.28); background:rgba(15,23,42,0.55); color:#f8fafc; border-radius:6px; font-size:12px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+    .winbtn:hover { background:#38bdf8; color:#0f172a; }
+    .winbtn.close:hover { background:#ef4444; color:#fff; }
+    body.minimized .zdock, body.minimized .zside { display:none !important; }
+    body.minimized .zgrid { padding:4px; gap:4px; grid-template-columns:1fr 1fr; }
+    body.minimized .ztile { min-height:110px; border-radius:8px; }
+    body.minimized .ztag { font-size:9.5px; padding:2px 6px; bottom:4px; left:4px; }
+  </style>
+
   <div class="ztop">
     <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:8px;">
       <span>📹 ZUMI CEI</span><span class="zpill">Sala: __SALA__</span>
       <span class="zpill" id="connPill" style="background:#0284c7;">🔄 Conectando aula...</span>
     </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <span class="zpill">__ROL__: __USER__</span>
+      <div class="winbar">
+        <button type="button" class="winbtn" id="btnWinMin" title="Minimizar ventana flotante" onclick="toggleWinMin()">🗕</button>
+        <button type="button" class="winbtn" id="btnWinMax" title="Maximizar / Restaurar" onclick="toggleWinMax()">🗖</button>
+        <button type="button" class="winbtn close" title="Cerrar llamada" onclick="hangUp()">✕</button>
+      </div>
+    </div>
+  </div>
+
     <span class="zpill">__BADGE__: __USER__</span>
   </div>
   <div id="waitingOverlay" style="display:none;position:fixed;inset:46px 0 54px 0;background:rgba(11,17,32,0.92);z-index:95;flex-direction:column;justify-content:center;align-items:center;gap:12px;text-align:center;padding:20px;">
