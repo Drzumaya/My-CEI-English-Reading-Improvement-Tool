@@ -1523,6 +1523,7 @@ def _render_sala_webrtc_zumi(
     def _zumi_python_pg_bridge():
         sala_b = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
         pid_b = str(st.session_state.get(f"zumi_fixed_peer_{sala_b}_{es_moderador}") or my_peer_id)
+        nombre_b = str(user_esc or ("Anfitrión CEI" if es_moderador else "Estudiante CEI"))
         lid_key_b = f"zumi_last_sig_id_{pid_b}"
         box_key = f"zumi_bridge_io_{pid_b}"
         raw_val = st.text_input(
@@ -1550,7 +1551,7 @@ def _render_sala_webrtc_zumi(
         raw_in = _sync_zumi_signals_pg(
             sala_b,
             pid_b,
-            str(nombre_usuario or "Participante"),
+            nombre_b,
             bool(es_moderador),
             outbox_json=outbox_str,
         )
@@ -1574,7 +1575,7 @@ def _render_sala_webrtc_zumi(
             const P = window.parent;
             const PID = {json.dumps(pid_b)};
             const IS_MOD = {"true" if es_moderador else "false"};
-            const MY_NAME = {json.dumps(str(nombre_usuario or "Participante"))};
+            const MY_NAME = {json.dumps(nombre_b)};
             P.__zumiOut = P.__zumiOut || [];
             P.__zumiIn = P.__zumiIn || [];
             const incoming = {payload_json};
@@ -1587,7 +1588,9 @@ def _render_sala_webrtc_zumi(
                 for (const fr of frames) {{
                     try {{
                         const w = fr.contentWindow;
-                        if (!w || w === window || !w.document || !w.document.getElementById('zumi-root')) continue;
+                        if (!w || w === window || !w.document) continue;
+                        const hasZumi = w.document.getElementById('zumi-root') || w.document.getElementById('statusBadge') || w.document.getElementById('videoGrid');
+                        if (!hasZumi) continue;
                         if (!w.__zumiDirectHooked) {{
                             w.__zumiDirectHooked = true;
                             const origSend = w.sendSig;
@@ -1663,10 +1666,9 @@ def _render_sala_webrtc_zumi(
         }})();
         </script>
         """
-        st.iframe(pump_js, height=1)
+        components.html(pump_js, height=1)
 
     _zumi_python_pg_bridge()
-
 
 
 def render_centro_zumi_cei(
