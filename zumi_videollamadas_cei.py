@@ -1898,6 +1898,9 @@ def _render_sala_webrtc_zumi(
         vEl.id = 'vid_' + pid;
         vEl.autoplay = true;
         vEl.playsInline = true;
+        vEl.setAttribute('autoplay', '');
+        vEl.setAttribute('playsinline', '');
+
 
         const hEl = document.createElement('div');
         hEl.className = 'zhand';
