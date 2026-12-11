@@ -1376,32 +1376,6 @@ def leer_senales_webrtc_pg(
       showKnockCard(m.from, m.name || 'Estudiante');
       return;
     }
-    if (m.type === 'admit' && m.to === MY_ID && !admitted) {
-      admitted = true;
-      const wo = document.getElementById('waitingOverlay');
-      if (wo) wo.style.display = 'none';
-      setPill('🟢 Admitido, conectando...', '#16a34a');
-      postSignal({ type: 'join' });
-      return;
-    }
-    if (m.type === 'deny' && m.to === MY_ID) {
-      const wo = document.getElementById('waitingOverlay');
-      if (wo) wo.innerHTML = '<div style="font-size:42px;">🚫</div><h3 style="color:#f87171;">Acceso no autorizado por el anfitrión</h3>';
-      return;
-    }
-    if (!admitted) return;
-
-      if (m.type === 'join') {
-        postSignal({ type: 'welcome', to: m.from });
-        if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
-      } else if (m.type === 'welcome' && m.to === MY_ID) {
-        if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
-      } else if (m.type === 'offer' && m.to === MY_ID) {
-        if (pcs[m.from] && pcs[m.from].connectionState === 'connected') return;
-        if (pcs[m.from]) {
-          try { pcs[m.from].close(); } catch (e) {}
-          delete pcs[m.from];
-        }
         setPill('🔄 Recibiendo oferta...', '#0284c7');
         const pc = createPeerConn(m.from);
         await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
