@@ -94,7 +94,7 @@ def _open_zumi_pg():
     except Exception:
         pass
      
-    # F2.
+
     pg_h = flat_secrets.get("PG_HOST") or flat_secrets.get("SUPABASE_DB_HOST") or ""
     pg_p = int(flat_secrets.get("PG_PORT") or 6543)
     pg_d = flat_secrets.get("PG_DBNAME") or flat_secrets.get("PG_DATABASE") or "postgres"
@@ -212,7 +212,6 @@ def registrar_ingreso_zumi_pg(codigo_sala: str, usuario: str, rol: str = "Estudi
         registrar_latido_permanencia_cei(usuario)
     except Exception:
         pass
-# F3.
 
 def crear_sala_zumi_pg(
     titulo_clase: str,
@@ -283,7 +282,7 @@ def _sync_zumi_signals_pg(codigo_sala: str, peer_id: str, nombre: str, is_host: 
                             )
                 except Exception:
                     pass
-            # F4.
+
             cur.execute("""
                 SELECT id, payload_json
                 FROM cei_zumi_signals
@@ -376,7 +375,7 @@ def _obtener_ice_servers_cloudflare() -> list[dict]:
         pass
     return base_stun
  
-# F5.
+
 def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, last_id: int):
     """Puente servidor-a-servidor entre el navegador y PostgreSQL (100% inmune a bloqueos móviles)."""
     conn = _open_zumi_pg()
@@ -467,7 +466,7 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
             conn.close()
         except Exception:
             pass
-# F6.
+
 def _cargar_lecciones_para_zumi_stage(usuario_filtro: str = "") -> list:
     """Carga los folios con su texto completo para Mac y dispositivo móvil."""
     salida = []
@@ -712,7 +711,7 @@ def _render_sala_webrtc_zumi(
     )
 
 
-    # F8.
+
     g_stun = ".".join(["stun", "l", "google", "com"]) + ":19302"
     g_stun2 = ".".join(["stun1", "l", "google", "com"]) + ":19302"
     cf_stun = ".".join(["stun", "cloudflare", "com"]) + ":3478"
@@ -775,7 +774,6 @@ def _render_sala_webrtc_zumi(
         .replace("\u2029", "\\u2029")
     )
 
-    # Parte 1.
 
     zumi_html = r"""<!DOCTYPE html>
 <html lang="es">
@@ -1072,7 +1070,7 @@ def _render_sala_webrtc_zumi(
       }
     }
 
-    # Parte 4.
+
     function populateLessons() {
       const sel = document.getElementById('lessonSelect');
       if (!sel) return;
@@ -1127,8 +1125,6 @@ def _render_sala_webrtc_zumi(
       return window.__zumiLocalBridge;
     }
 
-
-    # Parte 5
 
     function openAndShareLesson() {
       const sel = document.getElementById('lessonSelect');
@@ -1209,7 +1205,7 @@ def _render_sala_webrtc_zumi(
       txCount++;
       if (st.outbox.length > 60) st.outbox = st.outbox.slice(-60);
     }
-    # Parte 6.
+
     async function pollSignals() {
       const st = getBridgeState();
       if (Object.keys(pcs).length === 0 && st.pg) {
@@ -1522,20 +1518,6 @@ def _render_sala_webrtc_zumi(
         st.iframe(zumi_html, height=altura_px)
     else:
         components.html(zumi_html, height=altura_px, scrolling=False)
-
-
-    # Parte 7. Removed.
-    # Parte 8. Removed. 
-    # Parte 9. Removed.
-    # R1. Deleted.
-    # R2. Deleted.
-    # R3. Deleted. 
-    # R4. Deleted.
-    # R5. Deleted.
-    # R6. Deleted.
-    # R7. Deleted. 
-    # R8.
-
 
     @st.fragment(run_every=0.7)
     def _zumi_python_pg_bridge():
@@ -2082,7 +2064,6 @@ if not st.session_state.get("authenticated"):
     except Exception:
         pass
 
-    # M2.
     q_sso_u = str(st.query_params.get("zumi_user") or "").strip()
     q_sso_r = str(st.query_params.get("zumi_rol") or "").strip()
     if q_sso_u and not st.session_state.get("zumi_verified_profile"):
