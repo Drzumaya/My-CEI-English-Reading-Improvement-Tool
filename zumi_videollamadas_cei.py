@@ -1420,15 +1420,21 @@ def _render_sala_webrtc_zumi(
       if (b && navigator.clipboard) { navigator.clipboard.writeText('__INVITE_URL__'); b.innerText = '✅ Copiado'; setTimeout(() => b.innerText = '🔗 Invitar', 2000); }
     }
 
-    function handleScreenBtnClick() {
+     function handleScreenBtnClick() {
       if (activeScreenStream) stopScreenShare();
       else document.getElementById('shareOverlay').style.display = 'flex';
     }
 
     function stopScreenShare() {
-      if (activeScreenStream) { try { activeScreenStream.getTracks().forEach(t => t.stop()); } catch (e) {} activeScreenStream = null; }
+      if (activeScreenStream) {
+        try { activeScreenStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+        activeScreenStream = null;
+      }
       const btn = document.getElementById('btnScreen');
-      if (btn) { btn.innerText = '🖥️ Pantalla'; btn.classList.remove('muted'); }
+      if (btn) {
+        btn.innerText = '🖥️ Pantalla';
+        btn.classList.remove('muted');
+      }
       const stage = document.getElementById('zumiScreenStage');
       if (stage) stage.remove();
       const vid = document.getElementById('localVideo');
@@ -1437,25 +1443,33 @@ def _render_sala_webrtc_zumi(
         vid.srcObject = localStream;
         if (frontCam) vid.classList.add('mirror');
       }
-      const oldB = document.getElementById('screenActiveBanner'); if (oldB) oldB.remove();
+      const oldB = document.getElementById('screenActiveBanner');
+      if (oldB) oldB.remove();
       const ct = localStream && localStream.getVideoTracks()[0];
-      Object.values(pcs).forEach(pc => { const s = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (s && ct) s.replaceTrack(ct); });
+      Object.values(pcs).forEach(pc => {
+        const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
+        if (s && ct) s.replaceTrack(ct);
+      });
     }
 
     async function startSurface(surf) {
       const ov = document.getElementById('shareOverlay');
       if (ov) ov.style.display = 'none';
       if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-        if (typeof showCC === 'function') showCC('ZUMI', '📱 Compartir pantalla disponible en Mac/PC.');
+        if (typeof showCC === 'function') {
+          showCC('ZUMI', '📱 Compartir pantalla disponible en navegador de escritorio (Mac/PC).');
+        }
         return;
       }
       try {
-        const constraints = surf ? { video: { displaySurface: surf }, audio: true } : { video: true, audio: true };
-        const ss = await navigator.mediaDevices.getDisplayMedia(constraints);
+        const ss = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
         activeScreenStream = ss;
         const st = ss.getVideoTracks()[0];
         const btn = document.getElementById('btnScreen');
-        if (btn) { btn.innerText = '🛑 Detener Pantalla'; btn.classList.add('muted'); }
+        if (btn) {
+          btn.innerText = '🛑 Detener Pantalla';
+          btn.classList.add('muted');
+        }
 
         let stage = document.getElementById('zumiScreenStage');
         if (!stage) {
@@ -1466,7 +1480,10 @@ def _render_sala_webrtc_zumi(
           document.body.appendChild(stage);
         }
         const sVid = document.getElementById('zumiScreenVideo');
-        if (sVid) sVid.srcObject = ss;
+        if (sVid) {
+          sVid.srcObject = ss;
+          await sVid.play().catch(() => {});
+        }
 
         Object.values(pcs).forEach(pc => {
           const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
@@ -1475,6 +1492,7 @@ def _render_sala_webrtc_zumi(
         st.onended = () => stopScreenShare();
       } catch (e) {
         activeScreenStream = null;
+        console.warn('Screen share cancelado o bloqueado:', e);
       }
     }
 
@@ -1503,64 +1521,87 @@ def _render_sala_webrtc_zumi(
   </script>
   <script>
   (function(){
+    const P = window.parent;
+    const outQueue = [];
+    let lastProcessedRaw = "";
+
     window.sendZumiBridgeCmd = function(cmdObj) {
-      window.parent.postMessage({ zumiBridgeOut: true, packet: cmdObj }, "*");
+      outQueue.push(cmdObj);
     };
 
-    window.addEventListener("message", function(ev) {
-      const d = ev.data;
-      if (!d || !d.zumiBridgeIn || !Array.isArray(d.messages)) return;
-      const st = (typeof getBridgeState === "function") ? getBridgeState() : null;
-      for (const m of d.messages) {
-        if (!m || m.from === MY_ID) continue;
-
-        if (m.type === "knock" && IS_HOST) {
-          let bar = document.getElementById("zumiWaitBar");
-          if (!bar) {
-            bar = document.createElement("div");
-            bar.id = "zumiWaitBar";
-            bar.style.cssText = "position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:99999;background:#0f172a;color:#fff;padding:12px 18px;border-radius:14px;border:2px solid #38bdf8;box-shadow:0 12px 30px rgba(0,0,0,.75);display:flex;align-items:center;gap:12px;font-family:sans-serif;font-size:14px;";
-            document.body.appendChild(bar);
+    setInterval(function() {
+      try {
+        const inp = P.document.querySelector('input[aria-label="zumi_bridge_io"]');
+        if (inp) {
+          const outStr = outQueue.length > 0 ? JSON.stringify(outQueue.splice(0, outQueue.length)) : "";
+          if (inp.value !== outStr) {
+            const setter = Object.getOwnPropertyDescriptor(P.HTMLInputElement.prototype, 'value').set;
+            setter.call(inp, outStr);
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            inp.dispatchEvent(new Event('change', { bubbles: true }));
           }
-          const gName = m.name || (m.payload && m.payload.name) || "Invitado";
-          bar.innerHTML = '<span>🚪 <b>' + gName + '</b> espera en la sala</span>' +
-            '<button id="btnAdmitZ" style="background:#22c55e;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:700;cursor:pointer;">Admitir</button>' +
-            '<button id="btnDenyZ" style="background:#ef4444;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:700;cursor:pointer;">Rechazar</button>';
-          bar.querySelector("#btnAdmitZ").onclick = function() {
-            postSignal({ type: "admit", to: m.from });
-            postSignal({ type: "join", to: m.from });
-            bar.remove();
-          };
-          bar.querySelector("#btnDenyZ").onclick = function() {
-            postSignal({ type: "deny", to: m.from });
-            bar.remove();
-          };
-          continue;
         }
 
-        if (m.type === "admit" && !IS_HOST) {
-          isAdmitted = true;
-          setPill("🟢 Admitido en aula", "#16a34a");
-          postSignal({ type: "join" });
-          continue;
-        }
+        const inDiv = P.document.getElementById('zumi-pg-in');
+        if (inDiv) {
+          const rawAttr = inDiv.getAttribute('data-msgs') || "";
+          if (rawAttr && rawAttr !== lastProcessedRaw) {
+            lastProcessedRaw = rawAttr;
+            const msgs = JSON.parse(rawAttr);
+            const st = (typeof getBridgeState === "function") ? getBridgeState() : null;
+            for (const m of msgs) {
+              if (!m || m.from === MY_ID) continue;
 
-        if (m.type === "deny" && !IS_HOST) {
-          setPill("🚫 Acceso denegado", "#dc2626");
-          continue;
-        }
+              if (m.type === "knock" && IS_HOST) {
+                let bar = document.getElementById("zumiWaitBar");
+                if (!bar) {
+                  bar = document.createElement("div");
+                  bar.id = "zumiWaitBar";
+                  bar.style.cssText = "position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:99999;background:#0f172a;color:#fff;padding:12px 18px;border-radius:14px;border:2px solid #38bdf8;box-shadow:0 12px 30px rgba(0,0,0,.75);display:flex;align-items:center;gap:12px;font-family:sans-serif;font-size:14px;";
+                  document.body.appendChild(bar);
+                }
+                const gName = m.name || (m.payload && m.payload.name) || "Invitado";
+                bar.innerHTML = '<span>🚪 <b>' + gName + '</b> espera en la sala</span>' +
+                  '<button id="btnAdmitZ" style="background:#22c55e;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:700;cursor:pointer;">Admitir</button>' +
+                  '<button id="btnDenyZ" style="background:#ef4444;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:700;cursor:pointer;">Rechazar</button>';
+                bar.querySelector("#btnAdmitZ").onclick = function() {
+                  postSignal({ type: "admit", to: m.from });
+                  postSignal({ type: "join", to: m.from });
+                  bar.remove();
+                };
+                bar.querySelector("#btnDenyZ").onclick = function() {
+                  postSignal({ type: "deny", to: m.from });
+                  bar.remove();
+                };
+                continue;
+              }
 
-        if (!isAdmitted && !IS_HOST) continue;
-        if (st && Array.isArray(st.inQueue)) {
-          st.inQueue.push(m);
+              if (m.type === "admit" && !IS_HOST) {
+                isAdmitted = true;
+                setPill("🟢 Admitido en aula", "#16a34a");
+                postSignal({ type: "join" });
+                continue;
+              }
+
+              if (m.type === "deny" && !IS_HOST) {
+                setPill("🚫 Acceso denegado", "#dc2626");
+                continue;
+              }
+
+              if (!isAdmitted && !IS_HOST) continue;
+              if (st && Array.isArray(st.inQueue)) {
+                st.inQueue.push(m);
+              }
+            }
+          }
         }
-      }
-    });
+      } catch (e) {}
+    }, 300);
   })();
   </script>
 </body>
 </html>"""
-
+    
 
     panel_abierto_act = bool(st.session_state.get("zumi_panel_central_activo", False))
     lbl_panel_interno = (
@@ -1597,7 +1638,8 @@ def _render_sala_webrtc_zumi(
         .replace("__GRID_STYLE__", grid_style)
         .replace("__ECO_INITIAL_SRC__", eco_initial_src)
     )
-    st.iframe(zumi_html, height=altura_px)
+
+    components.html(zumi_html, height=altura_px, scrolling=False)
 
     st.markdown(
         """
@@ -1616,6 +1658,7 @@ def _render_sala_webrtc_zumi(
         """,
         unsafe_allow_html=True,
     )
+
 
     @st.fragment(run_every=0.7)
     def _zumi_python_pg_bridge():
