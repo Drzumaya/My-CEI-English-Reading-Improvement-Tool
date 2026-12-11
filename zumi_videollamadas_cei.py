@@ -1755,8 +1755,6 @@ def _render_sala_webrtc_zumi(
 
     const admittedNames = {};
 
-    const admittedNames = {};
-
     function showKnockCard(peerId, peerName) {
       if (!IS_HOST) return;
       const cleanKey = (peerName || peerId).trim().toLowerCase();
