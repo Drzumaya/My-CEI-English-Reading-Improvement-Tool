@@ -981,9 +981,21 @@ def _render_sala_webrtc_zumi(
     function hangUp() {
       stopScreenShare();
       Object.values(pcs).forEach(pc => { try { pc.close(); } catch (e) {} });
-      if (localStream) { try { localStream.getTracks().forEach(t => t.stop()); } catch (e) {} }
+      if (localStream) {
+        try {
+          localStream.getTracks().forEach(t => { t.enabled = false; t.stop(); });
+        } catch (e) {}
+        localStream = null;
+      }
+      const lv = document.getElementById('localVideo');
+      if (lv) {
+        lv.pause();
+        lv.srcObject = null;
+        lv.load();
+      }
       setPill('📴 Llamada finalizada', '#dc2626');
     }
+
 
     function addChat(sender, text) {
       const feed = document.getElementById('chatFeed');
@@ -1134,7 +1146,10 @@ def _render_sala_webrtc_zumi(
         return;
       }
       try {
-        const ss = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        const mediaNav = (window.parent && window.parent.navigator && window.parent.navigator.mediaDevices && window.parent.navigator.mediaDevices.getDisplayMedia)
+          ? window.parent.navigator.mediaDevices
+          : navigator.mediaDevices;
+        const ss = await mediaNav.getDisplayMedia({ video: true, audio: false });
         activeScreenStream = ss;
         const st = ss.getVideoTracks()[0];
         const btn = document.getElementById('btnScreen');
@@ -1387,12 +1402,14 @@ def _render_sala_webrtc_zumi(
       setInterval(async function() {
         try {
           const inp = P.document.querySelector('input[aria-label="zumi_bridge_io"]');
-          if (inp && outQueue.length > 0) {
+          if (inp && outQueue.length > 0 && P.document.activeElement !== inp) {
             const outStr = JSON.stringify(outQueue.splice(0, 30));
             const setter = Object.getOwnPropertyDescriptor(P.HTMLInputElement.prototype, 'value').set;
             setter.call(inp, outStr);
             inp.dispatchEvent(new Event('input', { bubbles: true }));
+            inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
             inp.dispatchEvent(new Event('change', { bubbles: true }));
+            inp.blur();
           }
 
           const inDiv = P.document.getElementById('zumi-pg-in');
