@@ -1514,16 +1514,35 @@ def _render_sala_webrtc_zumi(
         .replace("__GRID_STYLE__", grid_style)
         .replace("__ECO_INITIAL_SRC__", eco_initial_src)
     )
-    if hasattr(st, "iframe"):
-        st.iframe(zumi_html, height=altura_px)
-    else:
-        components.html(zumi_html, height=altura_px, scrolling=False)
+    components.html(zumi_html, height=altura_px, scrolling=False)
+
+    st.markdown(
+        """
+        <style>
+        div[data-testid="stTextInput"]:has(input[aria-label="zumi_bridge_io"]) {
+            position: fixed !important;
+            left: -9999px !important;
+            top: -9999px !important;
+            width: 1px !important;
+            height: 1px !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+            overflow: hidden !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
     @st.fragment(run_every=0.7)
     def _zumi_python_pg_bridge():
         sala_b = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
-        pid_b = str(st.session_state.get(f"zumi_fixed_peer_{sala_b}_{es_moderador}") or my_peer_id)
-        nombre_b = str(user_esc or ("Anfitrión CEI" if es_moderador else "Estudiante CEI"))
+        es_invitado_url = bool(st.query_params.get("sala") or st.query_params.get("invite") or st.query_params.get("guest"))
+        es_mod_real = bool(es_moderador) and not es_invitado_url
+        pid_b = str(st.session_state.get(f"zumi_fixed_peer_{sala_b}_{es_mod_real}") or my_peer_id)
+        if not es_mod_real and pid_b.startswith("host_"):
+            pid_b = "guest_" + pid_b.split("_", 1)[1]
+        nombre_b = str(user_esc or ("Anfitrión CEI" if es_mod_real else "Estudiante CEI"))
         lid_key_b = f"zumi_last_sig_id_{pid_b}"
         box_key = f"zumi_bridge_io_{pid_b}"
         raw_val = st.text_input(
@@ -1552,7 +1571,7 @@ def _render_sala_webrtc_zumi(
             sala_b,
             pid_b,
             nombre_b,
-            bool(es_moderador),
+            es_mod_real,
             outbox_json=outbox_str,
         )
 
@@ -1574,7 +1593,7 @@ def _render_sala_webrtc_zumi(
         (function(){{
             const P = window.parent;
             const PID = {json.dumps(pid_b)};
-            const IS_MOD = {"true" if es_moderador else "false"};
+            const IS_MOD = {"true" if es_mod_real else "false"};
             const MY_NAME = {json.dumps(nombre_b)};
             P.__zumiOut = P.__zumiOut || [];
             P.__zumiIn = P.__zumiIn || [];
@@ -1669,6 +1688,7 @@ def _render_sala_webrtc_zumi(
         components.html(pump_js, height=1)
 
     _zumi_python_pg_bridge()
+
 
 
 def render_centro_zumi_cei(
