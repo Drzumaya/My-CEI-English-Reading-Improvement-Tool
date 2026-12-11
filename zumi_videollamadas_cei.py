@@ -1278,11 +1278,12 @@ def _render_sala_webrtc_zumi(
       seenMsgIds.add(sigKey);
 
       if (m.type === 'knock' && IS_HOST) {
+        if (pcs[m.from] && pcs[m.from].connectionState === 'connected') return;
         let bar = document.getElementById('zumiWaitBar');
         if (!bar) {
           bar = document.createElement('div');
           bar.id = 'zumiWaitBar';
-          bar.style.cssText = 'position:fixed;top:54px;left:50%;transform:translateX(-50%);z-index:99999;background:#0f172a;color:#fff;padding:12px 18px;border-radius:14px;border:2px solid #38bdf8;box-shadow:0 12px 30px rgba(0,0,0,.75);display:flex;align-items:center;gap:12px;font-family:sans-serif;font-size:14px;';
+          bar.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0f172a;color:#fff;padding:12px 18px;border-radius:14px;border:2px solid #38bdf8;box-shadow:0 12px 30px rgba(0,0,0,.85);display:flex;align-items:center;gap:12px;font-family:sans-serif;font-size:14px;';
           document.body.appendChild(bar);
         }
         const gName = m.name || 'Invitado';
@@ -1294,7 +1295,6 @@ def _render_sala_webrtc_zumi(
         btnOk.style.cssText = 'background:#22c55e;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:700;cursor:pointer;';
         btnOk.onclick = function() {
           postSignal({ type: 'admit', to: m.from });
-          postSignal({ type: 'join', to: m.from });
           bar.remove();
         };
         const btnNo = document.createElement('button');
@@ -1337,7 +1337,8 @@ def _render_sala_webrtc_zumi(
 
       if (m.type === 'join') {
         const pc = getOrCreatePC(m.from, m.name, m.isHost);
-        if (MY_ID > m.from || IS_HOST) {
+        // ÚNICAMENTE el anfitrión inicia la Offer (evita colisión de ofertas simultáneas)
+        if (IS_HOST && pc.signalingState === 'stable' && pc.connectionState !== 'connected') {
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
           postSignal({ type: 'offer', to: m.from, sdp: pc.localDescription });
@@ -1346,7 +1347,11 @@ def _render_sala_webrtc_zumi(
       }
 
       if (m.type === 'offer' && m.sdp) {
+        if (IS_HOST) return;
         const pc = getOrCreatePC(m.from, m.name, m.isHost);
+        if (pc.signalingState !== 'stable') {
+          await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+        }
         await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
         if (pendingCandidates[m.from]) {
           for (const c of pendingCandidates[m.from]) await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
@@ -1360,7 +1365,7 @@ def _render_sala_webrtc_zumi(
 
       if (m.type === 'answer' && m.sdp) {
         const pc = pcs[m.from];
-        if (pc) {
+        if (pc && pc.signalingState === 'have-local-offer') {
           await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
           if (pendingCandidates[m.from]) {
             for (const c of pendingCandidates[m.from]) await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
@@ -1381,6 +1386,7 @@ def _render_sala_webrtc_zumi(
       }
     }
 
+
     function startBridgeLoop() {
       const P = window.parent;
       if (IS_HOST) {
@@ -1394,10 +1400,10 @@ def _render_sala_webrtc_zumi(
       setInterval(function() {
         if (!isAdmitted && !IS_HOST) {
           postSignal({ type: 'knock', to: '' });
-        } else if (Object.keys(pcs).length === 0) {
+        } else if (isAdmitted && !IS_HOST && Object.keys(pcs).length === 0) {
           postSignal({ type: 'join' });
         }
-      }, 3500);
+      }, 6000);
 
       setInterval(async function() {
         try {
