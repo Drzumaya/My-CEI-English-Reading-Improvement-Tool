@@ -1752,16 +1752,13 @@ def _render_sala_webrtc_zumi(
 
     let admitted = IS_HOST;
     const pendingKnocks = {};
-
     const admittedNames = {};
 
     function showKnockCard(peerId, peerName) {
       if (!IS_HOST) return;
       const cleanKey = (peerName || peerId).trim().toLowerCase();
       if (pendingKnocks[peerId] || admittedNames[cleanKey]) {
-        if (admittedNames[cleanKey]) {
-          postSignal({ type: 'admit', to: peerId });
-        }
+        if (admittedNames[cleanKey]) postSignal({ type: 'admit', to: peerId });
         return;
       }
       pendingKnocks[peerId] = peerName;
@@ -1782,12 +1779,11 @@ def _render_sala_webrtc_zumi(
       btnOk.type = 'button';
       btnOk.innerText = '✅ Admitir';
       btnOk.style.cssText = 'background:#16a34a;color:#fff;border:none;border-radius:7px;padding:5px 10px;font-size:11.5px;font-weight:700;cursor:pointer;';
-      btnOk.onclick = async function() {
+      btnOk.onclick = function() {
         admittedNames[cleanKey] = true;
         postSignal({ type: 'admit', to: peerId });
         delete pendingKnocks[peerId];
         card.remove();
-        await initiateOffer(peerId);
       };
 
       const btnNo = document.createElement('button');
@@ -1806,6 +1802,7 @@ def _render_sala_webrtc_zumi(
       card.appendChild(row);
       box.appendChild(card);
     }
+
 
     let localStream = null, activeScreenStream = null;
     let micOn = true, camOn = true, handOn = false, frontCam = true;
