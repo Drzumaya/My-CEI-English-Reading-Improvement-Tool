@@ -1675,86 +1675,24 @@ def _render_sala_webrtc_zumi(
         <script>
         (function(){{
             const P = window.parent;
-            const PID = {json.dumps(pid_b)};
-            const IS_MOD = {"true" if es_mod_real else "false"};
-            const MY_NAME = {json.dumps(nombre_b)};
             P.__zumiOut = P.__zumiOut || [];
-            P.__zumiIn = P.__zumiIn || [];
+            if (!P.__zumiMsgListenerAdded) {{
+                P.__zumiMsgListenerAdded = true;
+                P.addEventListener('message', function(ev) {{
+                    if (ev.data && ev.data.zumiBridgeOut && ev.data.packet) {{
+                        P.__zumiOut.push(ev.data.packet);
+                    }}
+                }});
+            }}
             const incoming = {payload_json};
             if (Array.isArray(incoming) && incoming.length > 0) {{
-                P.__zumiIn.push(...incoming);
-            }}
-
-            function attachDirectBridge() {{
                 const frames = P.document.querySelectorAll('iframe');
                 for (const fr of frames) {{
                     try {{
-                        const w = fr.contentWindow;
-                        if (!w || w === window || !w.document) continue;
-                        const hasZumi = w.document.getElementById('zumi-root') || w.document.getElementById('statusBadge') || w.document.getElementById('videoGrid');
-                        if (!hasZumi) continue;
-                        if (!w.__zumiDirectHooked) {{
-                            w.__zumiDirectHooked = true;
-                            const origSend = w.sendSig;
-                            w.sendSig = function(to, type, payload) {{
-                                const dest = (!to || to === 'ALL') ? '' : to;
-                                P.__zumiOut.push({{ from: PID, to: dest, type: type, payload: payload || {{}} }});
-                                if (typeof origSend === 'function') {{
-                                    try {{ origSend(to, type, payload); }} catch(e) {{}}
-                                }}
-                            }};
-                            if (!IS_MOD && !w.__zumiKnocked) {{
-                                w.__zumiKnocked = true;
-                                P.__zumiOut.push({{ from: PID, to: '', type: 'knock', payload: {{ name: MY_NAME, role: 'student' }} }});
-                                const st = w.document.getElementById('statusBadge');
-                                if (st) st.textContent = '⏳ En Sala de Espera...';
-                            }} else if (IS_MOD && !w.__zumiModReady) {{
-                                w.__zumiModReady = true;
-                                P.__zumiOut.push({{ from: PID, to: '', type: 'join', payload: {{ name: MY_NAME, isMod: true }} }});
-                                const st = w.document.getElementById('statusBadge');
-                                if (st) st.textContent = '🟢 Aula lista (Esperando alumnos)';
-                            }}
-                        }}
-                        while (P.__zumiIn.length > 0) {{
-                            const msg = P.__zumiIn.shift();
-                            if (!msg || msg.from === PID) continue;
-                            if (msg.type === 'knock' && IS_MOD) {{
-                                let bar = w.document.getElementById('zumiWaitBar');
-                                if (!bar) {{
-                                    bar = w.document.createElement('div');
-                                    bar.id = 'zumiWaitBar';
-                                    bar.style.cssText = 'position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:99999;background:#1e293b;color:#fff;padding:12px 18px;border-radius:14px;border:1px solid #38bdf8;box-shadow:0 10px 25px rgba(0,0,0,.6);display:flex;align-items:center;gap:12px;font-family:sans-serif;font-size:14px;';
-                                    w.document.body.appendChild(bar);
-                                }}
-                                const guestName = (msg.payload && msg.payload.name) ? msg.payload.name : 'Invitado';
-                                bar.innerHTML = '<span>🚪 <b>' + guestName + '</b> espera en la sala</span>' +
-                                    '<button id="btnAdmitZ" style="background:#22c55e;color:#fff;border:none;padding:6px 12px;border-radius:8px;font-weight:700;cursor:pointer;">Admitir</button>' +
-                                    '<button id="btnDenyZ" style="background:#ef4444;color:#fff;border:none;padding:6px 12px;border-radius:8px;font-weight:700;cursor:pointer;">Rechazar</button>';
-                                bar.querySelector('#btnAdmitZ').onclick = function() {{
-                                    P.__zumiOut.push({{ from: PID, to: msg.from, type: 'admit', payload: {{ hostName: MY_NAME }} }});
-                                    P.__zumiOut.push({{ from: PID, to: msg.from, type: 'join', payload: {{ name: MY_NAME, isMod: true }} }});
-                                    bar.remove();
-                                }};
-                                bar.querySelector('#btnDenyZ').onclick = function() {{
-                                    P.__zumiOut.push({{ from: PID, to: msg.from, type: 'deny', payload: {{}} }});
-                                    bar.remove();
-                                }};
-                            }} else if (msg.type === 'admit' && !IS_MOD) {{
-                                const st = w.document.getElementById('statusBadge');
-                                if (st) st.textContent = '🟢 Admitido en aula';
-                                P.__zumiOut.push({{ from: PID, to: '', type: 'join', payload: {{ name: MY_NAME, isMod: false }} }});
-                            }} else if (msg.type === 'deny' && !IS_MOD) {{
-                                const st = w.document.getElementById('statusBadge');
-                                if (st) st.textContent = '🚫 Acceso denegado por el anfitrión';
-                            }} else if (typeof w.processMsg === 'function') {{
-                                w.processMsg(msg);
-                            }}
-                        }}
+                        fr.contentWindow.postMessage({{ zumiBridgeIn: true, messages: incoming }}, '*');
                     }} catch(e) {{}}
                 }}
             }}
-            attachDirectBridge();
-
             const inp = P.document.querySelector('input[aria-label="zumi_bridge_io"]');
             if (inp) {{
                 const outStr = P.__zumiOut.length > 0 ? JSON.stringify(P.__zumiOut.splice(0, P.__zumiOut.length)) : "";
@@ -1768,8 +1706,7 @@ def _render_sala_webrtc_zumi(
         }})();
         </script>
         """
-    st.iframe(pump_js, height=1)
-
+        st.iframe(pump_js, height=1)
 
     _zumi_python_pg_bridge()
 
