@@ -1664,10 +1664,10 @@ def _render_sala_webrtc_zumi(
   .zpill{background:rgba(255,255,255,0.16);padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700}
   .zmain{flex:1 1 auto;min-height:0;display:flex;width:100%;background:#090d16;overflow:hidden;position:relative}
   .zgrid{flex:1 1 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;padding:10px;overflow-y:auto}
-  .zgrid.screen-sharing{display:flex!important;flex-direction:row!important;gap:10px}
+  .zgrid.screen-sharing{display:flex!important;flex-direction:row!important;gap:10px;overflow:hidden!important}
   .zgrid.screen-sharing .ztile.is-screen{flex:1 1 auto!important;height:100%!important;min-width:0!important}
-  .zgrid.screen-sharing .cam-strip{width:230px;flex-shrink:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto}
-  .zgrid.screen-sharing .cam-strip .ztile{min-height:145px!important;height:145px!important;flex-shrink:0}
+  .zgrid.screen-sharing .cam-strip{width:220px;height:100%;flex-shrink:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto;padding-right:4px}
+  .zgrid.screen-sharing .cam-strip .ztile{min-height:140px!important;height:140px!important;flex-shrink:0}
   .ztile{position:relative;background:#111827;border:1.5px solid #1e293b;border-radius:12px;overflow:hidden;min-height:220px;display:flex;align-items:center;justify-content:center;transition:all .2s ease}
   .ztile.host{border-color:#38bdf8}
   .ztile.maximized{position:fixed!important;top:46px!important;left:0!important;right:0!important;bottom:54px!important;width:100%!important;height:calc(100% - 100px)!important;z-index:80!important;border-radius:0!important;border:2px solid #38bdf8!important}
@@ -1687,6 +1687,7 @@ def _render_sala_webrtc_zumi(
   .zbtn.muted{background:#b91c1c;border-color:#ef4444}
   .zbtn.hangup{background:#dc2626;border-color:#f87171}
 </style></head><body>
+
   <div class="ztop">
     <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:8px;">
       <span>📹 ZUMI CEI</span><span class="zpill">Sala: __SALA__</span>
@@ -1887,27 +1888,75 @@ def _render_sala_webrtc_zumi(
       let t = document.getElementById(tileId);
       if (!t) {
         t = document.createElement('div');
-        t.className = 'ztile' + (pid.startsWith('host_') ? ' host' : '');
+        t.className = 'ztile cam-mode' + (pid.startsWith('host_') ? ' host' : '');
         t.id = tileId;
         const lbl = peerNames[pid] || (pid.startsWith('host_') ? '🎓 Docente CEI' : '👤 Estudiante CEI');
-        t.innerHTML =
-          '<video id="vid_' + pid + '" autoplay playsinline></video>' +
-          '<div class="zhand" id="hand_' + pid + '">✋ Mano</div>' +
-          '<button type="button" class="zmaxbtn" id="maxBtn_' + tileId + '" onclick="toggleTileMax(\'' + tileId + '\')">⛶ Maximizar</button>' +
-          '<div class="ztag" id="tag_' + pid + '">' + lbl + '</div>';
-        document.getElementById('videoGrid').appendChild(t);
+
+        const vEl = document.createElement('video');
+        vEl.id = 'vid_' + pid;
+        vEl.autoplay = true;
+        vEl.playsInline = true;
+
+        const hEl = document.createElement('div');
+        hEl.className = 'zhand';
+        hEl.id = 'hand_' + pid;
+        hEl.innerText = '✋ Mano';
+
+        const pipBtn = document.createElement('button');
+        pipBtn.type = 'button';
+        pipBtn.className = 'zmaxbtn';
+        pipBtn.style.right = '96px';
+        pipBtn.innerText = '🪟 Flotar';
+        pipBtn.onclick = function(ev) {
+          ev.stopPropagation();
+          unlockAudio();
+          if (typeof floatTilePiP === 'function') floatTilePiP('vid_' + pid);
+        };
+
+        const bEl = document.createElement('button');
+        bEl.type = 'button';
+        bEl.className = 'zmaxbtn';
+        bEl.id = 'maxBtn_' + tileId;
+        bEl.innerText = '⛶ Maximizar';
+        bEl.onclick = function(ev) {
+          ev.stopPropagation();
+          unlockAudio();
+          toggleTileMax(tileId);
+        };
+
+        const tagEl = document.createElement('div');
+        tagEl.className = 'ztag';
+        tagEl.id = 'tag_' + pid;
+        tagEl.innerText = lbl;
+
+        t.appendChild(vEl);
+        t.appendChild(hEl);
+        t.appendChild(pipBtn);
+        t.appendChild(bEl);
+        t.appendChild(tagEl);
+
+        const strip = document.getElementById('camStripSide');
+        if (activeScreenStream && strip) {
+          strip.appendChild(t);
+        } else {
+          document.getElementById('videoGrid').appendChild(t);
+        }
       }
       const v = document.getElementById('vid_' + pid);
       if (v) {
         if (v.srcObject !== stream) v.srcObject = stream;
-        v.muted = false; v.volume = 1.0;
+        v.muted = false;
+        v.volume = 1.0;
         v.play().catch(() => {
           let ab = document.getElementById('audioBtnFloat');
           if (!ab) {
-            ab = document.createElement('button'); ab.id = 'audioBtnFloat'; ab.type = 'button';
+            ab = document.createElement('button');
+            ab.id = 'audioBtnFloat';
+            ab.type = 'button';
             ab.innerText = '🔊 Toca aquí para escuchar el audio de la clase';
             ab.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);background:#eab308;color:#0f172a;border:none;border-radius:999px;padding:8px 18px;font-weight:800;font-size:12.5px;z-index:110;cursor:pointer;';
-            ab.onclick = unlockAudio; document.body.appendChild(ab);
+            ab.onclick = unlockAudio;
+            document.body.appendChild(ab);
           }
           ab.style.display = 'block';
         });
