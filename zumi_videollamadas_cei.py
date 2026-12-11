@@ -1597,7 +1597,7 @@ def _render_sala_webrtc_zumi(
         .replace("__GRID_STYLE__", grid_style)
         .replace("__ECO_INITIAL_SRC__", eco_initial_src)
     )
-st.iframe(zumi_html, height=altura_px)
+    st.iframe(zumi_html, height=altura_px)
 
     st.markdown(
         """
