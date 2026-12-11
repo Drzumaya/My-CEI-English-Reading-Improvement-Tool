@@ -1372,10 +1372,42 @@ def leer_senales_webrtc_pg(
       if (!m || m.from === MY_ID) return;
       peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
       const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
-    if (m.type === 'knock' && IS_HOST) {
-      showKnockCard(m.from, m.name || 'Estudiante');
-      return;
-    }
+
+      if (m.type === 'knock' && IS_HOST) {
+        if (typeof showKnockCard === 'function') showKnockCard(m.from, m.name || 'Estudiante');
+        return;
+      }
+      if (m.type === 'admit' && m.to === MY_ID && !admitted) {
+        admitted = true;
+        const wo = document.getElementById('waitingOverlay');
+        if (wo) wo.style.display = 'none';
+        setPill('🟢 Admitido, conectando...', '#16a34a');
+        postSignal({ type: 'join' });
+        return;
+      }
+      if (m.type === 'deny' && m.to === MY_ID) {
+        const wo = document.getElementById('waitingOverlay');
+        if (wo) wo.innerHTML = '<div style="font-size:42px;">🚫</div><h3 style="color:#f87171;">Acceso no autorizado por el anfitrión</h3>';
+        return;
+      }
+      if (!admitted) return;
+
+      if (m.type === 'join') {
+        if (pcs[m.from]) {
+          try { pcs[m.from].close(); } catch (e) {}
+          delete pcs[m.from];
+        }
+        delete pendingIce[m.from];
+        postSignal({ type: 'welcome', to: m.from });
+        if (MY_ID < m.from) await initiateOffer(m.from);
+      } else if (m.type === 'welcome' && m.to === MY_ID) {
+        if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
+      } else if (m.type === 'offer' && m.to === MY_ID) {
+        if (pcs[m.from] && pcs[m.from].connectionState === 'connected') return;
+        if (pcs[m.from]) {
+          try { pcs[m.from].close(); } catch (e) {}
+          delete pcs[m.from];
+        }
         setPill('🔄 Recibiendo oferta...', '#0284c7');
         const pc = createPeerConn(m.from);
         await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
@@ -1396,77 +1428,21 @@ def leer_senales_webrtc_pg(
         pendingIce[m.from].push(m.candidate);
         await flushIce(m.from);
       } else if (m.type === 'lesson_open') {
-        renderLessonStage(m.title, m.text);
+        if (typeof renderLessonStage === 'function') renderLessonStage(m.title, m.text);
       } else if (m.type === 'lesson_close') {
-        closeLessonStage(false);
+        if (typeof closeLessonStage === 'function') closeLessonStage(false);
       } else if (m.type === 'chat') {
         addChat(m.name, m.text);
       } else if (m.type === 'hand') {
         const hb = document.getElementById('hand_' + m.from); if (hb) hb.style.display = m.raised ? 'block' : 'none';
       } else if (m.type === 'pulse') {
-        showPulse(m.from, m.status);
+        if (typeof showPulse === 'function') showPulse(m.from, m.status);
       } else if (m.type === 'cc') {
-        showCC(m.name, m.text);
+        if (typeof showCC === 'function') showCC(m.name, m.text);
       } else if (m.type === 'bye') {
         dropRemote(m.from);
       }
     }
-
-
-    async function initRoom() {
-      if (typeof populateLessons === 'function') populateLessons();
-      try {
-        localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-        document.getElementById('localVideo').srcObject = localStream;
-      } catch (e) {
-        try {
-          localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-          document.getElementById('localVideo').srcObject = localStream;
-        } catch (e2) {
-          const cv = document.createElement('canvas');
-          cv.width = 640;
-          cv.height = 360;
-          localStream = cv.captureStream(5);
-        }
-      }
-      if (typeof startWssChannel === 'function') startWssChannel();
-      setInterval(pollSignals, 400);
-
-      if (IS_HOST) {
-        setPill('🟢 Sala Abierta (Anfitrión ' + MY_ID.slice(0, 6) + ')', '#16a34a');
-        postSignal({ type: 'join' });
-        setInterval(() => {
-          if (Object.keys(pcs).length === 0) postSignal({ type: 'join' });
-        }, 8000);
-      } else {
-        const wo = document.getElementById('waitingOverlay');
-        if (wo) wo.style.display = 'flex';
-        setPill('⏳ Esperando admisión (' + MY_ID.slice(0, 6) + ')', '#d97706');
-        postSignal({ type: 'knock' });
-        setInterval(() => {
-          if (!admitted) postSignal({ type: 'knock' });
-        }, 4000);
-      }
-    }
-
-
-    function toggleMic() { if (!localStream) return; micOn = !micOn; localStream.getAudioTracks().forEach(t => t.enabled = micOn); const b = document.getElementById('btnMic'); b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }
-    function toggleCam() { if (!localStream) return; camOn = !camOn; localStream.getVideoTracks().forEach(t => t.enabled = camOn); const b = document.getElementById('btnCam'); b.innerText = camOn ? '📷 Cámara' : '🚫 Off'; b.classList.toggle('muted', !camOn); }
-    function toggleHand() { handOn = !handOn; document.getElementById('localHand').style.display = handOn ? 'block' : 'none'; document.getElementById('btnHand').classList.toggle('on', handOn); postSignal({ type: 'hand', raised: handOn }); }
-    function togglePanel(pid, bid) { ['sideChat', 'sideBoard'].forEach((p, i) => { const e = document.getElementById(p), b = document.getElementById(['btnChat', 'btnBoard'][i]); const open = (p === pid && e.style.display !== 'flex'); e.style.display = open ? 'flex' : 'none'; b.classList.toggle('on', open); }); }
-    function sendChat() { const i = document.getElementById('chatInput'), t = i.value.trim(); if (!t) return; addChat(MY_NAME, t); postSignal({ type: 'chat', text: t }); i.value = ''; }
-    function copyNotes() { const t = document.getElementById('zumiNotes').value; if (navigator.clipboard && t) navigator.clipboard.writeText(t); }
-    function copyInvite() {
-      if (!IS_HOST) return;
-      const b = document.getElementById('btnInvite');
-      if (b && navigator.clipboard) { navigator.clipboard.writeText('__INVITE_URL__'); b.innerText = '✅ Copiado'; setTimeout(() => b.innerText = '🔗 Invitar', 2000); }
-    }
-
-    function handleScreenBtnClick() {
-      if (activeScreenStream) stopScreenShare();
-      else document.getElementById('shareOverlay').style.display = 'flex';
-    }
-
     function stopScreenShare() {
       if (activeScreenStream) { try { activeScreenStream.getTracks().forEach(t => t.stop()); } catch (e) {} activeScreenStream = null; }
       const btn = document.getElementById('btnScreen'); btn.innerText = '🖥️ Pantalla'; btn.classList.remove('muted');
@@ -1971,8 +1947,9 @@ def _render_sala_webrtc_zumi(
       if (!m || m.from === MY_ID) return;
       peerNames[m.from] = (m.isHost ? '🎓 ' : '👤 ') + (m.name || 'Participante');
       const tg = document.getElementById('tag_' + m.from); if (tg) tg.innerText = peerNames[m.from];
+
       if (m.type === 'knock' && IS_HOST) {
-        showKnockCard(m.from, m.name || 'Estudiante');
+        if (typeof showKnockCard === 'function') showKnockCard(m.from, m.name || 'Estudiante');
         return;
       }
       if (m.type === 'admit' && m.to === MY_ID && !admitted) {
@@ -1998,10 +1975,6 @@ def _render_sala_webrtc_zumi(
         delete pendingIce[m.from];
         postSignal({ type: 'welcome', to: m.from });
         if (MY_ID < m.from) await initiateOffer(m.from);
-
-      if (m.type === 'join') {
-        postSignal({ type: 'welcome', to: m.from });
-        if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
       } else if (m.type === 'welcome' && m.to === MY_ID) {
         if (!pcs[m.from] && MY_ID < m.from) await initiateOffer(m.from);
       } else if (m.type === 'offer' && m.to === MY_ID) {
@@ -2050,12 +2023,22 @@ def _render_sala_webrtc_zumi(
           localStream = cv.captureStream(5);
         }
       }
-      setPill('🟢 Aula Lista (' + MY_ID.slice(0, 6) + ')', '#16a34a');
-      postSignal({ type: 'join' });
       setInterval(pollSignals, 400);
-      setInterval(() => {
-        if (Object.keys(pcs).length === 0) postSignal({ type: 'join' });
-      }, 6000);
+      if (IS_HOST) {
+        setPill('🟢 Sala Abierta (Anfitrión ' + MY_ID.slice(0, 6) + ')', '#16a34a');
+        postSignal({ type: 'join' });
+        setInterval(() => {
+          if (Object.keys(pcs).length === 0) postSignal({ type: 'join' });
+        }, 8000);
+      } else {
+        const wo = document.getElementById('waitingOverlay');
+        if (wo) wo.style.display = 'flex';
+        setPill('⏳ Esperando admisión (' + MY_ID.slice(0, 6) + ')', '#d97706');
+        postSignal({ type: 'knock' });
+        setInterval(() => {
+          if (!admitted) postSignal({ type: 'knock' });
+        }, 4000);
+      }
     }
 
     function toggleMic() {
