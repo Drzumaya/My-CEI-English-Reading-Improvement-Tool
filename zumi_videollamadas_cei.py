@@ -1256,6 +1256,9 @@ def leer_senales_webrtc_pg(
         vEl.id = 'vid_' + pid;
         vEl.autoplay = true;
         vEl.playsInline = true;
+        vEl.setAttribute('autoplay', '');
+        vEl.setAttribute('playsinline', '');
+
 
         const hEl = document.createElement('div');
         hEl.className = 'zhand';
