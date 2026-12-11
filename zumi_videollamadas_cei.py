@@ -17,6 +17,8 @@ import os
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
+import warnings
+warnings.filterwarnings("ignore", message=".*st.components.v1.html.*")
 
 try:
     import psycopg
