@@ -6112,16 +6112,6 @@ with col_logout:
             width="stretch",
             help="Abrir ZUMI en una ventana nueva sin salir de tu Panel Educativo",
         )
-            st.session_state["active_stage_5"] = "PORTAL"
-            st.session_state["show_lesson_creator"] = False
-            st.session_state["creator_missing_fields"] = []
-            if es_perfil_staff_o_doc:
-                st.session_state["active_admin_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
-                st.session_state["sb_stage5_admin_mod"] = "📹 ZUMI (Videollamada en Vivo)"
-            else:
-                st.session_state["active_student_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
-                st.session_state["sb_stage5_est_mod"] = "📹 ZUMI (Videollamada en Vivo)"
-            st.rerun()
 
 
     if puede_ver_qr_hdr:
