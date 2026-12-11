@@ -1554,11 +1554,13 @@ def _render_sala_webrtc_zumi(
         kwargs.get("rol")
         or kwargs.get("rol_actual")
         or kwargs.get("role")
+        or st.session_state.get("user_role")
         or st.session_state.get("rol")
         or st.session_state.get("rol_actual")
-        or st.session_state.get("user_role")
         or ""
     ).lower()
+
+    ws_activo = str(st.session_state.get("active_admin_workspace") or "").lower()
 
     es_host_bool = bool(
         kwargs.get("es_docente")
@@ -1571,8 +1573,12 @@ def _render_sala_webrtc_zumi(
         or ("admin" in rol_detectado)
         or ("owner" in rol_detectado)
         or ("profesor" in rol_detectado)
+        or ("docente" in ws_activo)
+        or ("admin" in ws_activo)
         or (str(is_host_js).lower() == "true")
     )
+    is_host_js = "true" if es_host_bool else "false"
+
 
     if not my_peer_id:
         my_peer_id = str(kwargs.get("peer_id") or kwargs.get("my_id") or "")
