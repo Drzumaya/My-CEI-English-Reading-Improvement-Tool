@@ -1746,8 +1746,17 @@ def _render_sala_webrtc_zumi(
     let admitted = IS_HOST;
     const pendingKnocks = {};
 
+    const admittedNames = {};
+
     function showKnockCard(peerId, peerName) {
-      if (!IS_HOST || pendingKnocks[peerId]) return;
+      if (!IS_HOST) return;
+      const cleanKey = (peerName || peerId).trim().toLowerCase();
+      if (pendingKnocks[peerId] || admittedNames[cleanKey]) {
+        if (admittedNames[cleanKey]) {
+          postSignal({ type: 'admit', to: peerId });
+        }
+        return;
+      }
       pendingKnocks[peerId] = peerName;
       const box = document.getElementById('knockQueueBox');
       if (!box) return;
@@ -1766,10 +1775,12 @@ def _render_sala_webrtc_zumi(
       btnOk.type = 'button';
       btnOk.innerText = '✅ Admitir';
       btnOk.style.cssText = 'background:#16a34a;color:#fff;border:none;border-radius:7px;padding:5px 10px;font-size:11.5px;font-weight:700;cursor:pointer;';
-      btnOk.onclick = function() {
+      btnOk.onclick = async function() {
+        admittedNames[cleanKey] = true;
         postSignal({ type: 'admit', to: peerId });
         delete pendingKnocks[peerId];
         card.remove();
+        await initiateOffer(peerId);
       };
 
       const btnNo = document.createElement('button');
@@ -1788,6 +1799,7 @@ def _render_sala_webrtc_zumi(
       card.appendChild(row);
       box.appendChild(card);
     }
+
 
 
     let localStream = null, activeScreenStream = null;
@@ -2250,7 +2262,7 @@ def _render_sala_webrtc_zumi(
     )
     components.html(zumi_html, height=altura_px, scrolling=False)
 
-    @st.fragment(run_every=1.0)
+    @st.fragment(run_every=0.5)
     def _zumi_python_pg_bridge():
         raw_val = ""
         try:
@@ -2260,6 +2272,12 @@ def _render_sala_webrtc_zumi(
             raw_val = str(qp_raw or "")
         except Exception:
             raw_val = ""
+
+        last_raw_key = f"zumi_last_raw_{sala_clean}_{my_peer_id}"
+        if raw_val and raw_val == st.session_state.get(last_raw_key, ""):
+            raw_val = ""
+        elif raw_val:
+            st.session_state[last_raw_key] = raw_val
 
         incoming_rows, new_last_id, pg_status = _zumi_pg_bridge_sync(
             sala_clean=sala_clean,
@@ -2276,12 +2294,15 @@ def _render_sala_webrtc_zumi(
             f"p.__zumiBridge.pg={pg_status_js};"
             f"const inc={in_json};"
             "if(Array.isArray(inc))for(const it of inc)p.__zumiBridge.inbox.push(it);"
-            "const out=p.__zumiBridge.outbox.splice(0,15);"
+            "const out=p.__zumiBridge.outbox.splice(0,25);"
             "const u=new URL(p.location.href);"
-            "if(out.length>0){u.searchParams.set('zsig',JSON.stringify(out));}"
-            "else{u.searchParams.delete('zsig');}"
+            "const prev=u.searchParams.get('zsig')||'';"
+            "const next=out.length>0?JSON.stringify(out):'';"
+            "if(prev!==next){"
+            "if(next){u.searchParams.set('zsig',next);}else{u.searchParams.delete('zsig');}"
             "p.history.replaceState(null,'',u.toString());"
             "p.dispatchEvent(new PopStateEvent('popstate'));"
+            "}"
             "}catch(e){}})();</script>"
         )
         components.html(pump_js, height=0)
