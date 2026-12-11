@@ -922,7 +922,6 @@ def _render_sala_webrtc_zumi(
     __INVITE_BTN__
     <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
   </div>
-  # Parte 3.
   <script>
     window.onerror = function(msg, url, line) {
       var p = document.getElementById('connPill');
