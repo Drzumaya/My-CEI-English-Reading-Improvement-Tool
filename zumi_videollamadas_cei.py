@@ -1386,6 +1386,36 @@ def _render_sala_webrtc_zumi(
       }
     }
 
+    // Mantener conexión P2P viva al cambiar de app en Android (multitarea)
+    let zumiWakeLock = null;
+    async function keepZumiAwake() {
+      try {
+        if ('wakeLock' in navigator && !zumiWakeLock) {
+          zumiWakeLock = await navigator.wakeLock.request('screen');
+        }
+      } catch (e) {}
+    }
+    document.addEventListener('visibilitychange', function() {
+      if (document.visibilityState === 'visible') {
+        keepZumiAwake();
+        // Reanudar reproducción de videos si Android los pausó en segundo plano
+        document.querySelectorAll('video').forEach(v => {
+          if (v.srcObject && v.paused) v.play().catch(() => {});
+        });
+        // Si algún peer cayó tras volver de otra app, reconectar suavemente
+        Object.entries(pcs).forEach(([pid, pc]) => {
+          if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+            try { pc.close(); } catch (e) {}
+            delete pcs[pid];
+            const t = document.getElementById('tile_' + pid);
+            if (t) t.remove();
+            if (!IS_HOST && isAdmitted) postSignal({ type: 'join' });
+          }
+        });
+      }
+    });
+
+
 
     function startBridgeLoop() {
       const P = window.parent;
