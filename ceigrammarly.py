@@ -2498,10 +2498,14 @@ def create_official_gradebook_pdf(student_name: str, gb_data: dict, topic_filter
         q_txt = _short_cell(r_item.get("Quiz (35%)") or r_item.get("Quiz_Pct"))
         o_txt = _short_cell(r_item.get("Audio (25%)") or r_item.get("Oral_Pct"))
         v_txt = _short_cell(r_item.get("Video (25%)"))
-        s_txt = _short_cell(r_item.get("Resumen APA7 (15%)"))
-        f_txt = str(r_item.get("Calificación_Final") or r_item.get("Promedio_Leccion") or "Pend.")
-        if f_txt == "Sin evaluar":
-            f_txt = "Pend."
+        s_txt = _short_cell(r_item.get("Resumen APA 7 (15%)") or r_item.get("Resumen APA7 (15%)"))
+        prom_raw = r_item.get("Promedio (%)")
+        if prom_raw is not None and str(prom_raw).strip() != "":
+            f_txt = f"{float(prom_raw):.1f}%"
+        else:
+            f_txt = str(r_item.get("Calificación_Final") or r_item.get("Promedio_Leccion") or "Pend.")
+            if f_txt == "Sin evaluar":
+                f_txt = "Pend."
 
         pdf.cell(34, 5.8, clean_pdf_text(r_item["Folio"]), align="L")
         pdf.cell(52, 5.8, clean_pdf_text(r_item["Grammar_Topic"])[:34], align="L")
@@ -2540,6 +2544,7 @@ def create_official_gradebook_pdf(student_name: str, gb_data: dict, topic_filter
     pdf.cell(152, 5, clean_pdf_text("Signed digitally by: Jacob Zumaya Prianti - Academic Director, Career English Institute"), new_x="LMARGIN", new_y="NEXT")
 
     return bytes(pdf.output()), timbre
+
 
 # ==============================================================================
 # PARTE 7B1: GENERADOR DE CERTIFICADO OFICIAL EN PDF (CARTA HORIZONTAL)
@@ -7948,8 +7953,13 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                     on_click=_cerrar_panel_y_volver_leccion
                 )
 
-        ("ZUMI" in str(st.session_state.get("active_student_workspace") or "")) and despachar_zumi_si_aplica(usr_portal_act, str(st.session_state.get("user_role") or "Estudiante"), False, False)
-
+        if "ZUMI" in str(st.session_state.get("active_student_workspace") or ""):
+            despachar_zumi_si_aplica(
+                usr_portal_act,
+                str(st.session_state.get("user_role") or "Estudiante"),
+                False,
+                False
+            )
 
         if st.session_state.get("active_student_workspace") == "🏛️ Mi Preparatoria RVOE (SEC Sonora / SEP)":
             from control_escolar_rvoe import render_portal_estudiante_prepa_rvoe
@@ -7961,7 +7971,7 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
 
         if st.session_state.get("active_student_workspace") == "📅 Mi Asistencia y Puntualidad":
             from asistencia_automatica_cei import render_boletin_asistencia_automatica_cei
-            render_boletin_asistencia_automatica_cei(usuario_estudiante=usr_portal_act)
+            render_boletin_asistencia_automatica_cei(usuario_estudiante=alumno_actual_ws if "alumno_actual_ws" in globals() else usr_portal_act)
             st.stop()
 
         if st.session_state.get("active_student_workspace") == "📘 Guía, Plan y Categoría":
@@ -7970,6 +7980,7 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                 nivel_cefr_actual=str(st.session_state.get("selected_cefr") or "B1")
             )
             st.stop()
+
 
 
 
