@@ -6166,19 +6166,6 @@ with col_logout:
         )
 
 
-        st.markdown(
-            f"""
-            <a id="btn_zumi_external_launcher" href="{zumi_ext_url}" target="_blank" rel="noopener noreferrer"
-               onclick="if(/Android/i.test(navigator.userAgent)){{ this.href='{zumi_intent_url}'; }}"
-               style="display:flex;align-items:center;justify-content:center;width:100%;padding:0.42rem 0.75rem;
-                      background-color:#1d4ed8;border:1px solid #1e40af;color:#ffffff;border-radius:0.5rem;
-                      font-weight:600;font-size:0.95rem;text-decoration:none;cursor:pointer;margin-top:0.25rem;">
-               📹 ZUMI
-            </a>
-            """,
-            unsafe_allow_html=True,
-        )
-
 
     if puede_ver_qr_hdr:
         mostrar_qr_hdr_now = st.toggle(
