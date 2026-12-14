@@ -6180,30 +6180,7 @@ with col_logout:
             height=42,
             scrolling=False,
         )
-:
-        zumi_ext_base = str(
-            st.secrets.get("ZUMI_APP_URL")
-            or st.secrets.get("ZUMI_PUBLIC_URL")
-            or ("https://" + "videollamadaceizumi.streamlit.app")
-        ).strip().rstrip("/")
-        sala_zumi_hdr = str(
-            st.session_state.get("zumi_sala_activa")
-            or st.query_params.get("zumi_sala")
-            or "CEI-ZUMI-GENERAL-01"
-        ).strip()
-        usr_zumi_hdr = urllib.parse.quote(str(st.session_state.get("current_user") or "Participante CEI").strip())
-        rol_zumi_hdr = urllib.parse.quote(str(st.session_state.get("user_role") or "Estudiante").strip())
-        zumi_query = f"?zumi_sala={urllib.parse.quote(sala_zumi_hdr)}&zumi_user={usr_zumi_hdr}&zumi_role={rol_zumi_hdr}"
-        zumi_ext_url = f"{zumi_ext_base}/{zumi_query}"
 
-        zumi_host_only = zumi_ext_base.replace("https://", "").replace("http://", "")
-        zumi_pkg_name = str(st.secrets.get("ZUMI_ANDROID_PACKAGE") or "").strip()
-        pkg_clause = f"package={zumi_pkg_name};" if zumi_pkg_name else ""
-        zumi_intent_url = (
-            f"intent://{zumi_host_only}/{zumi_query}"
-            f"#Intent;scheme=https;action=android.intent.action.VIEW;{pkg_clause}"
-            f"S.browser_fallback_url={urllib.parse.quote(zumi_ext_url, safe='')};end"
-        )
 
         st.markdown(
             f"""
