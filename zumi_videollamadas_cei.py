@@ -1068,14 +1068,19 @@ def _render_sala_webrtc_zumi(
 
     setInterval(() => {{
       try {{
-        const u = new URL(window.parent.location.href);
         if (outbox.length > 0) {{
-          u.searchParams.set("zumi_tx", JSON.stringify(outbox.splice(0, 20)));
+          const busInp = window.parent.document.querySelector('input[aria-label="zumi_bus"]');
+          if (busInp) {{
+            const payload = JSON.stringify({{ tx: outbox.splice(0, 25), lid: lastSigId }});
+            const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+            nativeSetter.call(busInp, payload);
+            busInp.dispatchEvent(new Event("input", {{ bubbles: true }}));
+            busInp.dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }}));
+          }}
         }}
-        u.searchParams.set("zumi_lid", String(lastSigId));
-        window.parent.history.replaceState(null, "", u.toString());
       }} catch (e) {{}}
-    }}, 700);
+    }}, 450);
+
 
     function toggleMic() {{
       micOn = !micOn;
@@ -1212,7 +1217,6 @@ def _render_sala_webrtc_zumi(
   </script>
 </body>
 </html>"""
-
     q_usr_z = str(st.query_params.get("zumi_user") or nombre_participante or "Participante CEI").strip()
     q_rol_z = str(st.query_params.get("zumi_role") or st.query_params.get("zumi_rol") or "").strip()
     q_sal_z = str(st.query_params.get("zumi_sala") or sala_clean or "CEI-ZUMI-GENERAL-01").strip()
@@ -1229,24 +1233,52 @@ def _render_sala_webrtc_zumi(
         .replace("__IS_HOST__", "true" if es_mod_z else "false")
     )
 
+    st.markdown(
+        """
+        <style>
+        div[data-testid="stTextInput"]:has(input[aria-label="zumi_bus"]) {
+            position: fixed !important;
+            left: -9999px !important;
+            width: 1px !important;
+            height: 1px !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
     components.html(zumi_html, height=altura_px + 12, scrolling=False)
 
+    bus_key = f"zumi_bus_state_{my_peer_id}"
+    last_tx_hash_key = f"zumi_last_tx_hash_{my_peer_id}"
 
     @st.fragment(run_every=1.0)
     def _zumi_python_pg_bridge():
-        tx_raw = str(st.query_params.get("zumi_tx") or "").strip()
-        try:
-            lid_req = int(st.query_params.get("zumi_lid") or st.session_state.get(last_id_key, 0))
-        except Exception:
-            lid_req = int(st.session_state.get(last_id_key, 0))
+        raw_bus = st.text_input("zumi_bus", key=bus_key, label_visibility="collapsed")
+        tx_json_send = ""
+        lid_req = int(st.session_state.get(last_id_key, 0))
 
-        if tx_raw and "zumi_tx" in st.query_params:
-            del st.query_params["zumi_tx"]
+        if raw_bus:
+            tx_h = hashlib.sha256(raw_bus.encode("utf-8", errors="ignore")).hexdigest()
+            if tx_h != st.session_state.get(last_tx_hash_key):
+                st.session_state[last_tx_hash_key] = tx_h
+                try:
+                    parsed_bus = json.loads(raw_bus)
+                    if isinstance(parsed_bus, dict):
+                        tx_list = parsed_bus.get("tx") or []
+                        if tx_list:
+                            tx_json_send = json.dumps(tx_list)
+                        if parsed_bus.get("lid"):
+                            lid_req = max(lid_req, int(parsed_bus["lid"]))
+                except Exception:
+                    pass
 
         rows_in, new_max_id, status_txt = _zumi_pg_bridge_sync(
             sala_clean=sala_clean,
             my_peer_id=my_peer_id,
-            outbox_json=tx_raw,
+            outbox_json=tx_json_send,
             last_id=lid_req,
         )
         st.session_state[last_id_key] = new_max_id
@@ -1263,8 +1295,6 @@ def _render_sala_webrtc_zumi(
             )
 
     _zumi_python_pg_bridge()
-
-
 
 
 def render_centro_zumi_cei(
