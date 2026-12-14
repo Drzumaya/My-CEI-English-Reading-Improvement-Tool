@@ -2127,11 +2127,11 @@ def create_lesson_pdf(text: str, quiz_items=None, user_ans=None, score=None, spe
             pdf.ln(2)
             pdf.set_font("Times", "B", 12)
             pdf.set_text_color(11, 37, 69)
-            pdf.multi_cell(pdf.epw, 6.5, text=clean_pdf_text(titulo_limpio), new_x="LMARGIN", new_y="NEXT", wrapmode="CHAR")
+            pdf.multi_cell(pdf.epw, 6.5, text=clean_pdf_text(titulo_limpio), new_x="LMARGIN", new_y="NEXT", wrapmode="WORD")
             pdf.set_text_color(25, 25, 25)
         else:
             pdf.set_font("Times", size=11)
-            pdf.multi_cell(pdf.epw, 6.2, text=clean_pdf_text(p_clean), new_x="LMARGIN", new_y="NEXT", align="J", wrapmode="CHAR")
+            pdf.multi_cell(pdf.epw, 6.2, text=clean_pdf_text(p_clean), new_x="LMARGIN", new_y="NEXT", align="J", wrapmode="WORD")
 
     if quiz_items:
         pdf.ln(6)
