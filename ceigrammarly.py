@@ -1485,7 +1485,7 @@ def load_lessons_history_pg() -> list[dict]:
 
 @st.cache_data(ttl=45, show_spinner=False)
 def fetch_student_gradebook_pg(target_usuario: str) -> dict:
-    """Calcula promedios y rúbrica oficial (Quiz 35%, Audio 25%, Video 25%, Resumen APA 7 15%)."""
+    """Calcula promedios y puntos ponderados directos (Quiz 35%, Audio 25%, Video 25%, Resumen APA 7 15%)."""
     default_res = {
         "matricula": "CEI-2026-0000",
         "nivel_cefr": "B1 (Intermediate)",
@@ -1560,21 +1560,21 @@ def fetch_student_gradebook_pg(target_usuario: str) -> dict:
         v_num = float(r.get("video_score") if r.get("video_score") is not None else -1)
         s_num = float(r.get("summary_score") if r.get("summary_score") is not None else -1)
 
-        q_eff = max(0.0, q_num)
-        o_eff = max(0.0, o_num)
-        v_eff = max(0.0, v_num)
-        s_eff = max(0.0, s_num)
+        q_pts = round(max(0.0, q_num) * 0.35, 1)
+        o_pts = round(max(0.0, o_num) * 0.25, 1)
+        v_pts = round(max(0.0, v_num) * 0.25, 1)
+        s_pts = round(max(0.0, s_num) * 0.15, 1)
 
         if q_num >= 0:
-            q_vals.append(q_eff)
+            q_vals.append(q_pts)
         if o_num >= 0:
-            o_vals.append(o_eff)
+            o_vals.append(o_pts)
         if v_num > 0:
-            v_vals.append(v_eff)
+            v_vals.append(v_pts)
         if s_num > 0:
-            s_vals.append(s_eff)
+            s_vals.append(s_pts)
 
-        nota_final = round((q_eff * 0.35) + (o_eff * 0.25) + (v_eff * 0.25) + (s_eff * 0.15), 2)
+        nota_final = round(q_pts + o_pts + v_pts + s_pts, 1)
         tot_vals.append(nota_final)
 
         topico = str(r.get("tema") or "General").strip() or "General"
@@ -1584,10 +1584,10 @@ def fetch_student_gradebook_pg(target_usuario: str) -> dict:
             "Folio": str(r.get("folio") or ""),
             "Grammar_Topic": topico,
             "Nivel_CEFR": str(r.get("cefr_level") or default_res["nivel_cefr"]),
-            "Quiz (35%)": f"{q_eff:.1f}%" if q_num >= 0 else "Pendiente",
-            "Audio (25%)": f"{o_eff:.1f}%" if o_num >= 0 else "Pendiente",
-            "Video (25%)": f"{v_eff:.1f}%" if v_num > 0 else "Pendiente",
-            "Resumen APA 7 (15%)": f"{s_eff:.1f}%" if s_num > 0 else "Pendiente",
+            "Quiz (35%)": f"{q_pts:.1f}%" if q_num >= 0 else "Pendiente",
+            "Audio (25%)": f"{o_pts:.1f}%" if o_num >= 0 else "Pendiente",
+            "Video (25%)": f"{v_pts:.1f}%" if v_num > 0 else "Pendiente",
+            "Resumen APA 7 (15%)": f"{s_pts:.1f}%" if s_num > 0 else "Pendiente",
             "Promedio (%)": nota_final,
             "Fecha": str(r.get("fecha") or ""),
         })
@@ -1596,7 +1596,7 @@ def fetch_student_gradebook_pg(target_usuario: str) -> dict:
         {
             "Grammar Topic": k,
             "Lecciones": len(vals),
-            "Dominio (%)": round(sum(vals) / len(vals), 2),
+            "Dominio (%)": round(sum(vals) / len(vals), 1),
         }
         for k, vals in by_topic.items()
         if vals
@@ -1604,12 +1604,13 @@ def fetch_student_gradebook_pg(target_usuario: str) -> dict:
 
     default_res["records"] = records
     default_res["topic_summary"] = topic_summary
-    default_res["overall_avg"] = round(sum(tot_vals) / len(tot_vals), 2) if tot_vals else 0.0
-    default_res["quiz_avg"] = round(sum(q_vals) / len(q_vals), 2) if q_vals else 0.0
-    default_res["oral_avg"] = round(sum(o_vals) / len(o_vals), 2) if o_vals else 0.0
-    default_res["video_avg"] = round(sum(v_vals) / len(v_vals), 2) if v_vals else 0.0
-    default_res["summary_avg"] = round(sum(s_vals) / len(s_vals), 2) if s_vals else 0.0
+    default_res["overall_avg"] = round(sum(tot_vals) / len(tot_vals), 1) if tot_vals else 0.0
+    default_res["quiz_avg"] = round(sum(q_vals) / len(q_vals), 1) if q_vals else 0.0
+    default_res["oral_avg"] = round(sum(o_vals) / len(o_vals), 1) if o_vals else 0.0
+    default_res["video_avg"] = round(sum(v_vals) / len(v_vals), 1) if v_vals else 0.0
+    default_res["summary_avg"] = round(sum(s_vals) / len(s_vals), 1) if s_vals else 0.0
     return default_res
+
 
   
 
