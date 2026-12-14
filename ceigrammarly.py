@@ -6127,31 +6127,26 @@ with col_logout:
     )
     puede_ver_zumi_hdr = is_owner or can("Ver_Boton_ZUMI")
     if puede_ver_zumi_hdr:
-        raw_zumi_ext = str(st.secrets.get("ZUMI_APP_URL") or "").strip()
-        base_zumi_ext = (
-            raw_zumi_ext
-            if raw_zumi_ext.startswith("http")
-            else ("https://" + "videollamadaceizumi.streamlit.app")
-        ).rstrip("/")
-        u_real_ss = str(
-            st.session_state.get("user_full_name")
-            or st.session_state.get("nombre_completo")
-            or st.session_state.get("current_user")
-            or usuario
-            or "Participante CEI"
+        zumi_ext_base = str(
+            st.secrets.get("ZUMI_APP_URL")
+            or st.secrets.get("ZUMI_PUBLIC_URL")
+            or ("https://" + "videollamadaceizumi.streamlit.app")
+        ).strip().rstrip("/")
+        sala_zumi_hdr = str(
+            st.session_state.get("zumi_sala_activa")
+            or st.query_params.get("zumi_sala")
+            or "CEI-ZUMI-GENERAL-01"
         ).strip()
-        r_real_ss = "Owner" if is_owner else ("Docente" if es_perfil_staff_o_doc else "Estudiante")
-        url_zumi_nueva_ventana = (
-            f"{base_zumi_ext}/?zumi_user={urllib.parse.quote(u_real_ss)}"
-            f"&zumi_rol={urllib.parse.quote(r_real_ss)}"
-        )
+        usr_zumi_hdr = urllib.parse.quote(str(st.session_state.get("current_user") or "Participante CEI").strip())
+        rol_zumi_hdr = urllib.parse.quote(str(st.session_state.get("user_role") or "Estudiante").strip())
+        zumi_ext_url = f"{zumi_ext_base}/?zumi_sala={urllib.parse.quote(sala_zumi_hdr)}&zumi_user={usr_zumi_hdr}&zumi_role={rol_zumi_hdr}"
 
         st.link_button(
             "📹 ZUMI",
-            url=url_zumi_nueva_ventana,
+            url=zumi_ext_url,
             type="primary",
             width="stretch",
-            help="Abrir ZUMI en una ventana nueva sin salir de tu Panel Educativo",
+            help="Abrir ZUMI en ventana/app independiente dejando libre la App CEI",
         )
 
 
