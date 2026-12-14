@@ -1549,7 +1549,13 @@ def fetch_student_gradebook_pg(target_usuario: str) -> dict:
     by_topic: dict[str, list[float]] = {}
 
     for r in rows:
-        q_num = _extract_numeric_score(str(r.get("best_quiz_score") or ""))
+        raw_q = str(r.get("best_quiz_score") or "").strip()
+        m_frac = re.search(r"(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)", raw_q)
+        if m_frac and float(m_frac.group(2)) > 0:
+            q_num = round(min(100.0, (float(m_frac.group(1)) / float(m_frac.group(2))) * 100.0), 2)
+        else:
+            q_num = _extract_numeric_score(raw_q)
+
         o_num = float(r.get("speaking_score") if r.get("speaking_score") is not None else -1)
         v_num = float(r.get("video_score") if r.get("video_score") is not None else -1)
         s_num = float(r.get("summary_score") if r.get("summary_score") is not None else -1)
@@ -1604,6 +1610,7 @@ def fetch_student_gradebook_pg(target_usuario: str) -> dict:
     default_res["video_avg"] = round(sum(v_vals) / len(v_vals), 2) if v_vals else 0.0
     default_res["summary_avg"] = round(sum(s_vals) / len(s_vals), 2) if s_vals else 0.0
     return default_res
+
   
 
     def _parse_quiz_pct(score_str: str) -> float | None:
