@@ -6110,22 +6110,6 @@ with col_logout:
         st.query_params.clear()
         st.rerun()
 
-    st.markdown(
-        """
-        <style>
-        div[data-testid="stButton"] button[kind="primary"][data-testid="stBaseButton-primary"] {
-            background-color: #1d4ed8 !important;
-            border-color: #1e40af !important;
-            color: #ffffff !important;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-    es_perfil_staff_o_doc = is_owner or can("Ver_Portal_Docente") or can("Ver_Panel_Admin") or (
-        curr_r_clean in ["teacher", "docente", "admin", "administrador", "propietario", "owner"]
-    )
-
     puede_ver_zumi_hdr = is_owner or can("Ver_Boton_ZUMI")
     if puede_ver_zumi_hdr:
         zumi_ext_base = str(
@@ -6194,7 +6178,6 @@ with col_logout:
             """,
             unsafe_allow_html=True,
         )
-
 
 
     if puede_ver_qr_hdr:
