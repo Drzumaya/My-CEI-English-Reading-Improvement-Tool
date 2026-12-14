@@ -11641,84 +11641,114 @@ def render_visor_calificacion_tiempo_real_cei(
     compacto_en_leccion: bool = True,
 ):
     """
-    Visor Reactivo en Tiempo Real de Calificación Ponderada (Reading 30%, Speaking 25%, Viewing 25%, Writing 20%)
-    sin necesidad de descargar el PDF. Calcula puntos obtenidos, faltantes para aprobar y estatus en vivo.
+    Visor Reactivo en Tiempo Real de Calificación Ponderada (Quiz 35%, Audio 25%, Video 25%, Resumen APA 7 15%)
+    sincronizado con el Boletín Oficial en PostgreSQL y la sesión en vivo.
     """
-    # 1. Calcular Reading (30%) desde quiz_score en sesión
-    pts_reading = 0.0
-    comp_reading = False
+    gb_vivo = fetch_student_gradebook_pg(usuario_actual) or {}
+    prom_general_vivo = float(gb_vivo.get("overall_avg") or 0.0)
+    folio_act = str(st.session_state.get("current_folio") or "").strip().upper()
+
+    # Buscar si el folio activo ya tiene notas guardadas en el boletín para tomar siempre la más alta
+    rec_folio = {}
+    if folio_act:
+        for r_item in (gb_vivo.get("records") or []):
+            if str(r_item.get("Folio") or "").strip().upper() == folio_act:
+                rec_folio = r_item
+                break
+
+    def _parse_pct_col(val_str: str) -> tuple[float, bool]:
+        s = str(val_str or "").strip()
+        if not s or s.lower() == "pendiente":
+            return 0.0, False
+        try:
+            return float(s.replace("%", "").strip()), True
+        except Exception:
+            return 0.0, False
+
+    pts_quiz_db, ok_quiz_db = _parse_pct_col(rec_folio.get("Quiz (35%)"))
+    pts_spk_db, ok_spk_db = _parse_pct_col(rec_folio.get("Audio (25%)"))
+    pts_vid_db, ok_vid_db = _parse_pct_col(rec_folio.get("Video (25%)"))
+    pts_sum_db, ok_sum_db = _parse_pct_col(rec_folio.get("Resumen APA 7 (15%)"))
+
+    # 1. Calcular Quiz / Reading (35%) desde quiz_score en sesión y cruzar con BD
+    pts_quiz_ss = 0.0
+    ok_quiz_ss = False
     q_sc = str(st.session_state.get("quiz_score") or "").strip()
     if "/" in q_sc:
         try:
             num_s, den_s = q_sc.split("/", 1)
             den_v = float(den_s)
             if den_v > 0:
-                pts_reading = round((float(num_s) / den_v) * 30.0, 2)
-                comp_reading = True
+                pts_quiz_ss = round(min(35.0, (float(num_s) / den_v) * 35.0), 1)
+                ok_quiz_ss = True
         except Exception:
             pass
+    pts_reading = max(pts_quiz_db, pts_quiz_ss)
+    comp_reading = ok_quiz_db or ok_quiz_ss
 
-    # 2. Calcular Speaking (25%) desde speaking_eval_result en sesión
-    pts_speaking = 0.0
-    comp_speaking = False
+    # 2. Calcular Audio / Speaking (25%) desde speaking_eval_result en sesión y cruzar con BD
+    pts_spk_ss = 0.0
+    ok_spk_ss = False
     spk_res = st.session_state.get("speaking_eval_result")
     if isinstance(spk_res, dict):
         raw_spk = spk_res.get("overall_score") or spk_res.get("score") or spk_res.get("calificacion") or 0
         try:
             val_spk = float(raw_spk)
             if val_spk > 0:
-                pts_speaking = round((val_spk / 100.0) * 25.0, 2) if val_spk > 25.0 else round(val_spk, 2)
-                comp_speaking = True
+                pts_spk_ss = round(min(25.0, (val_spk / 100.0) * 25.0), 1)
+                ok_spk_ss = True
         except Exception:
             pass
+    pts_speaking = max(pts_spk_db, pts_spk_ss)
+    comp_speaking = ok_spk_db or ok_spk_ss
 
-    # 3. Calcular Viewing (25%) desde video_score_100 en sesión
-    pts_viewing = 0.0
-    comp_viewing = False
+    # 3. Calcular Video / Viewing (25%) desde video_score_100 en sesión y cruzar con BD
+    pts_vid_ss = 0.0
+    ok_vid_ss = False
     try:
         vid_100 = float(st.session_state.get("video_score_100") or 0.0)
         if vid_100 > 0:
-            pts_viewing = round((vid_100 / 100.0) * 25.0, 2)
-            comp_viewing = True
+            pts_vid_ss = round(min(25.0, (vid_100 / 100.0) * 25.0), 1)
+            ok_vid_ss = True
     except Exception:
         pass
+    pts_viewing = max(pts_vid_db, pts_vid_ss)
+    comp_viewing = ok_vid_db or ok_vid_ss
 
-    # 4. Calcular Writing / APA 7 (20%) desde summary_score_100 en sesión
-    pts_writing = 0.0
-    comp_writing = False
+    # 4. Calcular Resumen APA 7 / Writing (15%) desde summary_score_100 en sesión y cruzar con BD
+    pts_sum_ss = 0.0
+    ok_sum_ss = False
     try:
         sum_100 = float(st.session_state.get("summary_score_100") or 0.0)
         if sum_100 > 0:
-            pts_writing = round((sum_100 / 100.0) * 20.0, 2)
-            comp_writing = True
+            pts_sum_ss = round(min(15.0, (sum_100 / 100.0) * 15.0), 1)
+            ok_sum_ss = True
     except Exception:
         pass
+    pts_writing = max(pts_sum_db, pts_sum_ss)
+    comp_writing = ok_sum_db or ok_sum_ss
 
-    # Estado Reactivo Consolidado de la Lección Activa
+    # Estado Reactivo Consolidado de la Lección Activa (100% total)
     modulos_reactivos = [
-        {"id": "reading-30", "titulo": "📖 Reading & Quiz (30%)", "obtenido": pts_reading, "maximo": 30.0, "completada": comp_reading},
-        {"id": "speaking-25", "titulo": "🎙️ Speaking Oral (25%)", "obtenido": pts_speaking, "maximo": 25.0, "completada": comp_speaking},
-        {"id": "viewing-25", "titulo": "🎬 Viewing Video (25%)", "obtenido": pts_viewing, "maximo": 25.0, "completada": comp_viewing},
-        {"id": "writing-20", "titulo": "✍️ Writing APA 7 (20%)", "obtenido": pts_writing, "maximo": 20.0, "completada": comp_writing},
+        {"id": "reading-35", "titulo": "📖 Reading & Quiz (35%)", "obtenido": pts_reading, "maximo": 35.0, "completada": comp_reading},
+        {"id": "speaking-25", "titulo": "🎙️ Audio & Speaking (25%)", "obtenido": pts_speaking, "maximo": 25.0, "completada": comp_speaking},
+        {"id": "viewing-25", "titulo": "🎬 Video & Viewing (25%)", "obtenido": pts_viewing, "maximo": 25.0, "completada": comp_viewing},
+        {"id": "writing-15", "titulo": "✍️ Resumen APA 7 (15%)", "obtenido": pts_writing, "maximo": 15.0, "completada": comp_writing},
     ]
 
-    total_obtenido = round(sum(m["obtenido"] for m in modulos_reactivos), 2)
-    total_maximo = round(sum(m["maximo"] for m in modulos_reactivos), 2)
-    puntos_faltantes = round(max(0.0, puntaje_minimo_aprobatorio - total_obtenido), 2)
+    total_obtenido = round(sum(m["obtenido"] for m in modulos_reactivos), 1)
+    total_maximo = round(sum(m["maximo"] for m in modulos_reactivos), 1)
+    puntos_faltantes = round(max(0.0, puntaje_minimo_aprobatorio - total_obtenido), 1)
     aprobado_ahora = total_obtenido >= puntaje_minimo_aprobatorio
-    estatus_str = "🏆 Aprobado" if aprobado_ahora else f"⏳ En progreso (Faltan {puntos_faltantes:.1f} pts)"
-
-    # Consultar promedio histórico en vivo del estudiante
-    gb_vivo = fetch_student_gradebook_pg(usuario_actual) or {}
-    prom_general_vivo = float(gb_vivo.get("overall_avg") or 0.0)
-    folio_act = str(st.session_state.get("current_folio") or "Lección Actual").strip()
+    estatus_str = "🏆 Aprobado" if aprobado_ahora else f"⏳ En progreso (Faltan {puntos_faltantes:.1f}%)"
+    folio_lbl = folio_act if folio_act else "Vista General"
 
     with st.container(border=True):
         c_rt1, c_rt2, c_rt3, c_rt4 = st.columns([1.2, 1.2, 1.3, 1.3])
-        c_rt1.metric("⚡ Calificación en Vivo", f"{total_obtenido:.1f} / {total_maximo:.0f} pts", estatus_str)
-        c_rt2.metric("🎯 Meta Aprobatoria", f"{puntaje_minimo_aprobatorio:.0f} pts", "Cumplida ✅" if aprobado_ahora else f"-{puntos_faltantes:.1f} pts")
+        c_rt1.metric("⚡ Calificación en Vivo", f"{total_obtenido:.1f}% / {total_maximo:.0f}%", estatus_str)
+        c_rt2.metric("🎯 Meta Aprobatoria", f"{puntaje_minimo_aprobatorio:.0f}%", "Cumplida ✅" if aprobado_ahora else f"-{puntos_faltantes:.1f}%")
         c_rt3.metric("📊 Promedio General CEFR", f"{prom_general_vivo:.1f}%", str(gb_vivo.get("nivel_cefr") or "B1"))
-        c_rt4.metric("🔖 Folio Evaluado", folio_act, f"{sum(1 for m in modulos_reactivos if m['completada'])}/4 habilidades")
+        c_rt4.metric("🔖 Folio Evaluado", folio_lbl, f"{sum(1 for m in modulos_reactivos if m['completada'])}/4 habilidades")
 
         st.progress(min(1.0, max(0.0, total_obtenido / 100.0)))
 
@@ -11726,13 +11756,14 @@ def render_visor_calificacion_tiempo_real_cei(
             df_rt = pd.DataFrame([
                 {
                     "Habilidad Evaluada": m["titulo"],
-                    "Puntos Obtenidos": f"{m['obtenido']:.2f}",
-                    "Puntos Máximos": f"{m['maximo']:.0f}",
+                    "Porcentaje Obtenido": f"{m['obtenido']:.1f}%",
+                    "Tope Máximo": f"{m['maximo']:.0f}%",
                     "Estado": "✅ Completada" if m["completada"] else "⏳ Pendiente",
                 }
                 for m in modulos_reactivos
             ])
             st.dataframe(df_rt, width="stretch", hide_index=True)
+
 
 
 
