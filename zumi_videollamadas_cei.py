@@ -1213,7 +1213,24 @@ def _render_sala_webrtc_zumi(
 </body>
 </html>"""
 
+    q_usr_z = str(st.query_params.get("zumi_user") or nombre_participante or "Participante CEI").strip()
+    q_rol_z = str(st.query_params.get("zumi_role") or st.query_params.get("zumi_rol") or "").strip()
+    q_sal_z = str(st.query_params.get("zumi_sala") or sala_clean or "CEI-ZUMI-GENERAL-01").strip()
+
+    es_mod_z = es_moderador or (q_rol_z.lower() in ["owner", "propietario", "docente", "teacher", "admin", "administrador"])
+    badge_rol_z = "🎓 Docente / Anfitrión CEI" if es_mod_z else (f"👤 {q_rol_z}" if q_rol_z else "👤 Estudiante CEI")
+
+    zumi_html = (
+        zumi_html
+        .replace("__SALA_ID__", html_lib.escape(q_sal_z))
+        .replace("__BADGE_ROL__", html_lib.escape(badge_rol_z))
+        .replace("__MY_NAME__", html_lib.escape(q_usr_z))
+        .replace("__MY_ID__", html_lib.escape(my_peer_id))
+        .replace("__IS_HOST__", "true" if es_mod_z else "false")
+    )
+
     components.html(zumi_html, height=altura_px + 12, scrolling=False)
+
 
     @st.fragment(run_every=1.0)
     def _zumi_python_pg_bridge():
