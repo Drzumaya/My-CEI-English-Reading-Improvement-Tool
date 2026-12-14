@@ -6125,8 +6125,8 @@ with col_logout:
     es_perfil_staff_o_doc = is_owner or can("Ver_Portal_Docente") or can("Ver_Panel_Admin") or (
         curr_r_clean in ["teacher", "docente", "admin", "administrador", "propietario", "owner"]
     )
+
     puede_ver_zumi_hdr = is_owner or can("Ver_Boton_ZUMI")
-        puede_ver_zumi_hdr = is_owner or can("Ver_Boton_ZUMI")
     if puede_ver_zumi_hdr:
         zumi_ext_base = str(
             st.secrets.get("ZUMI_APP_URL")
