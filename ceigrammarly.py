@@ -6124,45 +6124,17 @@ with col_logout:
         ).strip()
         usr_zumi_hdr = urllib.parse.quote(str(st.session_state.get("current_user") or "Participante CEI").strip())
         rol_zumi_hdr = urllib.parse.quote(str(st.session_state.get("user_role") or "Estudiante").strip())
-        zumi_query = f"?zumi_sala={urllib.parse.quote(sala_zumi_hdr)}&zumi_user={usr_zumi_hdr}&zumi_role={rol_zumi_hdr}"
-        zumi_ext_url = f"{zumi_ext_base}/{zumi_query}"
-
-        zumi_host_only = zumi_ext_base.replace("https://", "").replace("http://", "")
-        zumi_pkg_name = str(st.secrets.get("ZUMI_ANDROID_PACKAGE") or "").strip()
-        pkg_clause = f"package={zumi_pkg_name};" if zumi_pkg_name else ""
-        zumi_intent_url = (
-            f"intent://{zumi_host_only}/{zumi_query}"
-            f"#Intent;scheme=https;action=android.intent.action.VIEW;launchFlags=0x18000000;{pkg_clause}"
-            f"S.browser_fallback_url={urllib.parse.quote(zumi_ext_url, safe='')};end"
+        zumi_ext_url = (
+            f"{zumi_ext_base}/?zumi_sala={urllib.parse.quote(sala_zumi_hdr)}"
+            f"&zumi_user={usr_zumi_hdr}&zumi_role={rol_zumi_hdr}"
         )
 
-        components.html(
-            f"""
-            <!DOCTYPE html>
-            <html>
-            <body style="margin:0;padding:0;background:transparent;overflow:hidden;">
-              <button type="button" onclick="launchZumiApp()"
-                style="width:100%;height:38px;background:#1d4ed8;border:1px solid #1e40af;color:#ffffff;
-                       border-radius:8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
-                       font-weight:600;font-size:15px;cursor:pointer;display:flex;align-items:center;
-                       justify-content:center;gap:6px;">
-                📹 ZUMI
-              </button>
-              <script>
-                function launchZumiApp() {{
-                  const isAndroid = /Android/i.test(navigator.userAgent);
-                  if (isAndroid) {{
-                    window.top.location.href = "{zumi_intent_url}";
-                  }} else {{
-                    window.open("{zumi_ext_url}", "_blank", "noopener,noreferrer");
-                  }}
-                }}
-              </script>
-            </body>
-            </html>
-            """,
-            height=42,
-            scrolling=False,
+        st.link_button(
+            "📹 ZUMI",
+            url=zumi_ext_url,
+            type="primary",
+            width="stretch",
+            help="Abrir ZUMI CEI — Aula Virtual en Vivo",
         )
 
 
