@@ -910,756 +910,344 @@ def _render_sala_webrtc_zumi(
     <button type="button" class="zbtn hangup" onclick="hangUp()">📴 Colgar</button>
   </div>
   <script>
-    const SALA_ID = "__SALA_ID__";
-    const MY_ID = "__MY_ID__";
-    const IS_HOST = __IS_HOST__;
-    const MY_NAME = "__MY_NAME__";
-    const ICE_SERVERS = __ICE_SERVERS_JSON__;
+    const ROOM_ID = "{sala_clean}";
+    const MY_ID = "{my_peer_id}";
+    const MY_NAME = "{user_esc}";
+    const IS_HOST = {is_host_js};
+    const INVITE_URL = "{invite_url_esc}";
+    const ICE_SERVERS = {ice_servers_json};
 
     let localStream = null;
-    let activeScreenStream = null;
+    let screenStream = null;
     let micOn = true;
     let camOn = true;
     let handOn = false;
-    let frontCam = true;
-    let isAdmitted = IS_HOST;
+    let facingMode = "user";
+    let lastSigId = 0;
+    let outbox = [];
+    const peers = {{}};
+    const pendingIce = {{}};
 
-    const pcs = {};
-    const remoteNames = {};
-    const pendingCandidates = {};
-    const seenMsgIds = new Set();
-    const outQueue = [];
-    let lastProcessedRaw = "";
+    function setConn(txt, bg) {{
+      const el = document.getElementById("connPill");
+      if (el) {{ el.textContent = txt; if (bg) el.style.background = bg; }}
+    }}
 
-    function setPill(txt, bg) {
-      const el = document.getElementById('connPill');
-      if (el) {
-        el.textContent = txt;
-        if (bg) el.style.background = bg;
-      }
-    }
+    function queueSig(pkt) {{
+      pkt.from = MY_ID;
+      pkt.name = MY_NAME;
+      pkt.host = IS_HOST;
+      outbox.push(pkt);
+    }}
 
-    function sendZumiBridgeCmd(cmdObj) {
-      outQueue.push(cmdObj);
-    }
+    async function initMedia() {{
+      try {{
+        localStream = await navigator.mediaDevices.getUserMedia({{
+          video: {{ facingMode: facingMode, width: {{ ideal: 1280 }}, height: {{ ideal: 720 }} }},
+          audio: {{ echoCancellation: true, noiseSuppression: true, autoGainControl: true }}
+        }});
+        const lv = document.getElementById("localVideo");
+        lv.srcObject = localStream;
+        if (facingMode === "user") lv.classList.add("mirror"); else lv.classList.remove("mirror");
+        setConn("🟢 Cámara lista • Buscando aula...", "#059669");
+        queueSig({{ type: "hello" }});
+      }} catch (e) {{
+        setConn("⚠️ Permite cámara y micrófono", "#b91c1c");
+        queueSig({{ type: "hello" }});
+      }}
+    }}
 
-    function postSignal(payload) {
-      const full = Object.assign({ from: MY_ID, name: MY_NAME, isHost: IS_HOST }, payload);
-      outQueue.push(full);
-      if (outQueue.length > 80) outQueue.splice(0, outQueue.length - 80);
-    }
+    function ensurePeer(peerId, peerName, peerIsHost) {{
+      if (peers[peerId]) return peers[peerId];
+      const pc = new RTCPeerConnection({{ iceServers: ICE_SERVERS }});
+      pendingIce[peerId] = pendingIce[peerId] || [];
 
-    function toggleWinMin() {
-      document.body.classList.toggle('minimized');
-    }
+      if (localStream) {{
+        localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+      }}
 
-    function toggleWinMax() {
-      try {
-        const P = window.parent;
-        if (window.frameElement) {
-          const isMax = window.frameElement.dataset.zmax === "1";
-          if (!isMax) {
-            window.frameElement.dataset.zmax = "1";
-            window.frameElement.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:999999;border:none;";
-          } else {
-            window.frameElement.dataset.zmax = "0";
-            window.frameElement.style.cssText = "";
-          }
-        }
-      } catch (e) {}
-    }
+      pc.onicecandidate = (ev) => {{
+        if (ev.candidate) queueSig({{ type: "ice", to: peerId, candidate: ev.candidate }});
+      }};
 
-    function hangUp() {
-      stopScreenShare();
-      Object.values(pcs).forEach(pc => { try { pc.close(); } catch (e) {} });
-      if (localStream) {
-        try {
-          localStream.getTracks().forEach(t => { t.enabled = false; t.stop(); });
-        } catch (e) {}
-        localStream = null;
-      }
-      const lv = document.getElementById('localVideo');
-      if (lv) {
-        lv.pause();
-        lv.srcObject = null;
-        lv.load();
-      }
-      setPill('📴 Llamada finalizada', '#dc2626');
-    }
+      pc.onconnectionstatechange = () => {{
+        if (pc.connectionState === "connected") {{
+          setConn("🟢 Conectado en Vivo (HD + TURN)", "#059669");
+        }} else if (pc.connectionState === "failed") {{
+          pc.restartIce();
+        }}
+      }};
 
+      pc.ontrack = (ev) => {{
+        let tile = document.getElementById("tile_" + peerId);
+        if (!tile) {{
+          tile = document.createElement("div");
+          tile.id = "tile_" + peerId;
+          tile.className = "ztile" + (peerIsHost ? " host" : "");
+          tile.onclick = () => {{ tile.style.gridColumn = (tile.style.gridColumn === "1 / -1") ? "" : "1 / -1"; }};
+          tile.innerHTML = `<video id="vid_${{peerId}}" autoplay playsinline></video>
+            <div class="zhand" id="hand_${{peerId}}">✋ Mano</div>
+            <div class="ztag">🎥 ${{peerName || "Participante CEI"}}</div>`;
+          document.getElementById("videoGrid").appendChild(tile);
+        }}
+        const rv = document.getElementById("vid_" + peerId);
+        if (rv && ev.streams && ev.streams[0]) rv.srcObject = ev.streams[0];
+      }};
 
-    function addChat(sender, text) {
-      const feed = document.getElementById('chatFeed');
-      if (!feed) return;
-      const row = document.createElement('div');
-      row.style.cssText = 'background:#1e293b;padding:6px 8px;border-radius:8px;';
-      row.innerHTML = '<b style="color:#38bdf8;">' + sender + ':</b> ' + String(text).replace(/</g, '&lt;');
-      feed.appendChild(row);
-      feed.scrollTop = feed.scrollHeight;
-    }
-
-    function sendChat() {
-      const i = document.getElementById('chatInput');
-      const t = i ? i.value.trim() : '';
-      if (!t) return;
-      addChat(MY_NAME, t);
-      postSignal({ type: 'chat', text: t });
-      i.value = '';
-    }
-
-    function sendPulse(txt) {
-      addChat(MY_NAME, txt);
-      postSignal({ type: 'chat', text: txt });
-    }
-
-    function copyNotes() {
-      const t = document.getElementById('zumiNotes').value;
-      if (navigator.clipboard && t) navigator.clipboard.writeText(t);
-    }
-
-    function copyInvite() {
-      if (!IS_HOST) return;
-      const b = document.getElementById('btnInvite');
-      if (b && navigator.clipboard) {
-        navigator.clipboard.writeText('__INVITE_URL__');
-        b.innerText = '✅ Copiado';
-        setTimeout(() => b.innerText = '🔗 Invitar', 2000);
-      }
-    }
-
-    function toggleMic() {
-      if (!localStream) return;
-      micOn = !micOn;
-      localStream.getAudioTracks().forEach(t => t.enabled = micOn);
-      const b = document.getElementById('btnMic');
-      if (b) { b.innerText = micOn ? '🎙️ Audio' : '🔇 Mudo'; b.classList.toggle('muted', !micOn); }
-    }
-
-    function toggleCam() {
-      if (!localStream) return;
-      camOn = !camOn;
-      localStream.getVideoTracks().forEach(t => t.enabled = camOn);
-      const b = document.getElementById('btnCam');
-      if (b) { b.innerText = camOn ? '📷 Cámara' : '🚫 Off'; b.classList.toggle('muted', !camOn); }
-    }
-
-    function toggleHand() {
-      handOn = !handOn;
-      const h = document.getElementById('localHand');
-      if (h) h.style.display = handOn ? 'block' : 'none';
-      const b = document.getElementById('btnHand');
-      if (b) b.classList.toggle('on', handOn);
-      postSignal({ type: 'hand', raised: handOn });
-    }
-
-    function togglePanel(pid, bid) {
-      ['sideChat', 'sideBoard'].forEach((p, i) => {
-        const e = document.getElementById(p);
-        const b = document.getElementById(['btnChat', 'btnBoard'][i]);
-        const open = (p === pid && e && e.style.display !== 'flex');
-        if (e) e.style.display = open ? 'flex' : 'none';
-        if (b) b.classList.toggle('on', open);
-      });
-    }
-
-    async function flipCam() {
-      document.getElementById('shareOverlay').style.display = 'none';
-      if (!localStream) return;
-      frontCam = !frontCam;
-      try {
-        const ns = await navigator.mediaDevices.getUserMedia({ video: { facingMode: frontCam ? 'user' : 'environment' }, audio: false });
-        const nt = ns.getVideoTracks()[0];
-        const oldT = localStream.getVideoTracks()[0];
-        if (oldT) { localStream.removeTrack(oldT); oldT.stop(); }
-        localStream.addTrack(nt);
-        const lv = document.getElementById('localVideo');
-        if (lv) {
-          lv.srcObject = localStream;
-          lv.classList.toggle('mirror', frontCam);
-        }
-        if (!activeScreenStream) {
-          Object.values(pcs).forEach(pc => {
-            const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
-            if (s) s.replaceTrack(nt);
-          });
-        }
-      } catch (e) {}
-    }
-
-    function selectFilmstripTile(tileEl) {
-      document.querySelectorAll('#videoGrid .ztile').forEach(t => {
-        t.style.borderColor = t.classList.contains('host') ? '#38bdf8' : '#1e293b';
-        t.style.boxShadow = 'none';
-      });
-      if (tileEl) {
-        tileEl.style.borderColor = '#22c55e';
-        tileEl.style.boxShadow = '0 0 0 2px #22c55e';
-      }
-    }
-
-    function closeLessonStage(stopShareAlso) {
-      const stg = document.getElementById('lessonStage');
-      const mainC = document.getElementById('zMainContainer');
-      const grid = document.getElementById('videoGrid');
-      if (stg) stg.style.display = 'none';
-      if (mainC) mainC.classList.remove('stage-open');
-      if (grid) grid.classList.remove('filmstrip');
-      if (stopShareAlso && activeScreenStream) stopScreenShare();
-    }
-
-    function handleScreenBtnClick() {
-      if (activeScreenStream) stopScreenShare();
-      else document.getElementById('shareOverlay').style.display = 'flex';
-    }
-
-    function stopScreenShare() {
-      if (activeScreenStream) {
-        try { activeScreenStream.getTracks().forEach(t => t.stop()); } catch (e) {}
-        activeScreenStream = null;
-      }
-      const btn = document.getElementById('btnScreen');
-      if (btn) { btn.innerText = '🖥️ Pantalla'; btn.classList.remove('muted'); }
-      const body = document.getElementById('lessonStageBody');
-      if (body) body.innerHTML = '';
-      closeLessonStage(false);
-      const ct = localStream && localStream.getVideoTracks()[0];
-      Object.values(pcs).forEach(pc => {
-        const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
-        if (s && ct) s.replaceTrack(ct);
-      });
-    }
-
-    async function startSurface(surf) {
-      const ov = document.getElementById('shareOverlay');
-      if (ov) ov.style.display = 'none';
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-        addChat('ZUMI', '📱 Compartir pantalla disponible en navegador de escritorio (Mac/PC).');
-        return;
-      }
-      try {
-        const mediaNav = (window.parent && window.parent.navigator && window.parent.navigator.mediaDevices && window.parent.navigator.mediaDevices.getDisplayMedia)
-          ? window.parent.navigator.mediaDevices
-          : navigator.mediaDevices;
-        const ss = await mediaNav.getDisplayMedia({ video: true, audio: false });
-        activeScreenStream = ss;
-        const st = ss.getVideoTracks()[0];
-        const btn = document.getElementById('btnScreen');
-        if (btn) { btn.innerText = '🛑 Detener Pantalla'; btn.classList.add('muted'); }
-
-        const mainC = document.getElementById('zMainContainer');
-        const stg = document.getElementById('lessonStage');
-        const titleEl = document.getElementById('lessonStageTitle');
-        const bodyEl = document.getElementById('lessonStageBody');
-        const grid = document.getElementById('videoGrid');
-
-        if (mainC) mainC.classList.add('stage-open');
-        if (grid) grid.classList.add('filmstrip');
-        if (titleEl) titleEl.textContent = '🖥️ Pantalla Compartida en Vivo (ZUMI)';
-        if (bodyEl) {
-          bodyEl.style.padding = '6px';
-          bodyEl.style.overflow = 'hidden';
-          bodyEl.innerHTML = '<video id="sharedScreenVideo" autoplay playsinline muted style="width:100%;height:100%;object-fit:contain;background:#000;border-radius:10px;"></video>';
-        }
-        if (stg) stg.style.display = 'flex';
-
-        const sv = document.getElementById('sharedScreenVideo');
-        if (sv) {
-          sv.srcObject = ss;
-          await sv.play().catch(() => {});
-        }
-
-        Object.values(pcs).forEach(pc => {
-          const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
-          if (s) s.replaceTrack(st);
-        });
-        st.onended = () => stopScreenShare();
-      } catch (e) {
-        activeScreenStream = null;
-      }
-    }
-
-    function ensureRemoteTile(peerId, peerName, peerIsHost) {
-      let tile = document.getElementById('tile_' + peerId);
-      if (!tile) {
-        const grid = document.getElementById('videoGrid');
-        tile = document.createElement('div');
-        tile.id = 'tile_' + peerId;
-        tile.className = 'ztile' + (peerIsHost ? ' host' : '');
-        tile.onclick = function() {
-          if (document.getElementById('videoGrid').classList.contains('filmstrip')) {
-            selectFilmstripTile(tile);
-          } else {
-            tile.style.gridColumn = (tile.style.gridColumn === '1 / -1') ? '' : '1 / -1';
-          }
-        };
-        const vEl = document.createElement('video');
-        vEl.id = 'vid_' + peerId;
-        vEl.autoplay = true;
-        vEl.playsInline = true;
-
-        const hEl = document.createElement('div');
-        hEl.id = 'hand_' + peerId;
-        hEl.className = 'zhand';
-        hEl.textContent = '✋ Mano';
-
-        const tEl = document.createElement('div');
-        tEl.className = 'ztag';
-        tEl.textContent = '🟢 ' + (peerName || 'Participante');
-
-        tile.appendChild(vEl);
-        tile.appendChild(hEl);
-        tile.appendChild(tEl);
-        grid.appendChild(tile);
-      }
-      return tile;
-    }
-
-    function getOrCreatePC(peerId, peerName, peerIsHost) {
-      if (pcs[peerId]) return pcs[peerId];
-      const cfg = (Array.isArray(ICE_SERVERS) && ICE_SERVERS.length > 0)
-        ? { iceServers: ICE_SERVERS }
-        : { iceServers: [{ urls: 'stun:https://google.com' }] };
-      const pc = new RTCPeerConnection(cfg);
-      pcs[peerId] = pc;
-      remoteNames[peerId] = peerName || 'Participante';
-
-      const activeTrack = activeScreenStream && activeScreenStream.getVideoTracks()[0];
-      if (localStream) {
-        localStream.getTracks().forEach(track => {
-          if (track.kind === 'video' && activeTrack) pc.addTrack(activeTrack, activeScreenStream);
-          else pc.addTrack(track, localStream);
-        });
-      }
-
-      pc.onicecandidate = function(ev) {
-        if (ev.candidate) {
-          postSignal({ type: 'ice', to: peerId, candidate: ev.candidate });
-        }
-      };
-
-      pc.ontrack = function(ev) {
-        ensureRemoteTile(peerId, remoteNames[peerId], peerIsHost);
-        const v = document.getElementById('vid_' + peerId);
-        if (v && ev.streams && ev.streams[0]) {
-          v.srcObject = ev.streams[0];
-          v.play().catch(() => {});
-        }
-        setPill('🟢 En vivo (' + (Object.keys(pcs).length + 1) + ' en aula)', '#16a34a');
-      };
-
-      pc.onconnectionstatechange = function() {
-        if (pc.connectionState === 'connected') {
-          setPill('🟢 En vivo (' + (Object.keys(pcs).length + 1) + ' en aula)', '#16a34a');
-        } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-          const t = document.getElementById('tile_' + peerId);
-          if (t) t.remove();
-          delete pcs[peerId];
-        }
-      };
-
+      peers[peerId] = pc;
       return pc;
-    }
+    }}
 
-    async function handleIncomingSignal(m) {
-      if (!m || !m.from || m.from === MY_ID) return;
-      if (m.to && m.to !== '' && m.to !== 'ALL' && m.to !== MY_ID) return;
+    async function handleSignal(pkt) {{
+      const from = pkt.from;
+      if (!from || from === MY_ID) return;
 
-      const sigKey = m._sig_id ? ('id_' + m._sig_id) : (m.from + '_' + m.type + '_' + JSON.stringify(m.sdp || m.candidate || m.text || ''));
-      if (seenMsgIds.has(sigKey)) return;
-      seenMsgIds.add(sigKey);
-
-      if (m.type === 'knock' && IS_HOST) {
-        if (pcs[m.from] && pcs[m.from].connectionState === 'connected') return;
-        let bar = document.getElementById('zumiWaitBar');
-        if (!bar) {
-          bar = document.createElement('div');
-          bar.id = 'zumiWaitBar';
-          bar.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0f172a;color:#fff;padding:12px 18px;border-radius:14px;border:2px solid #38bdf8;box-shadow:0 12px 30px rgba(0,0,0,.85);display:flex;align-items:center;gap:12px;font-family:sans-serif;font-size:14px;';
-          document.body.appendChild(bar);
-        }
-        const gName = m.name || 'Invitado';
-        bar.innerHTML = '';
-        const lbl = document.createElement('span');
-        lbl.textContent = '🚪 ' + gName + ' espera en la sala';
-        const btnOk = document.createElement('button');
-        btnOk.textContent = 'Admitir';
-        btnOk.style.cssText = 'background:#22c55e;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:700;cursor:pointer;';
-        btnOk.onclick = function() {
-          postSignal({ type: 'admit', to: m.from });
-          bar.remove();
-        };
-        const btnNo = document.createElement('button');
-        btnNo.textContent = 'Rechazar';
-        btnNo.style.cssText = 'background:#ef4444;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:700;cursor:pointer;';
-        btnNo.onclick = function() {
-          postSignal({ type: 'deny', to: m.from });
-          bar.remove();
-        };
-        bar.appendChild(lbl);
-        bar.appendChild(btnOk);
-        bar.appendChild(btnNo);
-        return;
-      }
-
-      if (m.type === 'admit' && !IS_HOST) {
-        isAdmitted = true;
-        setPill('🟢 Admitido • Conectando video...', '#16a34a');
-        postSignal({ type: 'join' });
-        return;
-      }
-
-      if (m.type === 'deny' && !IS_HOST) {
-        setPill('🚫 Acceso denegado por el anfitrión', '#dc2626');
-        return;
-      }
-
-      if (!isAdmitted && !IS_HOST) return;
-
-      if (m.type === 'chat') {
-        addChat(m.name || 'Participante', m.text || '');
-        return;
-      }
-
-      if (m.type === 'hand') {
-        const h = document.getElementById('hand_' + m.from);
-        if (h) h.style.display = m.raised ? 'block' : 'none';
-        return;
-      }
-
-      if (m.type === 'join') {
-        const pc = getOrCreatePC(m.from, m.name, m.isHost);
-        // ÚNICAMENTE el anfitrión inicia la Offer (evita colisión de ofertas simultáneas)
-        if (IS_HOST && pc.signalingState === 'stable' && pc.connectionState !== 'connected') {
+      if (pkt.type === "hello") {{
+        ensurePeer(from, pkt.name, pkt.host);
+        if (MY_ID < from) {{
+          const pc = peers[from];
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
-          postSignal({ type: 'offer', to: m.from, sdp: pc.localDescription });
-        }
-        return;
-      }
-
-      if (m.type === 'offer' && m.sdp) {
-        if (IS_HOST) return;
-        const pc = getOrCreatePC(m.from, m.name, m.isHost);
-        if (pc.signalingState !== 'stable') {
-          await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
-        }
-        await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
-        if (pendingCandidates[m.from]) {
-          for (const c of pendingCandidates[m.from]) await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
-          delete pendingCandidates[m.from];
-        }
+          queueSig({{ type: "offer", to: from, sdp: pc.localDescription }});
+        }} else {{
+          queueSig({{ type: "hello_ack", to: from }});
+        }}
+      }} else if (pkt.type === "hello_ack") {{
+        const pc = ensurePeer(from, pkt.name, pkt.host);
+        if (pc.signalingState === "stable" && !pc.currentRemoteDescription) {{
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          queueSig({{ type: "offer", to: from, sdp: pc.localDescription }});
+        }}
+      }} else if (pkt.type === "offer") {{
+        const pc = ensurePeer(from, pkt.name, pkt.host);
+        await pc.setRemoteDescription(new RTCSessionDescription(pkt.sdp));
+        while (pendingIce[from] && pendingIce[from].length) {{
+          await pc.addIceCandidate(new RTCIceCandidate(pendingIce[from].shift()));
+        }}
         const ans = await pc.createAnswer();
         await pc.setLocalDescription(ans);
-        postSignal({ type: 'answer', to: m.from, sdp: pc.localDescription });
-        return;
-      }
+        queueSig({{ type: "answer", to: from, sdp: pc.localDescription }});
+      }} else if (pkt.type === "answer") {{
+        const pc = peers[from];
+        if (pc) {{
+          await pc.setRemoteDescription(new RTCSessionDescription(pkt.sdp));
+          while (pendingIce[from] && pendingIce[from].length) {{
+            await pc.addIceCandidate(new RTCIceCandidate(pendingIce[from].shift()));
+          }}
+        }}
+      }} else if (pkt.type === "ice" && pkt.candidate) {{
+        const pc = peers[from];
+        if (pc && pc.remoteDescription) {{
+          await pc.addIceCandidate(new RTCIceCandidate(pkt.candidate));
+        }} else {{
+          pendingIce[from] = pendingIce[from] || [];
+          pendingIce[from].push(pkt.candidate);
+        }}
+      }} else if (pkt.type === "chat") {{
+        appendChat(pkt.name, pkt.text);
+      }} else if (pkt.type === "hand") {{
+        const h = document.getElementById("hand_" + from);
+        if (h) h.style.display = pkt.raised ? "block" : "none";
+      }} else if (pkt.type === "pulse") {{
+        appendChat(pkt.name, pkt.text);
+      }} else if (pkt.type === "bye") {{
+        const t = document.getElementById("tile_" + from);
+        if (t) t.remove();
+        if (peers[from]) {{ peers[from].close(); delete peers[from]; }}
+      }}
+    }}
+    window.addEventListener("message", async (ev) => {{
+      if (ev.data && ev.data.zumiBatch) {{
+        if (ev.data.maxId && ev.data.maxId > lastSigId) lastSigId = ev.data.maxId;
+        for (const item of ev.data.zumiBatch) {{
+          try {{ await handleSignal(JSON.parse(item.json)); }} catch (e) {{}}
+        }}
+      }}
+    }});
 
-      if (m.type === 'answer' && m.sdp) {
-        const pc = pcs[m.from];
-        if (pc && pc.signalingState === 'have-local-offer') {
-          await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
-          if (pendingCandidates[m.from]) {
-            for (const c of pendingCandidates[m.from]) await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
-            delete pendingCandidates[m.from];
-          }
-        }
-        return;
-      }
+    setInterval(() => {{
+      try {{
+        const u = new URL(window.parent.location.href);
+        if (outbox.length > 0) {{
+          u.searchParams.set("zumi_tx", JSON.stringify(outbox.splice(0, 20)));
+        }}
+        u.searchParams.set("zumi_lid", String(lastSigId));
+        window.parent.history.replaceState(null, "", u.toString());
+      }} catch (e) {{}}
+    }}, 700);
 
-      if (m.type === 'ice' && m.candidate) {
-        const pc = pcs[m.from];
-        if (pc && pc.remoteDescription) {
-          await pc.addIceCandidate(new RTCIceCandidate(m.candidate)).catch(() => {});
-        } else {
-          pendingCandidates[m.from] = pendingCandidates[m.from] || [];
-          pendingCandidates[m.from].push(m.candidate);
-        }
-      }
-    }
+    function toggleMic() {{
+      micOn = !micOn;
+      if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = micOn);
+      const b = document.getElementById("btnMic");
+      b.textContent = micOn ? "🎙️ Audio" : "🔇 Mudo";
+      b.classList.toggle("muted", !micOn);
+    }}
 
-    // Mantener conexión P2P viva al cambiar de app en Android (multitarea)
-    let zumiWakeLock = null;
-    async function keepZumiAwake() {
-      try {
-        if ('wakeLock' in navigator && !zumiWakeLock) {
-          zumiWakeLock = await navigator.wakeLock.request('screen');
-        }
-      } catch (e) {}
-    }
-    document.addEventListener('visibilitychange', function() {
-      if (document.visibilityState === 'visible') {
-        keepZumiAwake();
-        // Reanudar reproducción de videos si Android los pausó en segundo plano
-        document.querySelectorAll('video').forEach(v => {
-          if (v.srcObject && v.paused) v.play().catch(() => {});
-        });
-        // Si algún peer cayó tras volver de otra app, reconectar suavemente
-        Object.entries(pcs).forEach(([pid, pc]) => {
-          if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
-            try { pc.close(); } catch (e) {}
-            delete pcs[pid];
-            const t = document.getElementById('tile_' + pid);
-            if (t) t.remove();
-            if (!IS_HOST && isAdmitted) postSignal({ type: 'join' });
-          }
-        });
-      }
-    });
+    function toggleCam() {{
+      camOn = !camOn;
+      if (localStream) localStream.getVideoTracks().forEach(t => t.enabled = camOn);
+      const b = document.getElementById("btnCam");
+      b.textContent = camOn ? "📷 Cámara" : "🚫 Sin Cam";
+      b.classList.toggle("muted", !camOn);
+    }}
 
+    async function flipCam() {{
+      document.getElementById("shareOverlay").style.display = "none";
+      facingMode = (facingMode === "user") ? "environment" : "user";
+      if (localStream) localStream.getTracks().forEach(t => t.stop());
+      await initMedia();
+      const newTrack = localStream && localStream.getVideoTracks()[0];
+      if (newTrack) {{
+        Object.values(peers).forEach(pc => {{
+          const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
+          if (s) s.replaceTrack(newTrack);
+        }});
+      }}
+    }}
 
+    function handleScreenBtnClick() {{
+      document.getElementById("shareOverlay").style.display = "flex";
+    }}
 
-    function startBridgeLoop() {
-      const P = window.parent;
-      if (IS_HOST) {
-        setPill('🟢 Aula Lista (' + MY_ID.slice(0, 7) + ')', '#16a34a');
-        postSignal({ type: 'join' });
-      } else {
-        setPill('⏳ En Sala de Espera...', '#d97706');
-        postSignal({ type: 'knock', to: '' });
-      }
+    async function startSurface(surfaceType) {{
+      document.getElementById("shareOverlay").style.display = "none";
+      try {{
+        screenStream = await navigator.mediaDevices.getDisplayMedia({{
+          video: {{ displaySurface: surfaceType }},
+          audio: true
+        }});
+        const scrTrack = screenStream.getVideoTracks()[0];
+        const lv = document.getElementById("localVideo");
+        lv.srcObject = screenStream;
+        lv.classList.remove("mirror");
+        Object.values(peers).forEach(pc => {{
+          const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
+          if (s) s.replaceTrack(scrTrack);
+        }});
+        scrTrack.onended = () => {{
+          if (localStream) {{
+            lv.srcObject = localStream;
+            if (facingMode === "user") lv.classList.add("mirror");
+            const camTrack = localStream.getVideoTracks()[0];
+            Object.values(peers).forEach(pc => {{
+              const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
+              if (s && camTrack) s.replaceTrack(camTrack);
+            }});
+          }}
+        }};
+      }} catch (e) {{}}
+    }}
 
-      setInterval(function() {
-        if (!isAdmitted && !IS_HOST) {
-          postSignal({ type: 'knock', to: '' });
-        } else if (isAdmitted && !IS_HOST && Object.keys(pcs).length === 0) {
-          postSignal({ type: 'join' });
-        }
-      }, 6000);
+    function toggleHand() {{
+      handOn = !handOn;
+      document.getElementById("localHand").style.display = handOn ? "block" : "none";
+      queueSig({{ type: "hand", raised: handOn }});
+    }}
 
-      setInterval(async function() {
-        try {
-          const inp = P.document.querySelector('input[aria-label="zumi_bridge_io"]');
-          if (inp && outQueue.length > 0 && P.document.activeElement !== inp) {
-            const outStr = JSON.stringify(outQueue.splice(0, 30));
-            const setter = Object.getOwnPropertyDescriptor(P.HTMLInputElement.prototype, 'value').set;
-            setter.call(inp, outStr);
-            inp.dispatchEvent(new Event('input', { bubbles: true }));
-            inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-            inp.dispatchEvent(new Event('change', { bubbles: true }));
-            inp.blur();
-          }
+    function toggleCC() {{
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) return appendChat("Sistema", "Subtítulos en vivo disponibles en Chrome/Edge/Safari.");
+      const rec = new SR();
+      rec.lang = "en-US";
+      rec.continuous = true;
+      rec.onresult = (ev) => {{
+        const txt = ev.results[ev.results.length - 1][0].transcript;
+        appendChat(MY_NAME + " (CC)", txt);
+        queueSig({{ type: "chat", text: "[CC] " + txt }});
+      }};
+      rec.start();
+      document.getElementById("btnCC").classList.add("on");
+    }}
 
-          const inDiv = P.document.getElementById('zumi-pg-in');
-          if (inDiv) {
-            const rawAttr = inDiv.getAttribute('data-msgs') || '';
-            if (rawAttr && rawAttr !== lastProcessedRaw) {
-              lastProcessedRaw = rawAttr;
-              const msgs = JSON.parse(rawAttr);
-              for (const m of msgs) {
-                await handleIncomingSignal(m);
-              }
-            }
-          }
-        } catch (e) {}
-      }, 300);
-    }
+    function sendPulse(msg) {{
+      appendChat(MY_NAME, msg);
+      queueSig({{ type: "pulse", text: msg }});
+    }}
 
-    async function initRoom() {
-      try {
-        localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-        document.getElementById('localVideo').srcObject = localStream;
-      } catch (e) {
-        try {
-          localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-          document.getElementById('localVideo').srcObject = localStream;
-        } catch (e2) {
-          const cv = document.createElement('canvas');
-          cv.width = 640; cv.height = 360;
-          localStream = cv.captureStream(5);
-        }
-      }
-      startBridgeLoop();
-    }
+    function togglePanel(panelId, btnId) {{
+      const p = document.getElementById(panelId);
+      const open = (p.style.display === "flex");
+      p.style.display = open ? "none" : "flex";
+      document.getElementById(btnId).classList.toggle("on", !open);
+    }}
 
-    function hideStreamlitBadges() {
-      try {
-        const P = window.parent;
-        if (!P || !P.document) return;
-        if (!P.document.getElementById('zumi-hide-cloud-badges')) {
-          const st = P.document.createElement('style');
-          st.id = 'zumi-hide-cloud-badges';
-          st.textContent = `
-            [data-testid="manage-app-button"],
-            button[title="Manage app"],
-            div[class*="profileContainer"],
-            div[class*="profilePreview"],
-            div[class*="terminalButton"],
-            div[class*="viewerBadge"],
-            a[href*="share.streamlit.io"],
-            a[href*="github.com"],
-            iframe[title*="streamlit"] {
-              display: none !important;
-              visibility: hidden !important;
-              opacity: 0 !important;
-              pointer-events: none !important;
-            }
-          `;
-          P.document.head.appendChild(st);
-        }
-        P.document.querySelectorAll('button, a, div').forEach(el => {
-          const txt = (el.getAttribute('aria-label') || el.title || el.textContent || '').trim();
-          const cls = typeof el.className === 'string' ? el.className : '';
-          if (
-            txt === 'Manage app' ||
-            cls.includes('profileContainer') ||
-            cls.includes('viewerBadge') ||
-            cls.includes('terminalButton')
-          ) {
-            el.style.setProperty('display', 'none', 'important');
-          }
-        });
-      } catch (e) {}
-    }
-    hideStreamlitBadges();
-    setInterval(hideStreamlitBadges, 1500);
+    function appendChat(who, text) {{
+      const feed = document.getElementById("chatFeed");
+      const d = document.createElement("div");
+      d.innerHTML = `<b style="color:#38bdf8;">${{who}}:</b> ${{text}}`;
+      feed.appendChild(d);
+      feed.scrollTop = feed.scrollHeight;
+    }}
 
+    function sendChat() {{
+      const inp = document.getElementById("chatInput");
+      const txt = (inp.value || "").trim();
+      if (!txt) return;
+      inp.value = "";
+      appendChat(MY_NAME, txt);
+      queueSig({{ type: "chat", text: txt }});
+    }}
 
+    function copyNotes() {{
+      const t = document.getElementById("zumiNotes");
+      if (t) navigator.clipboard.writeText(t.value || "");
+    }}
 
-    window.addEventListener('load', initRoom);
+    function copyInvite() {{
+      navigator.clipboard.writeText(INVITE_URL);
+      appendChat("Sistema", "🔗 Enlace de invitación copiado.");
+    }}
+
+    function hangUp() {{
+      queueSig({{ type: "bye" }});
+      if (localStream) localStream.getTracks().forEach(t => t.stop());
+      if (screenStream) screenStream.getTracks().forEach(t => t.stop());
+      Object.values(peers).forEach(pc => pc.close());
+      setConn("📴 Llamada finalizada", "#dc2626");
+    }}
+
+    initMedia();
   </script>
 </body>
 </html>"""
 
-    panel_abierto_act = bool(st.session_state.get("zumi_panel_central_activo", False))
-    lbl_panel_interno = (
-        "✖️ CERRAR MI PANEL EDUCATIVO"
-        if panel_abierto_act
-        else "📤 MOSTRAR MI PANEL EDUCATIVO"
-    )
-    cls_panel_interno = "muted" if panel_abierto_act else "on"
-    eco_url_esc = invite_url_esc.split("?")[0] + "?embed=true&panel_educativo=1"
+    components.html(zumi_html, height=altura_px + 12, scrolling=False)
 
-    drawer_style = (
-        "display:flex;position:fixed;top:46px;right:0;bottom:58px;width:58%;background:#0f172a;border-left:2px solid #0284c7;flex-direction:column;z-index:9999;"
-        if panel_abierto_act
-        else "display:none;"
-    )
-    grid_style = "width:42%;" if panel_abierto_act else "width:100%;"
-    eco_initial_src = eco_url_esc if panel_abierto_act else "about:blank"
-
-    es_invitado_url = bool(st.query_params.get("sala") or st.query_params.get("invite") or st.query_params.get("guest"))
-    es_mod_real = bool(es_moderador) and not es_invitado_url
-    is_host_js_real = "true" if es_mod_real else "false"
-    my_peer_id_real = my_peer_id
-    if not es_mod_real and str(my_peer_id_real).startswith("host_"):
-        my_peer_id_real = "guest_" + str(my_peer_id_real).split("_", 1)[1]
-
-    zumi_html = (
-        zumi_html.replace("__SALA_ID__", sala_esc)
-        .replace("__MY_ID__", my_peer_id_real)
-        .replace("__IS_HOST__", is_host_js_real)
-        .replace("__MY_NAME__", user_esc)
-        .replace("__BADGE_ROL__", badge_rol)
-        .replace("__HOST_CLASS__", host_cls)
-        .replace("__INVITE_BTN__", invite_btn_html)
-        .replace("__INVITE_URL__", invite_url_esc)
-        .replace("__ICE_SERVERS_JSON__", ice_servers_json)
-        .replace("__LESSONS_JSON__", lecciones_json)
-        .replace("__BTN_PANEL_LABEL__", lbl_panel_interno)
-        .replace("__PANEL_BTN_CLASS__", cls_panel_interno)
-        .replace("__ECO_URL__", eco_url_esc)
-        .replace("__DRAWER_STYLE__", drawer_style)
-        .replace("__GRID_STYLE__", grid_style)
-        .replace("__ECO_INITIAL_SRC__", eco_initial_src)
-    )
-
-    components.html(zumi_html, height=altura_px, scrolling=False)
-
-    st.markdown(
-        """
-        <style>
-        div[data-testid="stTextInput"]:has(input[aria-label="zumi_bridge_io"]) {
-            position: fixed !important;
-            left: -9999px !important;
-            top: -9999px !important;
-            width: 1px !important;
-            height: 1px !important;
-            opacity: 0 !important;
-            pointer-events: none !important;
-            overflow: hidden !important;
-        }
-        header[data-testid="stHeader"],
-        div[data-testid="stToolbar"],
-        div[data-testid="stDecoration"],
-        div[data-testid="stStatusWidget"],
-        footer,
-        #MainMenu,
-        .stAppDeployButton,
-        a[href*="streamlit.io"],
-        a[href*="github.com"],
-        div[class*="viewerBadge"],
-        div[class*="StatusWidget"] {
-            display: none !important;
-            visibility: hidden !important;
-            opacity: 0 !important;
-            pointer-events: none !important;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-    @st.fragment(run_every=0.7)
+    @st.fragment(run_every=1.0)
     def _zumi_python_pg_bridge():
-        sala_b = re.sub(r"[^a-zA-Z0-9_-]", "", str(codigo_sala or "CEI-ZUMI-GENERAL"))
-        pid_b = str(st.session_state.get(f"zumi_fixed_peer_{sala_b}_{es_mod_real}") or my_peer_id_real)
-        if not es_mod_real and pid_b.startswith("host_"):
-            pid_b = "guest_" + pid_b.split("_", 1)[1]
-        nombre_b = str(user_esc or ("Anfitrión CEI" if es_mod_real else "Estudiante CEI"))
-        lid_key_b = f"zumi_last_sig_id_{pid_b}"
-        box_key = f"zumi_bridge_io_{pid_b}"
-        raw_val = st.text_input(
-            "zumi_bridge_io",
-            value="",
-            key=box_key,
-            label_visibility="collapsed",
+        tx_raw = str(st.query_params.get("zumi_tx") or "").strip()
+        try:
+            lid_req = int(st.query_params.get("zumi_lid") or st.session_state.get(last_id_key, 0))
+        except Exception:
+            lid_req = int(st.session_state.get(last_id_key, 0))
+
+        if tx_raw and "zumi_tx" in st.query_params:
+            del st.query_params["zumi_tx"]
+
+        rows_in, new_max_id, status_txt = _zumi_pg_bridge_sync(
+            sala_clean=sala_clean,
+            my_peer_id=my_peer_id,
+            outbox_json=tx_raw,
+            last_id=lid_req,
         )
-        out_packets = []
-        if raw_val:
-            try:
-                parsed = json.loads(raw_val)
-                if isinstance(parsed, list):
-                    for entry in parsed:
-                        if isinstance(entry, dict) and entry.get("type") == "send_batch" and isinstance(entry.get("items"), list):
-                            out_packets.extend(entry["items"])
-                        elif isinstance(entry, dict):
-                            if entry.get("to") == "ALL":
-                                entry["to"] = ""
-                            out_packets.append(entry)
-            except Exception:
-                pass
+        st.session_state[last_id_key] = new_max_id
 
-        outbox_str = json.dumps(out_packets, ensure_ascii=False) if out_packets else ""
-        raw_in = _sync_zumi_signals_pg(
-            sala_b,
-            pid_b,
-            nombre_b,
-            es_mod_real,
-            outbox_json=outbox_str,
-        )
-
-        last_id = int(st.session_state.get(lid_key_b, 0) or 0)
-        in_msgs = []
-        new_last_id = last_id
-        for m in raw_in:
-            sid = int(m.get("_sig_id", 0) or 0)
-            if sid > last_id:
-                if sid > new_last_id:
-                    new_last_id = sid
-                in_msgs.append(m)
-        if new_last_id > last_id:
-            st.session_state[lid_key_b] = new_last_id
-
-        import html as _html
-
-        payload_json = json.dumps(in_msgs, ensure_ascii=False)
-        st.markdown(
-            f'<div id="zumi-pg-in" data-msgs="{_html.escape(payload_json)}" style="display:none;"></div>',
-            unsafe_allow_html=True,
-        )
+        if rows_in:
+            batch_js = json.dumps(rows_in).replace("</", "<\\/")
+            components.html(
+                f"""<script>
+                window.parent.document.querySelectorAll('iframe').forEach(f => {{
+                    try {{ f.contentWindow.postMessage({{ zumiBatch: {batch_js}, maxId: {new_max_id} }}, '*'); }} catch(e) {{}}
+                }});
+                </script>""",
+                height=0,
+            )
 
     _zumi_python_pg_bridge()
+
+
 
 
 def render_centro_zumi_cei(
