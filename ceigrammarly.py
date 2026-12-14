@@ -6139,15 +6139,31 @@ with col_logout:
         ).strip()
         usr_zumi_hdr = urllib.parse.quote(str(st.session_state.get("current_user") or "Participante CEI").strip())
         rol_zumi_hdr = urllib.parse.quote(str(st.session_state.get("user_role") or "Estudiante").strip())
-        zumi_ext_url = f"{zumi_ext_base}/?zumi_sala={urllib.parse.quote(sala_zumi_hdr)}&zumi_user={usr_zumi_hdr}&zumi_role={rol_zumi_hdr}"
+        zumi_query = f"?zumi_sala={urllib.parse.quote(sala_zumi_hdr)}&zumi_user={usr_zumi_hdr}&zumi_role={rol_zumi_hdr}"
+        zumi_ext_url = f"{zumi_ext_base}/{zumi_query}"
 
-        st.link_button(
-            "📹 ZUMI",
-            url=zumi_ext_url,
-            type="primary",
-            width="stretch",
-            help="Abrir ZUMI en ventana/app independiente dejando libre la App CEI",
+        zumi_host_only = zumi_ext_base.replace("https://", "").replace("http://", "")
+        zumi_pkg_name = str(st.secrets.get("ZUMI_ANDROID_PACKAGE") or "").strip()
+        pkg_clause = f"package={zumi_pkg_name};" if zumi_pkg_name else ""
+        zumi_intent_url = (
+            f"intent://{zumi_host_only}/{zumi_query}"
+            f"#Intent;scheme=https;action=android.intent.action.VIEW;{pkg_clause}"
+            f"S.browser_fallback_url={urllib.parse.quote(zumi_ext_url, safe='')};end"
         )
+
+        st.markdown(
+            f"""
+            <a id="btn_zumi_external_launcher" href="{zumi_ext_url}" target="_blank" rel="noopener noreferrer"
+               onclick="if(/Android/i.test(navigator.userAgent)){{ this.href='{zumi_intent_url}'; }}"
+               style="display:flex;align-items:center;justify-content:center;width:100%;padding:0.42rem 0.75rem;
+                      background-color:#1d4ed8;border:1px solid #1e40af;color:#ffffff;border-radius:0.5rem;
+                      font-weight:600;font-size:0.95rem;text-decoration:none;cursor:pointer;margin-top:0.25rem;">
+               📹 ZUMI
+            </a>
+            """,
+            unsafe_allow_html=True,
+        )
+
 
 
     if puede_ver_qr_hdr:
