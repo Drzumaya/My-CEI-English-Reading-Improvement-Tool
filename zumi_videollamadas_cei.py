@@ -1261,11 +1261,15 @@ def render_centro_zumi_cei(
     Permite crear aulas virtuales, unirse con un clic, compartir invitación y auditar asistencia.
     """
     q_u_ext = str(st.query_params.get("zumi_user") or "").strip()
-    q_r_ext = str(st.query_params.get("zumi_rol") or "").strip()
+    q_r_ext = str(st.query_params.get("zumi_role") or st.query_params.get("zumi_rol") or "").strip()
+    q_s_ext = str(st.query_params.get("zumi_sala") or "").strip()
+
     if q_u_ext:
         st.session_state["zumi_ext_user_persist"] = q_u_ext
     if q_r_ext:
         st.session_state["zumi_ext_rol_persist"] = q_r_ext
+    if q_s_ext and not st.session_state.get("zumi_sala_activa"):
+        st.session_state["zumi_sala_activa"] = q_s_ext
 
     if st.session_state.get("zumi_ext_user_persist"):
         usuario_actual = str(st.session_state["zumi_ext_user_persist"]).strip()
