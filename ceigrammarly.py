@@ -1916,6 +1916,7 @@ def stamp_and_save_transcript_pg(student_name: str, gb_data: dict, topic_filter:
 class AcademicPDF(FPDF):
     def __init__(self, folio_doc: str, cefr_doc: str, grado_doc: str, address_str: str):
         super().__init__()
+        self.set_margins(left=18, top=22, right=18)
         self.folio_doc = folio_doc
         self.cefr_doc = cefr_doc
         self.grado_doc = grado_doc
@@ -1923,6 +1924,7 @@ class AcademicPDF(FPDF):
 
     def header(self):
         self.set_y(10)
+        self.set_x(self.l_margin)
         self.set_font("Times", "B", 8.5)
         self.set_text_color(11, 37, 69)
         self.cell(self.epw * 0.65, 5, text=clean_pdf_text("CAREER ENGLISH INSTITUTE  |  APPLIED LINGUISTICS & DISCOURSE"), align="L")
@@ -1948,6 +1950,7 @@ class AcademicPDF(FPDF):
         self.line(self.l_margin, y_f, self.w - self.r_margin, y_f)
         self.ln(2)
 
+        self.set_x(self.l_margin)
         self.set_font("Times", "I", 8)
         self.set_text_color(90, 90, 90)
         self.cell(self.epw * 0.75, 4, text=clean_pdf_text("© 2026 CAREER ENGLISH INSTITUTE  |  Author: Jacob Zumaya Prianti  |  APA 7th Ed. Standard"), align="L")
@@ -1959,7 +1962,6 @@ class AcademicPDF(FPDF):
         self.set_font("Times", "", 7.5)
         self.set_text_color(110, 110, 110)
         self.cell(self.epw, 4, text=clean_pdf_text(self.address_str), align="C")
-
 
 
 def create_lesson_pdf(text: str, quiz_items=None, user_ans=None, score=None, speaking_eval=None) -> bytes:
@@ -1989,21 +1991,21 @@ def create_lesson_pdf(text: str, quiz_items=None, user_ans=None, score=None, spe
 
     pdf = AcademicPDF(folio_doc, cefr_doc, grado_doc, addr_doc)
     pdf.alias_nb_pages()
-    pdf.set_margins(left=18, top=22, right=18)
     pdf.set_auto_page_break(auto=True, margin=22)
     pdf.set_author("Jacob Zumaya Prianti")
     pdf.set_creator("Career English Institute - Academic Press")
     pdf.add_page()
 
-    # Portada / Membrete
+    # Portada / Membrete con ajuste automático dentro de márgenes
     y_box_start = pdf.get_y()
+    box_h = 46
     pdf.set_fill_color(244, 247, 251)
     pdf.set_draw_color(11, 37, 69)
     pdf.set_line_width(0.4)
-    pdf.rect(pdf.l_margin, y_box_start, pdf.epw, 42, style="FD")
+    pdf.rect(pdf.l_margin, y_box_start, pdf.epw, box_h, style="FD")
 
     pdf.set_fill_color(184, 134, 11)
-    pdf.rect(pdf.l_margin, y_box_start, 2.5, 42, style="F")
+    pdf.rect(pdf.l_margin, y_box_start, 2.5, box_h, style="F")
 
     logo_src = None
     perm_logo = load_permanent_logo()
@@ -2021,7 +2023,7 @@ def create_lesson_pdf(text: str, quiz_items=None, user_ans=None, score=None, spe
                 break
     if logo_src:
         try:
-            pdf.image(logo_src, x=pdf.l_margin + 6, y=y_box_start + 6, w=26)
+            pdf.image(logo_src, x=pdf.l_margin + 6, y=y_box_start + 8, w=26)
         except Exception:
             pass
 
@@ -2030,27 +2032,27 @@ def create_lesson_pdf(text: str, quiz_items=None, user_ans=None, score=None, spe
     pdf.set_xy(x_meta, y_box_start + 4)
     pdf.set_font("Times", "B", 13)
     pdf.set_text_color(11, 37, 69)
-    pdf.cell(w_meta, 6, text="CAREER ENGLISH INSTITUTE", new_x="LMARGIN", new_y="NEXT", align="L")
+    pdf.multi_cell(w_meta, 6, text="CAREER ENGLISH INSTITUTE", align="L")
 
     pdf.set_x(x_meta)
-    pdf.set_font("Times", "B", 9.5)
+    pdf.set_font("Times", "B", 9.0)
     pdf.set_text_color(184, 134, 11)
-    pdf.cell(w_meta, 5, text=clean_pdf_text(f"CEFR {cefr_doc}  |  {grado_doc.upper()}  |  ACADEMIC MONOGRAPH"), new_x="LMARGIN", new_y="NEXT", align="L")
+    pdf.multi_cell(w_meta, 4.8, text=clean_pdf_text(f"CEFR {cefr_doc}  |  {grado_doc.upper()}  |  ACADEMIC MONOGRAPH"), align="L")
 
     pdf.set_x(x_meta)
-    pdf.set_font("Times", "", 9)
+    pdf.set_font("Times", "", 8.8)
     pdf.set_text_color(40, 40, 40)
-    pdf.cell(w_meta, 5, text=clean_pdf_text("Author & Senior Applied Linguist: Jacob Zumaya Prianti"), new_x="LMARGIN", new_y="NEXT", align="L")
+    pdf.multi_cell(w_meta, 4.8, text=clean_pdf_text("Author & Senior Applied Linguist: Jacob Zumaya Prianti"), align="L")
 
     pdf.set_x(x_meta)
-    pdf.cell(w_meta, 5, text=clean_pdf_text(f"Student / Candidate: {usuario_doc} ({rol_doc})  |  Date: {fecha_doc}"), new_x="LMARGIN", new_y="NEXT", align="L")
+    pdf.multi_cell(w_meta, 4.8, text=clean_pdf_text(f"Student / Candidate: {usuario_doc} ({rol_doc})  |  Date: {fecha_doc}"), align="L")
 
     pdf.set_x(x_meta)
-    pdf.set_font("Times", "U", 8)
+    pdf.set_font("Times", "U", 7.8)
     pdf.set_text_color(11, 37, 69)
-    pdf.cell(w_meta, 5, text=clean_pdf_text(f"Digital Verification & Recovery: {link_doc}"), new_x="LMARGIN", new_y="NEXT", align="L", link=link_doc)
+    pdf.multi_cell(w_meta, 4.5, text=clean_pdf_text(f"Verification: {link_doc}"), align="L", link=link_doc)
 
-    pdf.set_y(y_box_start + 48)
+    pdf.set_y(y_box_start + box_h + 4)
 
     # Cuadro de desempeño
     try:
@@ -2074,17 +2076,18 @@ def create_lesson_pdf(text: str, quiz_items=None, user_ans=None, score=None, spe
         pdf.rect(pdf.l_margin, y_perf, 2.5, 13, style="F")
 
         pdf.set_xy(pdf.l_margin + 5, y_perf + 3)
-        pdf.set_font("Times", "B", 9.2)
+        pdf.set_font("Times", "B", 9.0)
         pdf.set_text_color(11, 37, 69)
         resumen_notas_txt = (
             f"Lesson Score: {nota_leccion_str}   |   "
-            f"Topic Avg ({topico_lec_pdf[:26]}): {nota_topico_str}   |   "
+            f"Topic Avg ({topico_lec_pdf[:24]}): {nota_topico_str}   |   "
             f"Overall Student Avg: {nota_general_str}"
         )
-        pdf.cell(pdf.epw - 8, 7, text=clean_pdf_text(resumen_notas_txt), new_x="LMARGIN", new_y="NEXT", align="C")
+        pdf.multi_cell(pdf.epw - 8, 6.5, text=clean_pdf_text(resumen_notas_txt), align="C")
         pdf.set_y(y_perf + 17)
     except Exception:
         pass
+
 # ==============================================================================
 # PARTE 6B: CUERPO, ILUSTRACIÓN, EXAMEN Y REPORTE ORAL EN PDF (create_lesson_pdf)
 # ==============================================================================
@@ -2359,20 +2362,23 @@ def create_official_gradebook_pdf(student_name: str, gb_data: dict, topic_filter
             self.cell(186, 4, clean_pdf_text(f"© 2026 CAREER ENGLISH INSTITUTE |Fundador CEI y Creador de 🎓 CEI ENGLISH LEARNING PLATFORM: Jacob Zumaya Prianti | APA 7th Ed. Standard | Page {self.page_no()}"), new_x="LMARGIN", new_y="NEXT", align="C")
             self.set_x(12)
             self.cell(186, 4, clean_pdf_text(addr_doc), new_x="LMARGIN", new_y="NEXT", align="C")
-
     pdf = GradebookPDF()
+    pdf.set_margins(12, 10, 12)
     pdf.set_auto_page_break(auto=True, margin=22)
     pdf.add_page()
 
-    pdf.set_font("Times", "B", 13)
+    pdf.set_x(12)
+    pdf.set_font("Times", "B", 12.5)
     pdf.set_text_color(20, 20, 20)
-    pdf.cell(0, 7, clean_pdf_text(f"OFFICIAL ACADEMIC TRANSCRIPT: {student_name.upper()}"), new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.multi_cell(186, 6.5, clean_pdf_text(f"OFFICIAL ACADEMIC TRANSCRIPT: {student_name.upper()}"), align="C")
+    pdf.set_x(12)
     pdf.set_font("Times", "B", 9.5)
     pdf.set_text_color(26, 42, 68)
-    pdf.cell(0, 5, clean_pdf_text(f"Transcript Folio: {folio_bol}   |   Generation Date: {fecha_gen}"), new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.multi_cell(186, 5, clean_pdf_text(f"Transcript Folio: {folio_bol}   |   Generation Date: {fecha_gen}"), align="C")
+    pdf.set_x(12)
     pdf.set_font("Times", "I", 9.5)
     pdf.set_text_color(60, 60, 60)
-    pdf.cell(0, 5, clean_pdf_text(f"Registration ID: {gb_data.get('matricula')}  |  CEFR Level: {gb_data.get('nivel_cefr')}  |  View: {topic_filter}"), new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.multi_cell(186, 5, clean_pdf_text(f"Registration ID: {gb_data.get('matricula')}  |  CEFR Level: {gb_data.get('nivel_cefr')}  |  View: {topic_filter}"), align="C")
     pdf.ln(3)
 
     # Resumen Ejecutivo de Promedios (5 columnas equilibradas = 186 mm)
@@ -2405,6 +2411,7 @@ def create_official_gradebook_pdf(student_name: str, gb_data: dict, topic_filter
     pdf.cell(96, 6.5, "Academic Requirement & Evaluation Metric", align="L")
     pdf.cell(28, 6.5, "Weight (%)", align="C", new_x="LMARGIN", new_y="NEXT")
     pdf.line(12, pdf.get_y(), 198, pdf.get_y())
+
 
     rubrica_filas = [
         ("1. Lesson Comprehension Quiz", "Multiple-choice grammar & reading comprehension assessment", "35%"),
