@@ -1220,14 +1220,32 @@ def save_best_speaking_pg(folio: str, score_pct: int):
         f_clean = f"CEI-{datetime.now(ZoneInfo('America/Hermosillo')).strftime('%Y%m%d-%H%M%S')}"
         st.session_state["current_folio"] = f_clean
 
+    usr_act = str(st.session_state.get("current_user") or "").strip()
+    tema_act = str(
+        st.session_state.get("selected_topic")
+        or st.session_state.get("custom_topic")
+        or "General Practice"
+    ).strip()
+    cefr_act = str(st.session_state.get("selected_cefr") or "B1").strip()
+
     try:
         score_val = max(0.0, min(100.0, float(score_pct)))
         eval_obj = st.session_state.get("speaking_eval_result")
         eval_json = json.dumps(eval_obj, ensure_ascii=False) if isinstance(eval_obj, dict) else "{}"
 
         with pg_session(dict_rows=True) as cur:
+            uid_val = None
+            if usr_act:
+                cur.execute(
+                    "SELECT id FROM users_padron WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s)) LIMIT 1;",
+                    (usr_act,),
+                )
+                u_rec = cur.fetchone()
+                if u_rec:
+                    uid_val = u_rec.get("id")
+
             cur.execute("""
-                SELECT folio, best_speaking_score
+                SELECT folio, best_speaking_score, user_id
                 FROM lessons_folios
                 WHERE UPPER(TRIM(folio)) = %s
                 LIMIT 1;
@@ -1239,20 +1257,22 @@ def save_best_speaking_pg(folio: str, score_pct: int):
                     UPDATE lessons_folios
                     SET best_speaking_score = GREATEST(COALESCE(best_speaking_score, -1), %s),
                         speaking_eval_json = COALESCE(%s::jsonb, speaking_eval_json),
+                        user_id = COALESCE(user_id, %s),
                         updated_at = NOW()
                     WHERE UPPER(TRIM(folio)) = %s;
-                """, (score_val, eval_json, f_clean))
+                """, (score_val, eval_json, uid_val, f_clean))
             else:
                 cur.execute("""
                     INSERT INTO lessons_folios (
-                        folio, best_speaking_score, speaking_eval_json, updated_at
+                        folio, user_id, tema, cefr_level, best_speaking_score, speaking_eval_json, updated_at
                     )
-                    VALUES (%s, %s, %s::jsonb, NOW())
+                    VALUES (%s, %s, %s, %s, %s, %s::jsonb, NOW())
                     ON CONFLICT (folio) DO UPDATE SET
                         best_speaking_score = GREATEST(COALESCE(lessons_folios.best_speaking_score, -1), EXCLUDED.best_speaking_score),
                         speaking_eval_json = COALESCE(EXCLUDED.speaking_eval_json, lessons_folios.speaking_eval_json),
+                        user_id = COALESCE(lessons_folios.user_id, EXCLUDED.user_id),
                         updated_at = NOW();
-                """, (f_clean, score_val, eval_json))
+                """, (f_clean, uid_val, tema_act, cefr_act, score_val, eval_json))
 
         try:
             load_lessons_history_pg.clear()
@@ -1261,7 +1281,6 @@ def save_best_speaking_pg(folio: str, score_pct: int):
             pass
     except Exception as _e_sp:
         st.warning(f"⚠️ No se pudo guardar la calificación de Speaking/Audio: {_e_sp}")
-
 
 
 
@@ -1498,23 +1517,26 @@ def fetch_student_gradebook_pg(target_usuario: str) -> dict:
                 LIMIT 1;
             """, (target_usuario.strip(),))
             u_row = cur.fetchone() or {}
+            uid_target = u_row.get("id")
 
-            cur.execute("""
-                SELECT
-                    f.folio,
-                    f.tema,
-                    f.cefr_level,
-                    f.best_quiz_score,
-                    COALESCE(f.best_speaking_score, -1) AS speaking_score,
-                    COALESCE(f.video_score_100, -1) AS video_score,
-                    COALESCE(f.summary_score_100, -1) AS summary_score,
-                    TO_CHAR(f.created_at AT TIME ZONE 'America/Hermosillo', 'YYYY-MM-DD HH24:MI') AS fecha
-                FROM lessons_folios f
-                JOIN users_padron u ON f.user_id = u.id
-                WHERE LOWER(TRIM(u.usuario)) = LOWER(TRIM(%s))
-                ORDER BY f.created_at DESC;
-            """, (target_usuario.strip(),))
-            rows = cur.fetchall()
+            if uid_target is not None:
+                cur.execute("""
+                    SELECT
+                        f.folio,
+                        f.tema,
+                        f.cefr_level,
+                        f.best_quiz_score,
+                        COALESCE(f.best_speaking_score, -1) AS speaking_score,
+                        COALESCE(f.video_score_100, -1) AS video_score,
+                        COALESCE(f.summary_score_100, -1) AS summary_score,
+                        TO_CHAR(f.created_at AT TIME ZONE 'America/Hermosillo', 'YYYY-MM-DD HH24:MI') AS fecha
+                    FROM lessons_folios f
+                    WHERE f.user_id = %s
+                    ORDER BY f.created_at DESC;
+                """, (uid_target,))
+                rows = cur.fetchall()
+            else:
+                rows = []
     except Exception:
         return default_res
 
@@ -1582,8 +1604,7 @@ def fetch_student_gradebook_pg(target_usuario: str) -> dict:
     default_res["video_avg"] = round(sum(v_vals) / len(v_vals), 2) if v_vals else 0.0
     default_res["summary_avg"] = round(sum(s_vals) / len(s_vals), 2) if s_vals else 0.0
     return default_res
-
-   
+  
 
     def _parse_quiz_pct(score_str: str) -> float | None:
         m = re.search(r"\((\d+(?:\.\d+)?)%\)", str(score_str or ""))
