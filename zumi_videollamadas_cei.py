@@ -1062,8 +1062,8 @@ def _render_sala_webrtc_zumi(
         if (peers[from]) {{ peers[from].close(); delete peers[from]; }}
       }}
     }}
-    const SB_URL = "{sb_url_z}";
-    const SB_KEY = "{sb_key_z}";
+    const SB_URL = (window.ZUMI_SB_URL || "{sb_url_z}").trim();
+    const SB_KEY = (window.ZUMI_SB_KEY || "{sb_key_z}").trim();
 
     async function flushOutbox() {{
       if (!SB_URL || !SB_KEY || outbox.length === 0) return;
@@ -1074,7 +1074,7 @@ def _render_sala_webrtc_zumi(
         payload_json: JSON.stringify(p)
       }}));
       try {{
-        await fetch(`${{SB_URL}}/rest/v1/cei_zumi_signals`, {{
+        const res = await fetch(`${{SB_URL}}/rest/v1/cei_zumi_signals`, {{
           method: "POST",
           headers: {{
             "apikey": SB_KEY,
@@ -1084,6 +1084,9 @@ def _render_sala_webrtc_zumi(
           }},
           body: JSON.stringify(batch)
         }});
+        if (!res.ok) {{
+          setConn(`⚠️ Envío Supabase ${{res.status}}`, "#b91c1c");
+        }}
       }} catch (e) {{
         outbox.unshift(...batch.map(b => JSON.parse(b.payload_json)));
       }}
@@ -1095,31 +1098,34 @@ def _render_sala_webrtc_zumi(
         return;
       }}
       try {{
-        let qUrl = `${{SB_URL}}/rest/v1/cei_zumi_signals?codigo_sala=eq.${{encodeURIComponent(ROOM_ID)}}&order=id.asc&limit=60`;
-        if (lastSigId > 0) {{
-          qUrl += `&id=gt.${{lastSigId}}`;
-        }} else {{
-          const sinceIso = new Date(Date.now() - 25000).toISOString();
-          qUrl += `&created_at=gte.${{encodeURIComponent(sinceIso)}}`;
-        }}
+        const qUrl = (lastSigId > 0)
+          ? `${{SB_URL}}/rest/v1/cei_zumi_signals?codigo_sala=eq.${{encodeURIComponent(ROOM_ID)}}&id=gt.${{lastSigId}}&order=id.asc&limit=50`
+          : `${{SB_URL}}/rest/v1/cei_zumi_signals?codigo_sala=eq.${{encodeURIComponent(ROOM_ID)}}&order=id.desc&limit=20`;
         const res = await fetch(qUrl, {{
           headers: {{
             "apikey": SB_KEY,
             "Authorization": `Bearer ${{SB_KEY}}`
           }}
         }});
-        if (!res.ok) return;
-        const rows = await res.json();
+        if (!res.ok) {{
+          setConn(`⚠️ Lectura Supabase ${{res.status}}`, "#b91c1c");
+          return;
+        }}
+        let rows = await res.json();
+        if (lastSigId === 0) rows = rows.reverse();
         for (const r of rows) {{
           if (r.id > lastSigId) lastSigId = r.id;
           if (r.sender_id === MY_ID) continue;
           if (r.target_id && r.target_id !== MY_ID) continue;
           try {{ await handleSignal(JSON.parse(r.payload_json)); }} catch (e) {{}}
         }}
-      }} catch (e) {{}}
+      }} catch (e) {{
+        setConn("⚠️ Error red Supabase", "#b91c1c");
+      }}
     }}
 
     setInterval(() => {{ flushOutbox(); pollInbox(); }}, 500);
+
 
     function toggleMic() {{
       micOn = !micOn;
