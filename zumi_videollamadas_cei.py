@@ -1062,29 +1062,65 @@ def _render_sala_webrtc_zumi(
         if (peers[from]) {{ peers[from].close(); delete peers[from]; }}
       }}
     }}
-    window.addEventListener("message", async (ev) => {{
-      if (ev.data && ev.data.zumiBatch) {{
-        if (ev.data.maxId && ev.data.maxId > lastSigId) lastSigId = ev.data.maxId;
-        for (const item of ev.data.zumiBatch) {{
-          try {{ await handleSignal(JSON.parse(item.json)); }} catch (e) {{}}
-        }}
-      }}
-    }});
+    const SB_URL = "{sb_url_z}";
+    const SB_KEY = "{sb_key_z}";
 
-    setInterval(() => {{
+    async function flushOutbox() {{
+      if (!SB_URL || !SB_KEY || outbox.length === 0) return;
+      const batch = outbox.splice(0, 25).map(p => ({{
+        codigo_sala: ROOM_ID,
+        sender_id: MY_ID,
+        target_id: String(p.to || ""),
+        payload_json: JSON.stringify(p)
+      }}));
       try {{
-        if (outbox.length > 0) {{
-          const busInp = window.parent.document.querySelector('input[aria-label="zumi_bus"]');
-          if (busInp) {{
-            const payload = JSON.stringify({{ tx: outbox.splice(0, 25), lid: lastSigId }});
-            const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-            nativeSetter.call(busInp, payload);
-            busInp.dispatchEvent(new Event("input", {{ bubbles: true }}));
-            busInp.dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }}));
+        await fetch(`${{SB_URL}}/rest/v1/cei_zumi_signals`, {{
+          method: "POST",
+          headers: {{
+            "apikey": SB_KEY,
+            "Authorization": `Bearer ${{SB_KEY}}`,
+            "Content-Type": "application/json",
+            "Prefer": "return=minimal"
+          }},
+          body: JSON.stringify(batch)
+        }});
+      }} catch (e) {{
+        outbox.unshift(...batch.map(b => JSON.parse(b.payload_json)));
+      }}
+    }}
+
+    async function pollInbox() {{
+      if (!SB_URL || !SB_KEY) {{
+        setConn("⚠️ Falta SUPABASE_URL / SUPABASE_KEY en Secrets", "#b91c1c");
+        return;
+      }}
+      try {{
+        let qUrl = `${{SB_URL}}/rest/v1/cei_zumi_signals?codigo_sala=eq.${{encodeURIComponent(ROOM_ID)}}&order=id.asc&limit=60`;
+        if (lastSigId > 0) {{
+          qUrl += `&id=gt.${{lastSigId}}`;
+        }} else {{
+          const sinceIso = new Date(Date.now() - 25000).toISOString();
+          qUrl += `&created_at=gte.${{encodeURIComponent(sinceIso)}}`;
+        }}
+        const res = await fetch(qUrl, {{
+          headers: {{
+            "apikey": SB_KEY,
+            "Authorization": `Bearer ${{SB_KEY}}`
           }}
+        }});
+        if (!res.ok) return;
+        const rows = await res.json();
+        for (const r of rows) {{
+          if (r.id > lastSigId) lastSigId = r.id;
+          if (r.sender_id === MY_ID) continue;
+          if (r.target_id && r.target_id !== MY_ID) continue;
+          try {{ await handleSignal(JSON.parse(r.payload_json)); }} catch (e) {{}}
         }}
       }} catch (e) {{}}
-    }}, 450);
+    }}
+
+    setInterval(() => {{ flushOutbox(); pollInbox(); }}, 500);
+
 
 
     function toggleMic() {{
