@@ -1253,52 +1253,8 @@ def _render_sala_webrtc_zumi(
         unsafe_allow_html=True,
     )
 
+    _zumi_pg_bridge_sync(sala_clean, "__init__", "", 0)
     components.html(zumi_html, height=altura_px + 12, scrolling=False)
-
-    bus_key = f"zumi_bus_state_{my_peer_id}"
-    last_tx_hash_key = f"zumi_last_tx_hash_{my_peer_id}"
-
-    @st.fragment(run_every=1.0)
-    def _zumi_python_pg_bridge():
-        raw_bus = st.text_input("zumi_bus", key=bus_key, label_visibility="collapsed")
-        tx_json_send = ""
-        lid_req = int(st.session_state.get(last_id_key, 0))
-
-        if raw_bus:
-            tx_h = hashlib.sha256(raw_bus.encode("utf-8", errors="ignore")).hexdigest()
-            if tx_h != st.session_state.get(last_tx_hash_key):
-                st.session_state[last_tx_hash_key] = tx_h
-                try:
-                    parsed_bus = json.loads(raw_bus)
-                    if isinstance(parsed_bus, dict):
-                        tx_list = parsed_bus.get("tx") or []
-                        if tx_list:
-                            tx_json_send = json.dumps(tx_list)
-                        if parsed_bus.get("lid"):
-                            lid_req = max(lid_req, int(parsed_bus["lid"]))
-                except Exception:
-                    pass
-
-        rows_in, new_max_id, status_txt = _zumi_pg_bridge_sync(
-            sala_clean=sala_clean,
-            my_peer_id=my_peer_id,
-            outbox_json=tx_json_send,
-            last_id=lid_req,
-        )
-        st.session_state[last_id_key] = new_max_id
-
-        if rows_in:
-            batch_js = json.dumps(rows_in).replace("</", "<\\/")
-            components.html(
-                f"""<script>
-                window.parent.document.querySelectorAll('iframe').forEach(f => {{
-                    try {{ f.contentWindow.postMessage({{ zumiBatch: {batch_js}, maxId: {new_max_id} }}, '*'); }} catch(e) {{}}
-                }});
-                </script>""",
-                height=0,
-            )
-
-    _zumi_python_pg_bridge()
 
 
 def render_centro_zumi_cei(
