@@ -6119,6 +6119,10 @@ with col_title:
         + f"  •  🏷️ **Tipo:** **{rol_hdr_mostrar}**"
     )
    
+    
+    mostrar_qr_hdr_now = bool(is_owner or can("Mostrar_QR_App_Header"))
+    if mostrar_qr_hdr_now:
+        
     puede_ver_zumi_hdr = is_owner or can("Ver_Boton_ZUMI")
     if puede_ver_zumi_hdr:
         zumi_ext_base = str(
