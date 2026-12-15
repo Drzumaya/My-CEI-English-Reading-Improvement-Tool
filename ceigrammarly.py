@@ -6118,11 +6118,14 @@ with col_title:
         + (f"  •  🆔 **Matrícula:** `{mat_hdr_mostrar}`" if mat_hdr_mostrar else "")
         + f"  •  🏷️ **Tipo:** **{rol_hdr_mostrar}**"
     )
-   
-    
-    mostrar_qr_hdr_now = bool(is_owner or can("Mostrar_QR_App_Header"))
-    if mostrar_qr_hdr_now:
-        
+
+with col_logout:
+    if st.button("🚪 Salir", type="secondary", width="stretch", key="btn_top_logout_clean"):
+        for k_out in list(st.session_state.keys()):
+            del st.session_state[k_out]
+        st.query_params.clear()
+        st.rerun()
+
     puede_ver_zumi_hdr = is_owner or can("Ver_Boton_ZUMI")
     if puede_ver_zumi_hdr:
         zumi_ext_base = str(
@@ -6167,6 +6170,33 @@ with col_title:
                 type="primary",
                 width="stretch",
                 help="Abrir ZUMI CEI en nueva ventana dejando libre CEI English",
+            )
+
+    mostrar_qr_hdr_now = bool(is_owner or can("Mostrar_QR_App_Header"))
+    if mostrar_qr_hdr_now:
+        with st.popover("📲 App", width="stretch"):
+            url_web_hdr = get_cei_qr_link("web")
+            url_apk_hdr = str(get_cei_qr_link("apk_est") or "").strip()
+            apk_fname_hdr = "CEI_English.apk"
+            qr_png_fname = "QR_CEI_English.png"
+            buf_qr_hdr = io.BytesIO()
+            qrcode.make(url_web_hdr).save(buf_qr_hdr, format="PNG")
+            qa_bytes_hdr = buf_qr_hdr.getvalue()
+            st.image(qa_bytes_hdr, width="stretch", caption="Escanea para abrir CEI")
+            if url_apk_hdr.startswith("http"):
+                st.link_button(
+                    f"📥 {apk_fname_hdr}",
+                    url=url_apk_hdr,
+                    type="secondary",
+                    width="stretch"
+                )
+            st.download_button(
+                "⬇️ PNG",
+                data=qa_bytes_hdr,
+                file_name=qr_png_fname,
+                mime="image/png",
+                width="stretch",
+                key="btn_dl_hdr_qr_app"
             )
 
 
