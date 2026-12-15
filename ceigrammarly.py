@@ -6119,13 +6119,6 @@ with col_title:
         + f"  •  🏷️ **Tipo:** **{rol_hdr_mostrar}**"
     )
    
-with col_logout:
-    if st.button("🚪 Salir", type="secondary", width="stretch", key="btn_top_logout_clean"):
-        for k_out in list(st.session_state.keys()):
-            del st.session_state[k_out]
-        st.query_params.clear()
-        st.rerun()
-
     puede_ver_zumi_hdr = is_owner or can("Ver_Boton_ZUMI")
     if puede_ver_zumi_hdr:
         zumi_ext_base = str(
@@ -6171,7 +6164,6 @@ with col_logout:
                 width="stretch",
                 help="Abrir ZUMI CEI en nueva ventana dejando libre CEI English",
             )
-
 
 
         if mostrar_qr_hdr_now:
