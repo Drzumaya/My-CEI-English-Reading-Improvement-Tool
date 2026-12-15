@@ -59,14 +59,31 @@ st.markdown(
     div[data-testid="stStatusWidget"] {visibility: hidden !important; display: none !important;}
     .stAppDeployButton, button[kind="header"], [data-testid="manage-app-button"] {display: none !important;}
     footer {visibility: hidden !important; display: none !important;}
-    .block-container {
-        padding-top: calc(0.75rem + env(safe-area-inset-top)) !important;
+
+    /* Subir el logo y contenido al tope eliminando márgenes superiores y bloques vacíos */
+    .block-container,
+    .stMainBlockContainer,
+    [data-testid="stAppViewBlockContainer"] {
+        padding-top: calc(0.25rem + env(safe-area-inset-top)) !important;
         padding-bottom: calc(1.2rem + env(safe-area-inset-bottom)) !important;
+        margin-top: 0 !important;
+    }
+    div[data-testid="stVerticalBlock"] > div.element-container:has(iframe[height="0"]),
+    div[data-testid="stVerticalBlock"] > div[data-testid="stElementContainer"]:has(iframe[height="0"]),
+    div[data-testid="stVerticalBlock"] > div.element-container:has(> div.stMarkdown style:only-child),
+    div[data-testid="stVerticalBlock"] > div[data-testid="stElementContainer"]:has(> div.stMarkdown style:only-child),
+    div[data-testid="stVerticalBlock"] > div.element-container:empty,
+    div[data-testid="stVerticalBlock"] > div[data-testid="stElementContainer"]:empty {
+        display: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        height: 0 !important;
     }
     </style>
     """,
     unsafe_allow_html=True
 )
+
 
 
 
