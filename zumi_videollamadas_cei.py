@@ -391,8 +391,10 @@ def _zumi_pg_bridge_sync(sala_clean: str, my_peer_id: str, outbox_json: str, las
                 )
                 """
             )
-            cur.execute(
-                "CREATE INDEX IF NOT EXISTS idx_cei_zumi_sig_sala_id ON cei_zumi_signals (codigo_sala, id);"
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_cei_zumi_sig_sala_id ON cei_zumi_signals (codigo_sala, id);"
+            cur.execute("ALTER TABLE cei_zumi_signals DISABLE ROW LEVEL SECURITY;")
+            cur.execute("GRANT ALL ON TABLE cei_zumi_signals TO anon, authenticated, service_role;")
+            cur.execute("GRANT USAGE, SELECT ON SEQUENCE cei_zumi_signals_id_seq TO anon, authenticated, service_role;")
             )
             if outbox_json:
                 try:
