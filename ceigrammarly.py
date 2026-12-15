@@ -86,10 +86,9 @@ st.markdown(
 
 
 
-
 if hasattr(st, "iframe"):
     components.html = lambda html_str, height=None, scrolling=False, width=None: st.iframe(
-        html_str, height=height or 150, width=width or "stretch"
+        html_str, height=(150 if height is None else max(1, int(height))), width=width or "stretch"
     )
 from streamlit_js_eval import streamlit_js_eval
 
@@ -6272,18 +6271,20 @@ with col_logout:
                 }}
                 </script>
             """
-if hasattr(st, "iframe"):
-    components.html = lambda html_str, height=None, scrolling=False, width=None: st.iframe(
-        html_str, height=(150 if height is None else max(1, int(height))), width=width or "stretch"
-    )
+        zumi_ext_url = (
+            f"{zumi_ext_base}/?zumi_sala={urllib.parse.quote(sala_zumi_hdr)}"
+            f"&zumi_user={usr_zumi_hdr}&zumi_role={rol_zumi_hdr}"
+        )
+
+        st.link_button(
+            "📹 ZUMI",
+            url=zumi_ext_url,
+            type="primary",
+            width="stretch",
+            help="Abrir ZUMI CEI — Aula Virtual en Vivo",
+        )
 
 
-            st.link_button(
-                "📲 Página de Descarga",
-                url=url_install_hdr,
-                type="primary",
-                width="stretch"
-            )
             if url_apk_hdr.startswith("http"):
                 st.link_button(
                     f"📥 {apk_fname_hdr}",
