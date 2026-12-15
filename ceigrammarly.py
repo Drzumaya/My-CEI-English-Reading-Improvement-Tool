@@ -6276,7 +6276,7 @@ with col_logout:
             qrcode.make(url_install_hdr).save(buf_qh, format="PNG")
             qa_bytes_hdr = buf_qh.getvalue()
             qh_b64 = base64.b64encode(qa_bytes_hdr).decode("utf-8")
-
+ 
             qr_modal_html = f"""
                 <div style="text-align:center; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:6px; font-family:-apple-system, BlinkMacSystemFont, sans-serif;">
                     <img src="data:image/png;base64,{qh_b64}"
