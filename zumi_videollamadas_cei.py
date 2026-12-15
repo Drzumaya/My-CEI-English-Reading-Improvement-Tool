@@ -1211,58 +1211,60 @@ def _render_sala_webrtc_zumi(
   </script>
 </body>
 </html>"""
-    import streamlit.components.v1 as _st_v1_zumi
+    zumi_patch_js = f"""
+    <script>
+      window.ZUMI_SB_URL = {json.dumps(sb_url_z)};
+      window.ZUMI_SB_KEY = {json.dumps(sb_key_z)};
 
-    q_usr_z = str(st.query_params.get("zumi_user") or nombre_participante or "Participante CEI").strip()
-    q_rol_z = str(st.query_params.get("zumi_role") or st.query_params.get("zumi_rol") or "").strip()
-    q_sal_z = str(sala_clean or st.session_state.get("zumi_sala_activa") or "CEI-ZUMI-GENERAL-01").strip()
-
-    es_mod_z = es_moderador or (q_rol_z.lower() in ["owner", "propietario", "docente", "teacher", "admin", "administrador"])
-    badge_rol_z = "🎓 Docente / Anfitrión CEI" if es_mod_z else (f"👤 {q_rol_z}" if q_rol_z else "👤 Estudiante CEI")
-    invite_btn_z = (
-        '<button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>'
-        if es_mod_z
-        else ""
-    )
-
-    sb_url_z = str(st.secrets.get("SUPABASE_URL") or "").strip().rstrip("/")
-    if not sb_url_z:
-        _db_u_z = str(st.secrets.get("DATABASE_URL") or st.secrets.get("POSTGRES_URL") or "")
-        _m_ref = re.search(r"postgres\.([a-z0-9]{15,30})", _db_u_z) or re.search(r"db\.([a-z0-9]{15,30})\.supabase\.co", _db_u_z)
-        if _m_ref:
-            sb_url_z = f"https://{_m_ref.group(1)}.supabase.co"
-
-    sb_key_z = str(
-        st.secrets.get("SUPABASE_KEY")
-        or st.secrets.get("SUPABASE_ANON_KEY")
-        or st.secrets.get("SUPABASE_SERVICE_ROLE_KEY")
-        or ""
-    ).strip()
-
-    # Convertir llaves dobles {{ / }} a llaves simples de JS/CSS e inyectar todas las variables
-    zumi_html = zumi_html.replace("{{", "{").replace("}}", "}")
-    reemplazos_z = {
-        "__SALA_ID__": html_lib.escape(q_sal_z),
-        "__BADGE_ROL__": html_lib.escape(badge_rol_z),
-        "__MY_NAME__": html_lib.escape(q_usr_z),
-        "__MY_ID__": html_lib.escape(my_peer_id),
-        "__IS_HOST__": "true" if es_mod_z else "false",
-        "__HOST_CLASS__": "host" if es_mod_z else "",
-        "__INVITE_BTN__": invite_btn_z,
-        "{sala_clean}": html_lib.escape(q_sal_z),
-        "{my_peer_id}": html_lib.escape(my_peer_id),
-        "{user_esc}": html_lib.escape(q_usr_z, quote=True),
-        "{is_host_js}": "true" if es_mod_z else "false",
-        "{invite_url_esc}": html_lib.escape(f"{base_app}/?zumi_sala={q_sal_z}", quote=True),
-        "{ice_servers_json}": json.dumps(_obtener_ice_servers_cloudflare()).replace("</", "<\\/"),
-        "{sb_url_z}": sb_url_z,
-        "{sb_key_z}": sb_key_z,
-    }
-    for _k_z, _v_z in reemplazos_z.items():
-        zumi_html = zumi_html.replace(_k_z, _v_z)
+      window.addEventListener("DOMContentLoaded", () => {{
+        const zmain = document.querySelector(".zmain") || document.body;
+        if (!document.getElementById("sideChat")) {{
+          const sc = document.createElement("div");
+          sc.id = "sideChat";
+          sc.className = "zside";
+          sc.style.cssText = "width:275px;flex-shrink:0;background:#1e293b;border-left:2px solid #38bdf8;padding:10px;display:none;flex-direction:column;gap:8px;";
+          sc.innerHTML = `<div style="font-weight:800;font-size:13px;color:#38bdf8;">💬 Chat en Vivo</div>
+            <div id="chatFeed" style="flex:1;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:8px;overflow-y:auto;font-size:12px;display:flex;flex-direction:column;gap:6px;"><div style="color:#94a3b8;">Sala lista.</div></div>
+            <div style="display:flex;gap:5px;"><input id="chatInput" type="text" placeholder="Escribe..." style="flex:1;padding:6px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:12px;" onkeydown="if(event.key==='Enter')sendChat()"><button type="button" class="zbtn on" onclick="sendChat()">Enviar</button></div>`;
+          zmain.appendChild(sc);
+        }}
+        if (!document.getElementById("sideBoard")) {{
+          const sb = document.createElement("div");
+          sb.id = "sideBoard";
+          sb.className = "zside";
+          sb.style.cssText = "width:275px;flex-shrink:0;background:#1e293b;border-left:2px solid #38bdf8;padding:10px;display:none;flex-direction:column;gap:8px;";
+          sb.innerHTML = `<div style="font-weight:800;font-size:13px;color:#38bdf8;">📝 Pizarra en Vivo</div>
+            <textarea id="zumiNotes" placeholder="Vocabulario o notas..." style="flex:1;width:100%;background:#0f172a;color:#f8fafc;border:1px solid #475569;border-radius:8px;padding:8px;font-size:13px;resize:none;"></textarea>
+            <button type="button" class="zbtn" onclick="copyNotes()">📋 Copiar Notas</button>`;
+          zmain.appendChild(sb);
+        }}
+        if (!document.getElementById("shareOverlay")) {{
+          const ov = document.createElement("div");
+          ov.id = "shareOverlay";
+          ov.style.cssText = "position:fixed;inset:0;background:rgba(9,13,22,0.86);display:none;flex-direction:column;justify-content:flex-end;align-items:center;z-index:9999;padding:14px;";
+          ov.onclick = (e) => {{ if (e.target === ov) ov.style.display = "none"; }};
+          ov.innerHTML = `<div style="width:100%;max-width:760px;background:#1e293b;border:1.5px solid #38bdf8;border-radius:16px;padding:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span style="font-weight:800;font-size:13px;color:#38bdf8;">🖥️ Elige ventana o recurso a compartir</span>
+              <button type="button" class="zbtn" onclick="document.getElementById('shareOverlay').style.display='none'">✖️</button>
+            </div>
+            <div style="display:flex;gap:10px;overflow-x:auto;padding:6px 2px;">
+              <div class="scard" onclick="startSurface('window')"><div style="font-size:26px;">🪟</div><b>Ventana Abierta</b></div>
+              <div class="scard" onclick="startSurface('browser')"><div style="font-size:26px;">🌐</div><b>Pestaña Web</b></div>
+              <div class="scard" onclick="startSurface('monitor')"><div style="font-size:26px;">🖥️</div><b>Pantalla Completa</b></div>
+              <div class="scard" onclick="document.getElementById('shareOverlay').style.display='none';togglePanel('sideBoard','btnBoard')"><div style="font-size:26px;">📝</div><b>Pizarra</b></div>
+              <div class="scard" onclick="flipCam()"><div style="font-size:26px;">🔄</div><b>Cambiar Cámara</b></div>
+            </div></div>`;
+          document.body.appendChild(ov);
+        }}
+      }});
+    </script>
+    """
+    zumi_html = zumi_html.replace("</head>", zumi_patch_js + "\n</head>")
 
     _zumi_pg_bridge_sync(q_sal_z, "__init__", "", 0)
     _st_v1_zumi.html(zumi_html, height=altura_px + 12, scrolling=False)
+
 
 
 
