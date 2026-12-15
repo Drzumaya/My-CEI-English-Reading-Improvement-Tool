@@ -6175,8 +6175,17 @@ with col_logout:
     mostrar_qr_hdr_now = bool(is_owner or can("Mostrar_QR_App_Header"))
     if mostrar_qr_hdr_now:
         with st.popover("📲 App", width="stretch"):
-            url_web_hdr = get_cei_qr_link("web")
-            url_apk_hdr = str(get_cei_qr_link("apk_est") or "").strip()
+            _fn_qr_hdr = globals().get("get_cei_qr_link")
+            url_web_hdr = (
+                _fn_qr_hdr("web")
+                if callable(_fn_qr_hdr)
+                else str(st.secrets.get("PUBLIC_APP_URL") or ("https://" + "myceigrammarly.streamlit.app")).strip()
+            )
+            url_apk_hdr = str(
+                _fn_qr_hdr("apk_est")
+                if callable(_fn_qr_hdr)
+                else (st.secrets.get("ESTUDIANTE_APK_DIRECT_URL") or "")
+            ).strip()
             apk_fname_hdr = "CEI_English.apk"
             qr_png_fname = "QR_CEI_English.png"
             buf_qr_hdr = io.BytesIO()
