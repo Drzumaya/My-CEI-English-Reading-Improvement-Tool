@@ -6309,46 +6309,6 @@ with col_logout:
                 }}
                 </script>
             """
-        zumi_ext_url = (
-            f"{zumi_ext_base}/?zumi_sala={urllib.parse.quote(sala_zumi_hdr)}"
-            f"&zumi_user={usr_zumi_hdr}&zumi_role={rol_zumi_hdr}"
-        )
-
-        st.link_button(
-            "📹 ZUMI",
-            url=zumi_ext_url,
-            type="primary",
-            width="stretch",
-            help="Abrir ZUMI CEI — Aula Virtual en Vivo",
-        )
-
-    if is_owner or can("Mostrar_QR_App_Header"):
-        with st.popover("📲 App", width="stretch"):
-            url_web_hdr = get_cei_qr_link("web")
-            url_apk_hdr = str(get_cei_qr_link("apk_est") or "").strip()
-            apk_fname_hdr = "CEI_English.apk"
-            qr_png_fname = "QR_CEI_English.png"
-            buf_qr_hdr = io.BytesIO()
-            qrcode.make(url_web_hdr).save(buf_qr_hdr, format="PNG")
-            qa_bytes_hdr = buf_qr_hdr.getvalue()
-            st.image(qa_bytes_hdr, width="stretch", caption="Escanea para abrir CEI")
-            if url_apk_hdr.startswith("http"):
-                st.link_button(
-                    f"📥 {apk_fname_hdr}",
-                    url=url_apk_hdr,
-                    type="secondary",
-                    width="stretch"
-                )
-            st.download_button(
-                "⬇️ PNG",
-                data=qa_bytes_hdr,
-                file_name=qr_png_fname,
-                mime="image/png",
-                width="stretch",
-                key="btn_dl_hdr_qr_app"
-            )
-
-
 
 es_docente_rol = (curr_r_clean in ["teacher", "docente"]) or can("Ver_Portal_Docente")
 es_admin_o_staff = is_owner or can("Ver_Panel_Admin") or (curr_r_clean in ["admin", "administrador", "propietario", "owner"])
