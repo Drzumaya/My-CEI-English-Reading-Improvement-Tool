@@ -6272,10 +6272,11 @@ with col_logout:
                 }}
                 </script>
             """
-            if hasattr(st, "iframe"):
-                st.iframe(qr_modal_html, height=138)
-            else:
-                components.html(qr_modal_html, height=138)
+if hasattr(st, "iframe"):
+    components.html = lambda html_str, height=None, scrolling=False, width=None: st.iframe(
+        html_str, height=(150 if height is None else max(1, int(height))), width=width or "stretch"
+    )
+
 
             st.link_button(
                 "📲 Página de Descarga",
