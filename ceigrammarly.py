@@ -6145,13 +6145,32 @@ with col_logout:
             f"&zumi_user={usr_zumi_hdr}&zumi_role={rol_zumi_hdr}"
         )
 
-        st.link_button(
-            "📹 ZUMI",
-            url=zumi_ext_url,
-            type="primary",
-            width="stretch",
-            help="Abrir ZUMI CEI — Aula Virtual en Vivo",
-        )
+        try:
+            ua_str_hdr = str(st.context.headers.get("User-Agent") or "").lower()
+        except Exception:
+            ua_str_hdr = ""
+
+        if "android" in ua_str_hdr:
+            with st.popover("📹 ZUMI", type="primary", width="stretch"):
+                st.link_button(
+                    "🚀 Abrir ZUMI CEI ahora",
+                    url=zumi_ext_url,
+                    type="primary",
+                    width="stretch",
+                )
+                st.caption(
+                    "📱 **Para compartir tu pantalla de CEI English:** Si ZUMI abre encima, pulsa **⋮ → Abrir en ZUMI CEI / Chrome** "
+                    "(o abre tu app instalada **ZUMI CEI** en pantalla dividida) y presiona **🖥️ Pantalla**."
+                )
+                st.code(zumi_ext_url, language="text")
+        else:
+            st.link_button(
+                "📹 ZUMI",
+                url=zumi_ext_url,
+                type="primary",
+                width="stretch",
+                help="Abrir ZUMI CEI en nueva ventana dejando libre CEI English",
+            )
 
 
 
