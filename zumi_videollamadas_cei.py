@@ -1211,6 +1211,55 @@ def _render_sala_webrtc_zumi(
   </script>
 </body>
 </html>"""
+    import streamlit.components.v1 as _st_v1_zumi
+
+    q_usr_z = str(st.query_params.get("zumi_user") or nombre_participante or "Participante CEI").strip()
+    q_rol_z = str(st.query_params.get("zumi_role") or st.query_params.get("zumi_rol") or "").strip()
+    q_sal_z = str(sala_clean or st.session_state.get("zumi_sala_activa") or "CEI-ZUMI-GENERAL-01").strip()
+
+    es_mod_z = es_moderador or (q_rol_z.lower() in ["owner", "propietario", "docente", "teacher", "admin", "administrador"])
+    badge_rol_z = "🎓 Docente / Anfitrión CEI" if es_mod_z else (f"👤 {q_rol_z}" if q_rol_z else "👤 Estudiante CEI")
+    invite_btn_z = (
+        '<button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>'
+        if es_mod_z
+        else ""
+    )
+
+    sb_url_z = str(st.secrets.get("SUPABASE_URL") or "").strip().rstrip("/")
+    if not sb_url_z:
+        _db_u_z = str(st.secrets.get("DATABASE_URL") or st.secrets.get("POSTGRES_URL") or "")
+        _m_ref = re.search(r"postgres\.([a-z0-9]{15,30})", _db_u_z) or re.search(r"db\.([a-z0-9]{15,30})\.supabase\.co", _db_u_z)
+        if _m_ref:
+            sb_url_z = f"https://{_m_ref.group(1)}.supabase.co"
+
+    sb_key_z = str(
+        st.secrets.get("SUPABASE_KEY")
+        or st.secrets.get("SUPABASE_ANON_KEY")
+        or st.secrets.get("SUPABASE_SERVICE_ROLE_KEY")
+        or ""
+    ).strip()
+
+    zumi_html = zumi_html.replace("{{", "{").replace("}}", "}")
+    reemplazos_z = {
+        "__SALA_ID__": html_lib.escape(q_sal_z),
+        "__BADGE_ROL__": html_lib.escape(badge_rol_z),
+        "__MY_NAME__": html_lib.escape(q_usr_z),
+        "__MY_ID__": html_lib.escape(my_peer_id),
+        "__IS_HOST__": "true" if es_mod_z else "false",
+        "__HOST_CLASS__": "host" if es_mod_z else "",
+        "__INVITE_BTN__": invite_btn_z,
+        "{sala_clean}": html_lib.escape(q_sal_z),
+        "{my_peer_id}": html_lib.escape(my_peer_id),
+        "{user_esc}": html_lib.escape(q_usr_z, quote=True),
+        "{is_host_js}": "true" if es_mod_z else "false",
+        "{invite_url_esc}": html_lib.escape(f"{base_app}/?zumi_sala={q_sal_z}", quote=True),
+        "{ice_servers_json}": json.dumps(_obtener_ice_servers_cloudflare()).replace("</", "<\\/"),
+        "{sb_url_z}": sb_url_z,
+        "{sb_key_z}": sb_key_z,
+    }
+    for _k_z, _v_z in reemplazos_z.items():
+        zumi_html = zumi_html.replace(_k_z, _v_z)
+
     zumi_patch_js = f"""
     <script>
       window.ZUMI_SB_URL = {json.dumps(sb_url_z)};
@@ -1266,8 +1315,6 @@ def _render_sala_webrtc_zumi(
     _st_v1_zumi.html(zumi_html, height=altura_px + 12, scrolling=False)
 
 
-
-
 def render_centro_zumi_cei(
     usuario_actual: str,
     rol_actual: str = "Estudiante",
@@ -1278,6 +1325,7 @@ def render_centro_zumi_cei(
     Interfaz Principal de ZUMI (Videollamadas Oficiales de Career English Institute).
     Permite crear aulas virtuales, unirse con un clic, compartir invitación y auditar asistencia.
     """
+
     q_u_ext = str(st.query_params.get("zumi_user") or "").strip()
     q_r_ext = str(st.query_params.get("zumi_role") or st.query_params.get("zumi_rol") or "").strip()
     q_s_ext = str(st.query_params.get("zumi_sala") or "").strip()
