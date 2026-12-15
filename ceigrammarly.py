@@ -6174,13 +6174,6 @@ with col_logout:
 
 
 
-    if puede_ver_qr_hdr:
-        mostrar_qr_hdr_now = st.toggle(
-            "📲 QR Apps",
-            value=False,
-            key="tgl_header_qr_app_visible",
-            help="Muestra u oculta los QR oficiales para descargar las Apps Android de Estudiantes, Docentes, Socios y ZUMI"
-        )
         if mostrar_qr_hdr_now:
             app_qr_choice = st.radio(
                 "App a proyectar:",
