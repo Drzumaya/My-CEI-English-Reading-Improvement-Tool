@@ -954,7 +954,7 @@ def _render_sala_webrtc_zumi(
         const lv = document.getElementById("localVideo");
         lv.srcObject = localStream;
         if (facingMode === "user") lv.classList.add("mirror"); else lv.classList.remove("mirror");
-        setConn("🟢 Cámara lista • Buscando aula...", "#059669");
+        setConn("🟢 Cámara lista • Estableciendo conexión...", "#0284c7");
         queueSig({{ type: "hello" }});
       }} catch (e) {{
         setConn("⚠️ Permite cámara y micrófono", "#b91c1c");
