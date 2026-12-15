@@ -9887,13 +9887,18 @@ if (is_owner or is_faculty_desktop or es_socio_afiliado or tiene_acceso_admin_po
                     if st.button("💾 Guardar Permisos del Tipo de Usuario", type="primary", key="btn_save_tipo_usuario_perms"):
                         try:
                             upsert_permission_profile_pg(clave_perfil_bd, nuevos_permisos_tipo)
+                            if clave_perfil_bd == "Estudiante":
+                                basico_sync = dict(PERMISSIONS_MATRIX.get("Basico") or DEFAULT_PERMISSIONS_MATRIX.get("Basico") or {})
+                                basico_sync["Ver_Boton_ZUMI"] = bool(nuevos_permisos_tipo.get("Ver_Boton_ZUMI", False))
+                                upsert_permission_profile_pg("Basico", basico_sync)
                             st.cache_data.clear()
-                            msg_ok_tp = f"✅ Cambios guardados: permisos del tipo **{tipo_sel_perm}** actualizados correctamente."
+                            msg_ok_tp = f"✅ Cambios guardados: permisos del tipo **{tipo_sel_perm}** actualizados correctamente en Supabase."
                             st.session_state["msg_permisos_tipo_guardado"] = msg_ok_tp
                             st.toast(msg_ok_tp, icon="✅")
                             st.rerun()
                         except Exception as e_tp:
                             st.error(f"Error al guardar permisos por tipo de usuario: {e_tp}")
+
 
 
 
