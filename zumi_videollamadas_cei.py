@@ -1121,8 +1121,6 @@ def _render_sala_webrtc_zumi(
 
     setInterval(() => {{ flushOutbox(); pollInbox(); }}, 500);
 
-
-
     function toggleMic() {{
       micOn = !micOn;
       if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = micOn);
@@ -1213,6 +1211,8 @@ def _render_sala_webrtc_zumi(
   </script>
 </body>
 </html>"""
+    import streamlit.components.v1 as _st_v1_zumi
+
     q_usr_z = str(st.query_params.get("zumi_user") or nombre_participante or "Participante CEI").strip()
     q_rol_z = str(st.query_params.get("zumi_role") or st.query_params.get("zumi_rol") or "").strip()
     q_sal_z = str(sala_clean or st.session_state.get("zumi_sala_activa") or "CEI-ZUMI-GENERAL-01").strip()
@@ -1225,19 +1225,43 @@ def _render_sala_webrtc_zumi(
         else ""
     )
 
-    zumi_html = (
-        zumi_html
-        .replace("__SALA_ID__", html_lib.escape(q_sal_z))
-        .replace("__BADGE_ROL__", html_lib.escape(badge_rol_z))
-        .replace("__MY_NAME__", html_lib.escape(q_usr_z))
-        .replace("__MY_ID__", html_lib.escape(my_peer_id))
-        .replace("__IS_HOST__", "true" if es_mod_z else "false")
-        .replace("__INVITE_BTN__", invite_btn_z)
-    )
+    sb_url_z = str(st.secrets.get("SUPABASE_URL") or "").strip().rstrip("/")
+    if not sb_url_z:
+        _db_u_z = str(st.secrets.get("DATABASE_URL") or st.secrets.get("POSTGRES_URL") or "")
+        _m_ref = re.search(r"postgres\.([a-z0-9]{15,30})", _db_u_z) or re.search(r"db\.([a-z0-9]{15,30})\.supabase\.co", _db_u_z)
+        if _m_ref:
+            sb_url_z = f"https://{_m_ref.group(1)}.supabase.co"
 
-    import streamlit.components.v1 as _st_v1_zumi
+    sb_key_z = str(
+        st.secrets.get("SUPABASE_KEY")
+        or st.secrets.get("SUPABASE_ANON_KEY")
+        or st.secrets.get("SUPABASE_SERVICE_ROLE_KEY")
+        or ""
+    ).strip()
 
-    _zumi_pg_bridge_sync(sala_clean, "__init__", "", 0)
+    # Convertir llaves dobles {{ / }} a llaves simples de JS/CSS e inyectar todas las variables
+    zumi_html = zumi_html.replace("{{", "{").replace("}}", "}")
+    reemplazos_z = {
+        "__SALA_ID__": html_lib.escape(q_sal_z),
+        "__BADGE_ROL__": html_lib.escape(badge_rol_z),
+        "__MY_NAME__": html_lib.escape(q_usr_z),
+        "__MY_ID__": html_lib.escape(my_peer_id),
+        "__IS_HOST__": "true" if es_mod_z else "false",
+        "__HOST_CLASS__": "host" if es_mod_z else "",
+        "__INVITE_BTN__": invite_btn_z,
+        "{sala_clean}": html_lib.escape(q_sal_z),
+        "{my_peer_id}": html_lib.escape(my_peer_id),
+        "{user_esc}": html_lib.escape(q_usr_z, quote=True),
+        "{is_host_js}": "true" if es_mod_z else "false",
+        "{invite_url_esc}": html_lib.escape(f"{base_app}/?zumi_sala={q_sal_z}", quote=True),
+        "{ice_servers_json}": json.dumps(_obtener_ice_servers_cloudflare()).replace("</", "<\\/"),
+        "{sb_url_z}": sb_url_z,
+        "{sb_key_z}": sb_key_z,
+    }
+    for _k_z, _v_z in reemplazos_z.items():
+        zumi_html = zumi_html.replace(_k_z, _v_z)
+
+    _zumi_pg_bridge_sync(q_sal_z, "__init__", "", 0)
     _st_v1_zumi.html(zumi_html, height=altura_px + 12, scrolling=False)
 
 
