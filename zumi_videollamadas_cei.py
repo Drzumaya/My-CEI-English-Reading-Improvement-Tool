@@ -1219,7 +1219,7 @@ def _render_sala_webrtc_zumi(
 </html>"""
     q_usr_z = str(st.query_params.get("zumi_user") or nombre_participante or "Participante CEI").strip()
     q_rol_z = str(st.query_params.get("zumi_role") or st.query_params.get("zumi_rol") or "").strip()
-    q_sal_z = str(st.query_params.get("zumi_sala") or sala_clean or "CEI-ZUMI-GENERAL-01").strip()
+    q_sal_z = str(sala_clean or st.session_state.get("zumi_sala_activa") or "CEI-ZUMI-GENERAL-01").strip()
 
     es_mod_z = es_moderador or (q_rol_z.lower() in ["owner", "propietario", "docente", "teacher", "admin", "administrador"])
     badge_rol_z = "🎓 Docente / Anfitrión CEI" if es_mod_z else (f"👤 {q_rol_z}" if q_rol_z else "👤 Estudiante CEI")
@@ -1232,6 +1232,8 @@ def _render_sala_webrtc_zumi(
         .replace("__MY_ID__", html_lib.escape(my_peer_id))
         .replace("__IS_HOST__", "true" if es_mod_z else "false")
     )
+
+
 
     st.markdown(
         """
@@ -1518,7 +1520,9 @@ def render_centro_zumi_cei(
         st.write("")
         if st.button("📹 Entrar a Clase ZUMI", type="primary", width="stretch", key="btn_join_zumi_now"):
             st.session_state["zumi_sala_activa"] = cod_seleccionado
+            st.query_params["zumi_sala"] = cod_seleccionado
             st.rerun()
+
     with c_u3:
         st.write("")
         if st.session_state.get("zumi_sala_activa"):
