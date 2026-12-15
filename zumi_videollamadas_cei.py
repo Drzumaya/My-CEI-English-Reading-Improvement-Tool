@@ -1186,64 +1186,19 @@ def _render_sala_webrtc_zumi(
       }} catch (e) {{}}
     }}
 
-    function toggleHand() {{
-      handOn = !handOn;
-      document.getElementById("localHand").style.display = handOn ? "block" : "none";
-      queueSig({{ type: "hand", raised: handOn }});
+    function toggleWinMin() {{
+      const m = document.querySelector(".zmain");
+      const d = document.querySelector(".zdock");
+      if (m) m.style.display = (m.style.display === "none") ? "flex" : "none";
+      if (d) d.style.display = (d.style.display === "none") ? "flex" : "none";
     }}
 
-    function toggleCC() {{
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) return appendChat("Sistema", "Subtítulos en vivo disponibles en Chrome/Edge/Safari.");
-      const rec = new SR();
-      rec.lang = "en-US";
-      rec.continuous = true;
-      rec.onresult = (ev) => {{
-        const txt = ev.results[ev.results.length - 1][0].transcript;
-        appendChat(MY_NAME + " (CC)", txt);
-        queueSig({{ type: "chat", text: "[CC] " + txt }});
-      }};
-      rec.start();
-      document.getElementById("btnCC").classList.add("on");
-    }}
-
-    function sendPulse(msg) {{
-      appendChat(MY_NAME, msg);
-      queueSig({{ type: "pulse", text: msg }});
-    }}
-
-    function togglePanel(panelId, btnId) {{
-      const p = document.getElementById(panelId);
-      const open = (p.style.display === "flex");
-      p.style.display = open ? "none" : "flex";
-      document.getElementById(btnId).classList.toggle("on", !open);
-    }}
-
-    function appendChat(who, text) {{
-      const feed = document.getElementById("chatFeed");
-      const d = document.createElement("div");
-      d.innerHTML = `<b style="color:#38bdf8;">${{who}}:</b> ${{text}}`;
-      feed.appendChild(d);
-      feed.scrollTop = feed.scrollHeight;
-    }}
-
-    function sendChat() {{
-      const inp = document.getElementById("chatInput");
-      const txt = (inp.value || "").trim();
-      if (!txt) return;
-      inp.value = "";
-      appendChat(MY_NAME, txt);
-      queueSig({{ type: "chat", text: txt }});
-    }}
-
-    function copyNotes() {{
-      const t = document.getElementById("zumiNotes");
-      if (t) navigator.clipboard.writeText(t.value || "");
-    }}
-
-    function copyInvite() {{
-      navigator.clipboard.writeText(INVITE_URL);
-      appendChat("Sistema", "🔗 Enlace de invitación copiado.");
+    function toggleWinMax() {{
+      if (!document.fullscreenElement) {{
+        document.documentElement.requestFullscreen().catch(() => {{}});
+      }} else {{
+        document.exitFullscreen().catch(() => {{}});
+      }}
     }}
 
     function hangUp() {{
@@ -1264,6 +1219,11 @@ def _render_sala_webrtc_zumi(
 
     es_mod_z = es_moderador or (q_rol_z.lower() in ["owner", "propietario", "docente", "teacher", "admin", "administrador"])
     badge_rol_z = "🎓 Docente / Anfitrión CEI" if es_mod_z else (f"👤 {q_rol_z}" if q_rol_z else "👤 Estudiante CEI")
+    invite_btn_z = (
+        '<button type="button" class="zbtn" id="btnInvite" onclick="copyInvite()">🔗 Invitar</button>'
+        if es_mod_z
+        else ""
+    )
 
     zumi_html = (
         zumi_html
@@ -1272,28 +1232,14 @@ def _render_sala_webrtc_zumi(
         .replace("__MY_NAME__", html_lib.escape(q_usr_z))
         .replace("__MY_ID__", html_lib.escape(my_peer_id))
         .replace("__IS_HOST__", "true" if es_mod_z else "false")
+        .replace("__INVITE_BTN__", invite_btn_z)
     )
 
-
-
-    st.markdown(
-        """
-        <style>
-        div[data-testid="stTextInput"]:has(input[aria-label="zumi_bus"]) {
-            position: fixed !important;
-            left: -9999px !important;
-            width: 1px !important;
-            height: 1px !important;
-            opacity: 0 !important;
-            pointer-events: none !important;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+    import streamlit.components.v1 as _st_v1_zumi
 
     _zumi_pg_bridge_sync(sala_clean, "__init__", "", 0)
-    components.html(zumi_html, height=altura_px + 12, scrolling=False)
+    _st_v1_zumi.html(zumi_html, height=altura_px + 12, scrolling=False)
+
 
 
 def render_centro_zumi_cei(
