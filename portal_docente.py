@@ -4,6 +4,7 @@ import urllib.parse
 from zoneinfo import ZoneInfo
 import psycopg
 import streamlit as st
+from rvoe_planeador_ia import render_planeador_mensual_y_semanal_rvoe
 
 TZ_SONORA = ZoneInfo("America/Hermosillo")
 
