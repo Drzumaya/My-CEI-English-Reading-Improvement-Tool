@@ -1227,7 +1227,7 @@ def render_portal_estudiante_prepa_rvoe(
         ])
 
         with tab_campus:
-            from modules.rvoe_campus_alumno import render_rvoe_campus_alumno
+            from rvoe_campus_alumno import render_rvoe_campus_alumno
             render_rvoe_campus_alumno(usuario_actual=u_clean, rol_actual="Estudiante", is_owner=False)
 
         with tab_kdx:
