@@ -12,7 +12,7 @@ except Exception:
     def registrar_auditoria_rvoe(usuario: str, rol: str, accion: str, detalle: str = ""):
         pass
 
-
+ 
 def _aplicar_candados_examen_sep():
     st.markdown(
         """
