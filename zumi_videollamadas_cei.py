@@ -1214,6 +1214,31 @@ def _render_sala_webrtc_zumi(
       }}
     }}
 
+    function showAndroidShareSheet() {{
+      let bar = document.getElementById("androidShareBar");
+      if (!bar) {{
+        bar = document.createElement("div");
+        bar.id = "androidShareBar";
+        bar.style.cssText = "position:fixed;left:12px;right:12px;bottom:68px;background:#1e293b;border:1.5px solid #38bdf8;border-radius:14px;padding:12px;z-index:99999;box-shadow:0 10px 28px rgba(0,0,0,0.65);";
+        bar.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span style="font-weight:800;font-size:12.5px;color:#38bdf8;">📱 Compartir desde Android</span>
+            <button type="button" class="zbtn" style="padding:3px 8px;" onclick="document.getElementById('androidShareBar').style.display='none'">✖️</button>
+          </div>
+          <div style="font-size:11.5px;color:#cbd5e1;margin-bottom:10px;">
+            La app APK bloquea captura de sistema; elige una opción activa o abre en Chrome para compartir cualquier app:
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button type="button" class="zbtn on" onclick="window.open(window.location.href,'_blank')">🌐 Abrir en Chrome (Pantalla Nativa)</button>
+            <button type="button" class="zbtn" onclick="document.getElementById('androidShareBar').style.display='none';flipCam()">🔄 Cámara Trasera</button>
+            <button type="button" class="zbtn" onclick="document.getElementById('androidShareBar').style.display='none';togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
+            <button type="button" class="zbtn" onclick="document.getElementById('androidShareBar').style.display='none';togglePanel('sideChat','btnChat')">💬 Chat</button>
+          </div>`;
+        document.body.appendChild(bar);
+      }}
+      bar.style.display = "block";
+    }}
+
     async function handleScreenBtnClick() {{
       const ov = document.getElementById("shareOverlay");
       if (ov) ov.style.display = "none";
@@ -1224,7 +1249,7 @@ def _render_sala_webrtc_zumi(
       }}
 
       if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== "function") {{
-        appendChat("Sistema", "📱 Este navegador Android bloquea compartir pantalla; abre ZUMI en Google Chrome para compartir apps en vivo.");
+        showAndroidShareSheet();
         return;
       }}
 
@@ -1255,9 +1280,10 @@ def _render_sala_webrtc_zumi(
         scrTrack.onended = () => {{ stopScreenShare(); }};
       }} catch (e) {{
         await stopScreenShare();
-        appendChat("Sistema", "⚠️ Permiso de pantalla cancelado o no disponible en este contenedor (usa Google Chrome en Android).");
+        showAndroidShareSheet();
       }}
     }}
+
 
 
 
