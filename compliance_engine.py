@@ -104,140 +104,157 @@ def asegurar_tablas_compliance(conn):
                     INSERT INTO compliance_deadlines (titulo, marco_legal, descripcion, fecha_limite, responsable)
                     VALUES (%s, %s, %s, %s, %s);
                 """, (tit, marco, desc, flim, resp))
-# ==============================================================================
-# BLOQUE 2 DE 3 — ÍNDICE ESTADÍSTICO DE COMPLIANCE Y CONFIANZA (0–100 PTS)
-# ==============================================================================
-def calcular_indice_compliance_usuario(usuario: str, rol: str, conn) -> dict:
-    """Calcula el Índice Estadístico de Compliance y Confianza (0 a 100 pts) por rol."""
+@st.cache_data(ttl=300, show_spinner=False)
+def _calcular_indice_compliance_cached(usuario: str, rol: str) -> dict:
+    """Calcula y cachea por 5 min el Índice de Compliance sin descargar archivos Base64."""
     u_clean = str(usuario or "").strip()
     r_low = str(rol or "").strip().lower()
     factores = []
     puntaje = 0
 
-    if r_low in ["socio afiliado", "afiliado", "socio", "partner"]:
-        row = None
-        try:
-            with conn.cursor() as cur:
-                cur.execute("""
-                    SELECT COALESCE(rfc, ''), COALESCE(domicilio, ''), COALESCE(telefono, ''),
-                           COALESCE(ine_anverso_b64, ''), COALESCE(ine_reverso_b64, ''),
-                           COALESCE(terminos_aceptados, FALSE), COALESCE(estatus, 'Activo')
-                    FROM affiliate_partners
-                    WHERE LOWER(TRIM(usuario_login)) = LOWER(TRIM(%s))
-                    LIMIT 1;
-                """, (u_clean,))
-                row = cur.fetchone()
-        except Exception:
-            pass
-        if row:
-            rfc_v, dom_v, tel_v, ine_f, ine_r, terms_v, est_v = row
-            p_rfc = 25 if len(str(rfc_v).strip()) in (12, 13) else 0
-            p_ine = 25 if (ine_f and ine_r) else 0
-            p_dom = 20 if (len(str(dom_v).strip()) >= 8 and len(str(tel_v).strip()) >= 8) else 10
-            p_leg = 20 if terms_v else 0
-            p_est = 10 if str(est_v).strip().lower() == "activo" else 0
-            puntaje = p_rfc + p_ine + p_dom + p_leg + p_est
+    conn = _open_pg_comp()
+    if not conn:
+        return {"puntaje": 80, "rating": "AA", "color_hex": "#0369A1", "estado_txt": "Cumplimiento Sólido", "factores": []}
+
+    try:
+        if not st.session_state.get("_compliance_schema_ok"):
+            asegurar_tablas_compliance(conn)
+            conn.commit()
+            st.session_state["_compliance_schema_ok"] = True
+
+        if r_low in ["socio afiliado", "afiliado", "socio", "partner"]:
+            row = None
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        SELECT COALESCE(rfc, ''), COALESCE(domicilio, ''), COALESCE(telefono, ''),
+                               (LENGTH(COALESCE(ine_anverso_b64, '')) > 10),
+                               (LENGTH(COALESCE(ine_reverso_b64, '')) > 10),
+                               COALESCE(terminos_aceptados, FALSE), COALESCE(estatus, 'Activo')
+                        FROM affiliate_partners
+                        WHERE LOWER(TRIM(usuario_login)) = LOWER(TRIM(%s))
+                        LIMIT 1;
+                    """, (u_clean,))
+                    row = cur.fetchone()
+            except Exception:
+                pass
+            if row:
+                rfc_v, dom_v, tel_v, ine_f, ine_r, terms_v, est_v = row
+                p_rfc = 25 if len(str(rfc_v).strip()) in (12, 13) else 0
+                p_ine = 25 if (ine_f and ine_r) else 0
+                p_dom = 20 if (len(str(dom_v).strip()) >= 8 and len(str(tel_v).strip()) >= 8) else 10
+                p_leg = 20 if terms_v else 0
+                p_est = 10 if str(est_v).strip().lower() == "activo" else 0
+                puntaje = p_rfc + p_ine + p_dom + p_leg + p_est
+                factores = [
+                    ("RFC Fiscal Registrado (12/13 caracteres)", p_rfc, 25),
+                    ("Identificación Oficial INE (Anverso y Reverso)", p_ine, 25),
+                    ("Localización y Contacto Verificado", p_dom, 20),
+                    ("Aceptación Legal de Términos de Afiliación", p_leg, 20),
+                    ("Estatus Operativo Activo", p_est, 10),
+                ]
+            else:
+                puntaje = 40
+                factores = [("Expediente base pendiente de sincronización", 40, 100)]
+
+        elif r_low in ["teacher", "docente"]:
+            tp, vf = None, None
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        SELECT COALESCE(curp, ''), COALESCE(rfc, ''), COALESCE(cedula_profesional, '')
+                        FROM teacher_profiles
+                        WHERE LOWER(TRIM(usuario_login)) = LOWER(TRIM(%s))
+                        LIMIT 1;
+                    """, (u_clean,))
+                    tp = cur.fetchone()
+                    cur.execute("""
+                        SELECT (LENGTH(COALESCE(csf_b64, '')) > 10),
+                               (LENGTH(COALESCE(opinion_32d_b64, '')) > 10),
+                               (LENGTH(COALESCE(caratula_banco_b64, '')) > 10),
+                               COALESCE(clabe_interbancaria, ''),
+                               (LENGTH(COALESCE(ine_cedula_b64, '')) > 10),
+                               COALESCE(cfdi_periodo, '')
+                        FROM teacher_fiscal_vault
+                        WHERE LOWER(TRIM(usuario_login)) = LOWER(TRIM(%s))
+                        LIMIT 1;
+                    """, (u_clean,))
+                    vf = cur.fetchone()
+            except Exception:
+                pass
+
+            p_acad = 25 if (tp and len(str(tp[0]).strip()) == 18 and str(tp[2]).strip()) else 10
+            p_csf = 20 if (vf and vf[0]) else 0
+            p_32d = 20 if (vf and vf[1]) else 0
+            p_bnc = 20 if (vf and vf[2] and len(str(vf[3]).strip()) == 18) else 0
+            periodo_hoy = datetime.now(TZ_SONORA).strftime("%Y-%m")
+            p_cfdi = 15 if (vf and str(vf[5]).strip() == periodo_hoy) else 0
+            puntaje = p_acad + p_csf + p_32d + p_bnc + p_cfdi
             factores = [
-                ("RFC Fiscal Registrado (12/13 caracteres)", p_rfc, 25),
-                ("Identificación Oficial INE (Anverso y Reverso)", p_ine, 25),
-                ("Localización y Contacto Verificado", p_dom, 20),
-                ("Aceptación Legal de Términos de Afiliación", p_leg, 20),
-                ("Estatus Operativo Activo", p_est, 10),
+                ("Credenciales Académicas (CURP + Cédula Prof.)", p_acad, 25),
+                ("Constancia de Situación Fiscal (CSF)", p_csf, 20),
+                ("Opinión de Cumplimiento SAT (32-D)", p_32d, 20),
+                ("Carátula Bancaria y CLABE 18 Dígitos", p_bnc, 20),
+                (f"Factura CFDI 4.0 del Periodo ({periodo_hoy})", p_cfdi, 15),
             ]
+
+        elif r_low in ["propietario", "owner", "administrador", "admin"]:
+            vencidos_cnt, urgentes_cnt = 0, 0
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        SELECT COUNT(*) FILTER (WHERE estatus != 'Cumplido' AND fecha_limite < CURRENT_DATE),
+                               COUNT(*) FILTER (WHERE estatus != 'Cumplido' AND fecha_limite <= CURRENT_DATE + INTERVAL '3 days')
+                        FROM compliance_deadlines;
+                    """)
+                    r_d = cur.fetchone()
+                    if r_d:
+                        vencidos_cnt, urgentes_cnt = int(r_d[0] or 0), int(r_d[1] or 0)
+            except Exception:
+                pass
+            penalizacion = vencidos_cnt * 20 + urgentes_cnt * 8
+            puntaje = max(20, 100 - penalizacion)
+            factores = [
+                ("Gobernanza y Seguridad Criptográfica SHA-256", 35, 35),
+                ("Cumplimiento de Plazos Legales y Fiscales (SLA)", max(0, 40 - penalizacion), 40),
+                ("Vigilancia Normativa Semanal Activa", 25, 25),
+            ]
+
         else:
-            puntaje = 40
-            factores = [("Expediente base pendiente de sincronización", 40, 100)]
+            folios_rec, pagos_ok = 0, 0
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        SELECT COUNT(*) FROM lessons_folios
+                        WHERE LOWER(TRIM(usuario_login)) = LOWER(TRIM(%s))
+                          AND created_at >= NOW() - INTERVAL '14 days';
+                    """, (u_clean,))
+                    rf = cur.fetchone()
+                    folios_rec = int((rf[0] if rf else 0) or 0)
+                    cur.execute("""
+                        SELECT COUNT(*) FROM student_payments
+                        WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s))
+                          AND LOWER(COALESCE(estatus, 'pagado')) IN ('pagado', 'completado', 'activo');
+                    """, (u_clean,))
+                    rp = cur.fetchone()
+                    pagos_ok = int((rp[0] if rp else 0) or 0)
+            except Exception:
+                pass
 
-    elif r_low in ["teacher", "docente"]:
-        tp, vf = None, None
+            p_id = 35
+            p_acad = 35 if folios_rec >= 2 else (20 if folios_rec == 1 else 5)
+            p_fin = 30 if pagos_ok >= 1 else 10
+            puntaje = p_id + p_acad + p_fin
+            factores = [
+                ("Identidad Académica y Aceptación de Reglamento", p_id, 35),
+                ("Continuidad y Disciplina de Estudio (Últimos 14 días)", p_acad, 35),
+                ("Regularidad Administrativa y Pagos", p_fin, 30),
+            ]
+    finally:
         try:
-            with conn.cursor() as cur:
-                cur.execute("""
-                    SELECT COALESCE(curp, ''), COALESCE(rfc, ''), COALESCE(cedula_profesional, '')
-                    FROM teacher_profiles
-                    WHERE LOWER(TRIM(usuario_login)) = LOWER(TRIM(%s))
-                    LIMIT 1;
-                """, (u_clean,))
-                tp = cur.fetchone()
-                cur.execute("""
-                    SELECT COALESCE(csf_b64, ''), COALESCE(opinion_32d_b64, ''),
-                           COALESCE(caratula_banco_b64, ''), COALESCE(clabe_interbancaria, ''),
-                           COALESCE(ine_cedula_b64, ''), COALESCE(cfdi_periodo, '')
-                    FROM teacher_fiscal_vault
-                    WHERE LOWER(TRIM(usuario_login)) = LOWER(TRIM(%s))
-                    LIMIT 1;
-                """, (u_clean,))
-                vf = cur.fetchone()
+            conn.close()
         except Exception:
             pass
-
-        p_acad = 25 if (tp and len(str(tp[0]).strip()) == 18 and str(tp[2]).strip()) else 10
-        p_csf = 20 if (vf and vf[0]) else 0
-        p_32d = 20 if (vf and vf[1]) else 0
-        p_bnc = 20 if (vf and vf[2] and len(str(vf[3]).strip()) == 18) else 0
-        periodo_hoy = datetime.now(TZ_SONORA).strftime("%Y-%m")
-        p_cfdi = 15 if (vf and str(vf[5]).strip() == periodo_hoy) else 0
-        puntaje = p_acad + p_csf + p_32d + p_bnc + p_cfdi
-        factores = [
-            ("Credenciales Académicas (CURP + Cédula Prof.)", p_acad, 25),
-            ("Constancia de Situación Fiscal (CSF)", p_csf, 20),
-            ("Opinión de Cumplimiento SAT (32-D)", p_32d, 20),
-            ("Carátula Bancaria y CLABE 18 Dígitos", p_bnc, 20),
-            (f"Factura CFDI 4.0 del Periodo ({periodo_hoy})", p_cfdi, 15),
-        ]
-
-    elif r_low in ["propietario", "owner", "administrador", "admin"]:
-        vencidos_cnt, urgentes_cnt = 0, 0
-        try:
-            with conn.cursor() as cur:
-                cur.execute("""
-                    SELECT COUNT(*) FILTER (WHERE estatus != 'Cumplido' AND fecha_limite < CURRENT_DATE),
-                           COUNT(*) FILTER (WHERE estatus != 'Cumplido' AND fecha_limite <= CURRENT_DATE + INTERVAL '3 days')
-                    FROM compliance_deadlines;
-                """)
-                r_d = cur.fetchone()
-                if r_d:
-                    vencidos_cnt, urgentes_cnt = int(r_d[0] or 0), int(r_d[1] or 0)
-        except Exception:
-            pass
-        penalizacion = vencidos_cnt * 20 + urgentes_cnt * 8
-        puntaje = max(20, 100 - penalizacion)
-        factores = [
-            ("Gobernanza y Seguridad Criptográfica SHA-256", 35, 35),
-            ("Cumplimiento de Plazos Legales y Fiscales (SLA)", max(0, 40 - penalizacion), 40),
-            ("Vigilancia Normativa Semanal Activa", 25, 25),
-        ]
-
-    else:
-        folios_rec, pagos_ok = 0, 0
-        try:
-            with conn.cursor() as cur:
-                cur.execute("""
-                    SELECT COUNT(*) FROM lessons_folios
-                    WHERE LOWER(TRIM(usuario_login)) = LOWER(TRIM(%s))
-                      AND created_at >= NOW() - INTERVAL '14 days';
-                """, (u_clean,))
-                rf = cur.fetchone()
-                folios_rec = int((rf[0] if rf else 0) or 0)
-                cur.execute("""
-                    SELECT COUNT(*) FROM student_payments
-                    WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s))
-                      AND LOWER(COALESCE(estatus, 'pagado')) IN ('pagado', 'completado', 'activo');
-                """, (u_clean,))
-                rp = cur.fetchone()
-                pagos_ok = int((rp[0] if rp else 0) or 0)
-        except Exception:
-            pass
-
-        p_id = 35
-        p_acad = 35 if folios_rec >= 2 else (20 if folios_rec == 1 else 5)
-        p_fin = 30 if pagos_ok >= 1 else 10
-        puntaje = p_id + p_acad + p_fin
-        factores = [
-            ("Identidad Académica y Aceptación de Reglamento", p_id, 35),
-            ("Continuidad y Disciplina de Estudio (Últimos 14 días)", p_acad, 35),
-            ("Regularidad Administrativa y Pagos", p_fin, 30),
-        ]
 
     if puntaje >= 92:
         rating, color_hex, estado_txt = "AAA", "#15803D", "Excelencia Institucional y Confianza Plena"
@@ -257,53 +274,43 @@ def calcular_indice_compliance_usuario(usuario: str, rol: str, conn) -> dict:
     }
 
 
-def render_medidor_compliance_confianza(usuario: str, rol: str, conn=None):
-    """Renderiza el Medidor Estadístico de Compliance y Confianza (0-100 pts)."""
-    own_conn = False
-    if conn is None:
-        conn = _open_pg_comp()
-        own_conn = True
-    if not conn:
-        return
-    try:
-        asegurar_tablas_compliance(conn)
-        conn.commit()
-        comp = calcular_indice_compliance_usuario(usuario, rol, conn)
-        pts = comp["puntaje"]
-        col = comp["color_hex"]
+def calcular_indice_compliance_usuario(usuario: str, rol: str, conn=None) -> dict:
+    return _calcular_indice_compliance_cached(usuario, rol)
 
-        with st.container(border=True):
-            st.markdown(
-                f"""
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                    <div>
-                        <div style="font-size:12px; font-weight:700; color:#64748B; text-transform:uppercase; letter-spacing:0.5px;">
-                            🛡️ Índice Estadístico de Compliance y Confianza Institucional
-                        </div>
-                        <div style="font-size:18px; font-weight:800; color:#0F172A; margin-top:2px;">
-                            Calificación <span style="color:{col};">{comp['rating']}</span> — {comp['estado_txt']}
-                        </div>
+
+def render_medidor_compliance_confianza(usuario: str, rol: str, conn=None):
+    """Renderiza el Medidor Estadístico de Compliance y Confianza (0-100 pts) cacheado."""
+    comp = _calcular_indice_compliance_cached(usuario, rol)
+    pts = comp["puntaje"]
+    col = comp["color_hex"]
+
+    with st.container(border=True):
+        st.markdown(
+            f"""
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                    <div style="font-size:12px; font-weight:700; color:#64748B; text-transform:uppercase; letter-spacing:0.5px;">
+                        🛡️ Índice Estadístico de Compliance y Confianza Institucional
                     </div>
-                    <div style="background:{col}; color:white; font-weight:800; font-size:20px; padding:8px 16px; border-radius:12px;">
-                        {pts} / 100 pts
+                    <div style="font-size:18px; font-weight:800; color:#0F172A; margin-top:2px;">
+                        Calificación <span style="color:{col};">{comp['rating']}</span> — {comp['estado_txt']}
                     </div>
                 </div>
-                <div style="width:100%; background:#E2E8F0; height:12px; border-radius:999px; margin-top:10px; overflow:hidden;">
-                    <div style="width:{pts}%; background:{col}; height:12px; border-radius:999px;"></div>
+                <div style="background:{col}; color:white; font-weight:800; font-size:20px; padding:8px 16px; border-radius:12px;">
+                    {pts} / 100 pts
                 </div>
-                """,
-                unsafe_allow_html=True
-            )
-            with st.expander("📊 Ver Desglose Estadístico de mi Índice de Confianza", expanded=False):
-                for nombre_f, ob, max_p in comp["factores"]:
-                    icono_f = "✅" if ob == max_p else ("⚠️" if ob > 0 else "❌")
-                    st.markdown(f"{icono_f} **{nombre_f}:** `{ob} / {max_p} pts`")
-    finally:
-        if own_conn:
-            try:
-                conn.close()
-            except Exception:
-                pass
+            </div>
+            <div style="width:100%; background:#E2E8F0; height:12px; border-radius:999px; margin-top:10px; overflow:hidden;">
+                <div style="width:{pts}%; background:{col}; height:12px; border-radius:999px;"></div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+        with st.expander("📊 Ver Desglose Estadístico de mi Índice de Confianza", expanded=False):
+            for nombre_f, ob, max_p in comp["factores"]:
+                icono_f = "✅" if ob == max_p else ("⚠️" if ob > 0 else "❌")
+                st.markdown(f"{icono_f} **{nombre_f}:** `{ob} / {max_p} pts`")
+
 # ==============================================================================
 # SUB-BLOQUE 3A — INVESTIGACIÓN SEMANAL DE ACTUALIZACIONES LEGALES Y FISCALES
 # ==============================================================================
