@@ -1092,15 +1092,31 @@ def _render_sala_webrtc_zumi(
       }}
     }}
 
+    let initializedInbox = false;
+
     async function pollInbox() {{
       if (!SB_URL || !SB_KEY) {{
         setConn("⚠️ Falta SUPABASE_URL / SUPABASE_KEY en Secrets", "#b91c1c");
         return;
       }}
       try {{
-        const qUrl = (lastSigId > 0)
-          ? `${{SB_URL}}/rest/v1/cei_zumi_signals?codigo_sala=eq.${{encodeURIComponent(ROOM_ID)}}&id=gt.${{lastSigId}}&order=id.asc&limit=50`
-          : `${{SB_URL}}/rest/v1/cei_zumi_signals?codigo_sala=eq.${{encodeURIComponent(ROOM_ID)}}&order=id.desc&limit=20`;
+        if (!initializedInbox) {{
+          initializedInbox = true;
+          const initRes = await fetch(
+            `${{SB_URL}}/rest/v1/cei_zumi_signals?codigo_sala=eq.${{encodeURIComponent(ROOM_ID)}}&select=id&order=id.desc&limit=1`,
+            {{ headers: {{ "apikey": SB_KEY, "Authorization": `Bearer ${{SB_KEY}}` }} }}
+          );
+          if (initRes.ok) {{
+            const topRows = await initRes.json();
+            if (topRows && topRows.length > 0 && topRows[0].id > lastSigId) {{
+              lastSigId = topRows[0].id;
+            }}
+          }}
+          queueSig({{ type: "hello" }});
+          return;
+        }}
+
+        const qUrl = `${{SB_URL}}/rest/v1/cei_zumi_signals?codigo_sala=eq.${{encodeURIComponent(ROOM_ID)}}&id=gt.${{lastSigId}}&order=id.asc&limit=50`;
         const res = await fetch(qUrl, {{
           headers: {{
             "apikey": SB_KEY,
@@ -1111,8 +1127,7 @@ def _render_sala_webrtc_zumi(
           setConn(`⚠️ Lectura Supabase ${{res.status}}`, "#b91c1c");
           return;
         }}
-        let rows = await res.json();
-        if (lastSigId === 0) rows = rows.reverse();
+        const rows = await res.json();
         for (const r of rows) {{
           if (r.id > lastSigId) lastSigId = r.id;
           if (r.sender_id === MY_ID) continue;
@@ -1126,10 +1141,12 @@ def _render_sala_webrtc_zumi(
 
     setInterval(() => {{ flushOutbox(); pollInbox(); }}, 500);
     setInterval(() => {{
-      if (Object.keys(peers).length === 0) {{
+      const hasLivePeer = Object.values(peers).some(pc => pc.connectionState === "connected");
+      if (!hasLivePeer) {{
         queueSig({{ type: "hello" }});
       }}
     }}, 3000);
+
 
     function toggleMic() {{
       micOn = !micOn;
