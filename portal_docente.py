@@ -345,10 +345,14 @@ def render_portal_docente_cei(
         # ======================================================================
         # SUB-BLOQUE 2B — PESTAÑA ACADÉMICA (ESTUDIANTES, WHATSAPP Y NOTAS)
         # ======================================================================
-        tab_acad, tab_fin = st.tabs([
-            "🎓 Mis Estudiantes, Rachas y Retroalimentación",
+        tab_acad, tab_plan_rvoe, tab_eval_rvoe, tab_fin = st.tabs([
+            "🎓 Mis Estudiantes CEI",
+            "📅 Planeación Mensual y Lección Semanal (MCCEMS)",
+            "🏛️ Revisión Evidencias y Actas RVOE (SEC/SEP)",
             "💰 Comisiones, Pagos y Bóveda Legal/Fiscal"
         ])
+
+
 
         with tab_acad:
             if not puede_ver_estudiantes:
@@ -428,6 +432,24 @@ def render_portal_docente_cei(
         # ======================================================================
         # BLOQUE 3 DE 3 (FINAL) — COMISIONES, PAGOS Y BÓVEDA LEGAL / FISCAL
         # ======================================================================
+        with tab_plan_rvoe:
+            from modules.rvoe_planeador_ia import render_planeador_mensual_y_semanal_rvoe
+            render_planeador_mensual_y_semanal_rvoe(
+                usuario_actual=doc_objetivo,
+                nombre_docente=nombre_doc_completo,
+                cedula_docente=t_ced,
+                rol_actual=rol_actual,
+                es_docente=True,
+            )
+
+        with tab_eval_rvoe:
+            from modules.rvoe_panel_docente import render_rvoe_panel_docente
+            render_rvoe_panel_docente(
+                usuario_actual=doc_objetivo,
+                rol_actual=rol_actual,
+                is_owner=es_admin_o_owner,
+            )
+        
         with tab_fin:
             if not puede_ver_comisiones:
                 st.warning("⛔ Tu perfil actual no tiene permiso para visualizar comisiones y pagos docentes.")
