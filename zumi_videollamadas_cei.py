@@ -889,18 +889,18 @@ def _render_sala_webrtc_zumi(
   <div id="shareOverlay" onclick="if(event.target===this)this.style.display='none'">
     <div class="ssheet">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-        <span style="font-weight:800;font-size:13px;color:#38bdf8;">🖥️ Elige ventana o recurso a compartir</span>
+        <span style="font-weight:800;font-size:13px;color:#38bdf8;">📱 Opciones para mostrar tu trabajo desde Android / Móvil</span>
         <button type="button" class="zbtn" onclick="document.getElementById('shareOverlay').style.display='none'">✖️</button>
       </div>
       <div class="scarousel">
-        <div class="scard" onclick="document.getElementById('shareOverlay').style.display='none';toggleLessonBar(true)"><div style="font-size:26px;">📖</div><b>Lección CEI</b><div style="font-size:10px;color:#94a3b8;">Abrir en escenario central</div></div>
-        <div class="scard" onclick="startSurface('window')"><div style="font-size:26px;">🪟</div><b>Ventana Abierta</b><div style="font-size:10px;color:#94a3b8;">Selecciona una app abierta</div></div>
-        <div class="scard" onclick="startSurface('browser')"><div style="font-size:26px;">🌐</div><b>Pestaña Web</b><div style="font-size:10px;color:#94a3b8;">Lección o sitio abierto</div></div>
-        <div class="scard" onclick="startSurface('monitor')"><div style="font-size:26px;">🖥️</div><b>Pantalla Completa</b><div style="font-size:10px;color:#94a3b8;">Todo el escritorio HD</div></div>
-        <div class="scard" onclick="flipCam()"><div style="font-size:26px;">🔄</div><b>Cambiar Cámara</b><div style="font-size:10px;color:#94a3b8;">Frontal / Trasera móvil</div></div>
+        <div class="scard" onclick="flipCam()"><div style="font-size:26px;">🔄</div><b>Cámara Trasera</b><div style="font-size:10px;color:#94a3b8;">Enfocar pantalla / cuaderno</div></div>
+        <div class="scard" onclick="document.getElementById('shareOverlay').style.display='none';togglePanel('sideBoard','btnBoard')"><div style="font-size:26px;">📝</div><b>Pizarra en Vivo</b><div style="font-size:10px;color:#94a3b8;">Escribir notas al docente</div></div>
+        <div class="scard" onclick="document.getElementById('shareOverlay').style.display='none';appendChat('Sistema','👇 Desliza abajo y abre 📖 Mostrar Trabajo de la App CEI al Docente en Vivo');"><div style="font-size:26px;">📖</div><b>Proyectar Lección CEI</b><div style="font-size:10px;color:#94a3b8;">Usar panel inferior</div></div>
+        <div class="scard" onclick="window.open(window.location.href,'_blank')"><div style="font-size:26px;">🌐</div><b>Pantalla Nativa</b><div style="font-size:10px;color:#94a3b8;">Abrir en Chrome Android</div></div>
       </div>
     </div>
   </div>
+
 
   <div class="zdock">
     <button type="button" class="zbtn" id="btnMic" onclick="toggleMic()">🎙️ Audio</button>
