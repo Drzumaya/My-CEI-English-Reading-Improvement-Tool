@@ -1215,11 +1215,20 @@ def _render_sala_webrtc_zumi(
     }}
 
     async function handleScreenBtnClick() {{
-      const ov = document.getElementById("shareOverlay");
-      if (ov) ov.style.display = "none";
-
       if (screenStream) {{
         await stopScreenShare();
+        return;
+      }}
+
+      const canShareDisplay = !!(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === "function");
+      if (!canShareDisplay) {{
+        const ov = document.getElementById("shareOverlay");
+        if (ov) {{
+          ov.style.display = "flex";
+        }} else {{
+          await flipCam();
+        }}
+        appendChat("Sistema", "📱 En Android elige Cámara Trasera, Pizarra o usa '📖 Mostrar Trabajo de la App CEI' debajo del video.");
         return;
       }}
 
@@ -1251,9 +1260,10 @@ def _render_sala_webrtc_zumi(
         scrTrack.onended = () => {{ stopScreenShare(); }};
       }} catch (e) {{
         await stopScreenShare();
+        const ov = document.getElementById("shareOverlay");
+        if (ov) ov.style.display = "flex";
       }}
     }}
-
 
 
     function toggleWinMin() {{
