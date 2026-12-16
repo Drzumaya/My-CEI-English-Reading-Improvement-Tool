@@ -4,16 +4,10 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 import streamlit.components.v1 as components
 
-try:
-    from core.database import _open_legal_pg_conn as _open_rvoe_conn
-except Exception:
-    import psycopg2
-    def _open_rvoe_conn():
-        db_url = str(st.secrets.get("DATABASE_URL") or st.secrets.get("POSTGRES_URL") or "").strip()
-        return psycopg2.connect(db_url)
+from control_escolar_rvoe import _open_rvoe_pg as _open_rvoe_conn
 
 try:
-    from modules.rvoe_control_escolar import registrar_auditoria_rvoe
+    from rvoe_control_escolar import registrar_auditoria_rvoe
 except Exception:
     def registrar_auditoria_rvoe(usuario: str, rol: str, accion: str, detalle: str = ""):
         pass
