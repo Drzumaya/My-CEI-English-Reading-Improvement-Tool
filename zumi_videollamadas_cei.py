@@ -1157,38 +1157,91 @@ def _render_sala_webrtc_zumi(
       }}
     }}
 
-    function handleScreenBtnClick() {{
-      document.getElementById("shareOverlay").style.display = "flex";
+    function stopScreenShare() {{
+      if (screenStream) {{
+        screenStream.getTracks().forEach(t => t.stop());
+        screenStream = null;
+      }}
+      const lv = document.getElementById("localVideo");
+      if (lv && localStream) {{
+        lv.srcObject = localStream;
+        if (facingMode === "user") lv.classList.add("mirror");
+        const camTrack = localStream.getVideoTracks()[0];
+        if (camTrack) {{
+          Object.values(peers).forEach(pc => {{
+            const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
+            if (s) s.replaceTrack(camTrack);
+          }});
+        }}
+      }}
+      const b = document.getElementById("btnScreen");
+      if (b) {{
+        b.textContent = "🖥️ Pantalla";
+        b.classList.remove("muted");
+      }}
     }}
 
-    async function startSurface(surfaceType) {{
-      document.getElementById("shareOverlay").style.display = "none";
+    function stopScreenShare() {{
+      if (screenStream) {{
+        screenStream.getTracks().forEach(t => t.stop());
+        screenStream = null;
+      }}
+      const lv = document.getElementById("localVideo");
+      if (lv && localStream) {{
+        lv.srcObject = localStream;
+        if (facingMode === "user") lv.classList.add("mirror");
+        const camTrack = localStream.getVideoTracks()[0];
+        if (camTrack) {{
+          Object.values(peers).forEach(pc => {{
+            const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
+            if (s) s.replaceTrack(camTrack);
+          }});
+        }}
+      }}
+      const b = document.getElementById("btnScreen");
+      if (b) {{
+        b.textContent = "🖥️ Pantalla";
+        b.classList.remove("muted");
+      }}
+    }}
+
+    async function handleScreenBtnClick() {{
+      const ov = document.getElementById("shareOverlay");
+      if (ov) ov.style.display = "none";
+
+      if (screenStream) {{
+        stopScreenShare();
+        return;
+      }}
+
       try {{
         screenStream = await navigator.mediaDevices.getDisplayMedia({{
-          video: {{ displaySurface: surfaceType }},
-          audio: true
+          video: {{ frameRate: {{ ideal: 24, max: 30 }} }},
+          audio: true,
+          selfBrowserSurface: "exclude"
         }});
         const scrTrack = screenStream.getVideoTracks()[0];
         const lv = document.getElementById("localVideo");
-        lv.srcObject = screenStream;
-        lv.classList.remove("mirror");
+        if (lv) {{
+          lv.srcObject = screenStream;
+          lv.classList.remove("mirror");
+        }}
         Object.values(peers).forEach(pc => {{
           const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
           if (s) s.replaceTrack(scrTrack);
         }});
-        scrTrack.onended = () => {{
-          if (localStream) {{
-            lv.srcObject = localStream;
-            if (facingMode === "user") lv.classList.add("mirror");
-            const camTrack = localStream.getVideoTracks()[0];
-            Object.values(peers).forEach(pc => {{
-              const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
-              if (s && camTrack) s.replaceTrack(camTrack);
-            }});
-          }}
-        }};
-      }} catch (e) {{}}
+        const b = document.getElementById("btnScreen");
+        if (b) {{
+          b.textContent = "🛑 Detener";
+          b.classList.add("muted");
+        }}
+        scrTrack.onended = () => stopScreenShare();
+      }} catch (e) {{
+        stopScreenShare();
+      }}
     }}
+
+
 
     function toggleWinMin() {{
       const m = document.querySelector(".zmain");
