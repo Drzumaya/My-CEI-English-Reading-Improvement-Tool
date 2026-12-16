@@ -1218,11 +1218,16 @@ def render_portal_estudiante_prepa_rvoe(
         m3.metric("📘 Materias Acreditadas", f"{len(actas_alumno)}")
         m4.metric("🏆 Promedio SEP", f"{prom_sep:.2f} / 10.0")
 
-        tab_kdx, tab_docs, tab_plan = st.tabs([
-            "📑 Mi Kardex y Calificaciones Oficiales",
-            "📎 Estado de mi Expediente Documental",
-            "📚 Mapa Curricular Preparatoria RVOE"
+        tab_campus, tab_kdx, tab_docs, tab_plan = st.tabs([
+            "🎒 1. Aulas, Entregables y Examen Oficial SEP",
+            "📑 2. Mi Kárdex y Calificaciones Oficiales",
+            "📎 3. Estado de mi Expediente Documental",
+            "📚 4. Mapa Curricular (Plan Cuatrimestral 2 Años)"
         ])
+
+        with tab_campus:
+            from modules.rvoe_campus_alumno import render_rvoe_campus_alumno
+            render_rvoe_campus_alumno(usuario_actual=u_clean, rol_actual="Estudiante", is_owner=False)
 
         with tab_kdx:
             if not actas_alumno:
@@ -1253,7 +1258,7 @@ def render_portal_estudiante_prepa_rvoe(
                     institute_address=institute_address,
                 )
                 st.download_button(
-                    label=f"📥 Descargar Kardex Oficial RVOE con Sello QR ({kdx_folio}.pdf)",
+                    label=f"📥 Descargar Kárdex Oficial RVOE con Sello QR ({kdx_folio}.pdf)",
                     data=kdx_bytes,
                     file_name=f"Kardex_RVOE_{u_clean}_{kdx_folio}.pdf",
                     mime="application/pdf",
@@ -1275,12 +1280,12 @@ def render_portal_estudiante_prepa_rvoe(
                 st.markdown(f"{'✅' if ok_doc else '⏳'} **{lbl_doc}** — {'Validado en expediente' if ok_doc else 'Pendiente de entrega en Control Escolar'}")
 
         with tab_plan:
-            st.markdown("##### 📚 Plan de Estudios Bachillerato Bilingüe RVOE (SEC Sonora / SEP)")
+            st.markdown("##### 📚 Plan de Estudios Bachillerato General Bilingüe RVOE (6 Cuatrimestres = 2 Años)")
             st.info(
-                "Tu programa integra las asignaturas oficiales de Educación Media Superior junto con "
-                "certificación progresiva de Lengua Inglesa (**CEFR A1 → B2/C1**) en nuestra plataforma 24/7:\n\n"
-                "- **Área Comunicación:** Lengua Inglesa I–VI (Gramática Aplicada, Lectura Académica, Comprensión Auditiva y Expresión Oral con IA), Taller de Lectura y Redacción.\n"
-                "- **Área Matemáticas y Ciencias Experimentales:** Pensamiento Matemático, Álgebra, Química, Biología y Física.\n"
-                "- **Área Ciencias Sociales y Humanidades:** Historia de México, Ética, Metodología de la Investigación (APA 7) y Filosofía."
+                "Tu programa integra las asignaturas oficiales del Marco Curricular Común (MCCEMS / Acuerdo 450) "
+                "en **modalidad cuatrimestral de 2 años (6 cuatrimestres de 4 meses cada uno)** junto con "
+                "certificación progresiva de Lengua Inglesa (**CEFR A1 → B2/C1**) 24/7:\n\n"
+                "- **Área Comunicación:** Lengua Inglesa I–VI (Gramática Aplicada, Lectura Académica, Comprensión Auditiva y Expresión Oral con IA), Lengua y Comunicación.\n"
+                "- **Área Matemáticas y Ciencias:** Pensamiento Matemático I–III, La Materia y sus Interacciones, Conservación de la Energía y Organismos.\n"
+                "- **Área Ciencias Sociales y Humanidades:** Ciencias Sociales I–III, Humanidades I–III, Conciencia Histórica y Metodología APA 7."
             )
-
