@@ -1108,8 +1108,8 @@ def _render_sala_webrtc_zumi(
           );
           if (initRes.ok) {{
             const topRows = await initRes.json();
-            if (topRows && topRows.length > 0 && topRows[0].id > lastSigId) {{
-              lastSigId = topRows[0].id;
+            if (topRows && topRows.length > 0) {{
+              lastSigId = Math.max(0, Number(topRows[0].id) - 10);
             }}
           }}
           queueSig({{ type: "hello" }});
