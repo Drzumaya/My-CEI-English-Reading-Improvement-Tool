@@ -1215,28 +1215,23 @@ def _render_sala_webrtc_zumi(
     }}
 
     async function handleScreenBtnClick() {{
+      const ov = document.getElementById("shareOverlay");
+      if (ov) ov.style.display = "none";
+
       if (screenStream) {{
         await stopScreenShare();
         return;
       }}
 
-      const canShareDisplay = !!(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === "function");
-      if (!canShareDisplay) {{
-        const ov = document.getElementById("shareOverlay");
-        if (ov) {{
-          ov.style.display = "flex";
-        }} else {{
-          await flipCam();
-        }}
-        appendChat("Sistema", "📱 En Android elige Cámara Trasera, Pizarra o usa '📖 Mostrar Trabajo de la App CEI' debajo del video.");
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== "function") {{
+        appendChat("Sistema", "📱 Este navegador Android bloquea compartir pantalla; abre ZUMI en Google Chrome para compartir apps en vivo.");
         return;
       }}
 
       try {{
         screenStream = await navigator.mediaDevices.getDisplayMedia({{
           video: {{ frameRate: {{ ideal: 20, max: 24 }} }},
-          audio: false,
-          selfBrowserSurface: "exclude"
+          audio: false
         }});
         const scrTrack = screenStream.getVideoTracks()[0];
         const lv = document.getElementById("localVideo");
@@ -1260,10 +1255,10 @@ def _render_sala_webrtc_zumi(
         scrTrack.onended = () => {{ stopScreenShare(); }};
       }} catch (e) {{
         await stopScreenShare();
-        const ov = document.getElementById("shareOverlay");
-        if (ov) ov.style.display = "flex";
+        appendChat("Sistema", "⚠️ Permiso de pantalla cancelado o no disponible en este contenedor (usa Google Chrome en Android).");
       }}
     }}
+
 
 
     function toggleWinMin() {{
