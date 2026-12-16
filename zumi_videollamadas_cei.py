@@ -1178,41 +1178,7 @@ def _render_sala_webrtc_zumi(
       }}
     }}
 
-    async function stopScreenShare() {{
-      const oldScreen = screenStream;
-      screenStream = null;
 
-      const b = document.getElementById("btnScreen");
-      if (b) {{
-        b.textContent = "🖥️ Pantalla";
-        b.classList.remove("muted");
-      }}
-
-      const camTrack = localStream ? localStream.getVideoTracks()[0] : null;
-      const lv = document.getElementById("localVideo");
-      if (lv) {{
-        lv.pause();
-        lv.srcObject = localStream || null;
-        if (facingMode === "user") lv.classList.add("mirror");
-        lv.play().catch(() => {{}});
-      }}
-
-      if (camTrack) {{
-        for (const pc of Object.values(peers)) {{
-          try {{
-            const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
-            if (s) await s.replaceTrack(camTrack);
-          }} catch (e) {{}}
-        }}
-      }}
-
-      if (oldScreen) {{
-        oldScreen.getTracks().forEach(t => {{
-          t.onended = null;
-          setTimeout(() => {{ try {{ t.stop(); }} catch (e) {{}} }}, 200);
-        }});
-      }}
-    }}
 
     function showAndroidShareSheet() {{
       const roomUrl = `${{window.location.origin}}/?zumi_sala=${{encodeURIComponent(ROOM_ID)}}&zumi_user=${{encodeURIComponent(MY_NAME)}}`;
