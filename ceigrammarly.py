@@ -854,11 +854,14 @@ def get_default_logo_b64():
     except Exception:
         return None, None
 
-@st.cache_data(ttl=60, show_spinner=False)
+@st.cache_data(ttl=86400, show_spinner=False)
 def load_permanent_logo():
     try:
         with pg_session(dict_rows=True) as cur:
-            cur.execute("SELECT * FROM institute_config WHERE id = 1;")
+            cur.execute(
+                "SELECT logo_base64, mime_type, logo_width, logo_shape, direccion "
+                "FROM institute_config WHERE id = 1;"
+            )
             row = cur.fetchone()
             if row:
                 return {
@@ -871,6 +874,7 @@ def load_permanent_logo():
     except Exception:
         pass
     return None
+
 
 def save_permanent_config(logo_b64: str, mime_type: str, width: int, shape: str, direccion: str):
     with pg_session() as cur:
