@@ -1215,6 +1215,9 @@ def _render_sala_webrtc_zumi(
     }}
 
     function showAndroidShareSheet() {{
+      const roomUrl = `${{window.location.origin}}/?zumi_sala=${{encodeURIComponent(ROOM_ID)}}&zumi_user=${{encodeURIComponent(MY_NAME)}}`;
+      const chromeIntent = `intent://${{window.location.host}}/?zumi_sala=${{encodeURIComponent(ROOM_ID)}}&zumi_user=${{encodeURIComponent(MY_NAME)}}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${{encodeURIComponent(roomUrl)}};end`;
+
       let bar = document.getElementById("androidShareBar");
       if (!bar) {{
         bar = document.createElement("div");
@@ -1222,22 +1225,22 @@ def _render_sala_webrtc_zumi(
         bar.style.cssText = "position:fixed;left:12px;right:12px;bottom:68px;background:#1e293b;border:1.5px solid #38bdf8;border-radius:14px;padding:12px;z-index:99999;box-shadow:0 10px 28px rgba(0,0,0,0.65);";
         bar.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <span style="font-weight:800;font-size:12.5px;color:#38bdf8;">📱 Compartir desde Android</span>
+            <span style="font-weight:800;font-size:12.5px;color:#38bdf8;">📱 Compartir App CEI English o Pantalla</span>
             <button type="button" class="zbtn" style="padding:3px 8px;" onclick="document.getElementById('androidShareBar').style.display='none'">✖️</button>
           </div>
           <div style="font-size:11.5px;color:#cbd5e1;margin-bottom:10px;">
-            La app APK bloquea captura de sistema; elige una opción activa o abre en Chrome para compartir cualquier app:
+            Pulsa <b>Abrir en Chrome</b> para elegir tu app <b>CEI English</b> o pantalla completa en el selector nativo de Android:
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;">
-            <button type="button" class="zbtn on" onclick="window.open(window.location.href,'_blank')">🌐 Abrir en Chrome (Pantalla Nativa)</button>
+            <a href="${{chromeIntent}}" class="zbtn on" style="text-decoration:none;display:inline-flex;align-items:center;">🌐 Abrir en Chrome (Elegir App / Pantalla)</a>
             <button type="button" class="zbtn" onclick="document.getElementById('androidShareBar').style.display='none';flipCam()">🔄 Cámara Trasera</button>
             <button type="button" class="zbtn" onclick="document.getElementById('androidShareBar').style.display='none';togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
-            <button type="button" class="zbtn" onclick="document.getElementById('androidShareBar').style.display='none';togglePanel('sideChat','btnChat')">💬 Chat</button>
           </div>`;
         document.body.appendChild(bar);
       }}
       bar.style.display = "block";
     }}
+
 
     async function handleScreenBtnClick() {{
       const ov = document.getElementById("shareOverlay");
