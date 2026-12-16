@@ -1102,6 +1102,7 @@ def generar_pdf_kardex_alumno_rvoe(
         )
     )
     return bytes(pdf.output()), folio_kdx
+    
 def render_portal_estudiante_prepa_rvoe(
     usuario_estudiante: str,
     institute_address: str = "Agua Prieta, Sonora, México",
