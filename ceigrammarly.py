@@ -7837,6 +7837,7 @@ elif st.session_state.get("active_stage_5") == "PORTAL":
                 "🧑‍🏫 Plantilla y Portal Docente",
                 "📚 Ver Lecciones Creadas",
                 "📘 Guía, Plan y Categoría",
+                "🏛️ Control Escolar RVOE (SEC Sonora / SEP)"
             ]
         else:
             opciones_p_adm = [
