@@ -1216,7 +1216,6 @@ def _render_sala_webrtc_zumi(
 
     function showAndroidShareSheet() {{
       const roomUrl = `${{window.location.origin}}/?zumi_sala=${{encodeURIComponent(ROOM_ID)}}&zumi_user=${{encodeURIComponent(MY_NAME)}}`;
-      const chromeIntent = `intent://${{window.location.host}}/?zumi_sala=${{encodeURIComponent(ROOM_ID)}}&zumi_user=${{encodeURIComponent(MY_NAME)}}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${{encodeURIComponent(roomUrl)}};end`;
 
       let bar = document.getElementById("androidShareBar");
       if (!bar) {{
@@ -1229,10 +1228,11 @@ def _render_sala_webrtc_zumi(
             <button type="button" class="zbtn" style="padding:3px 8px;" onclick="document.getElementById('androidShareBar').style.display='none'">✖️</button>
           </div>
           <div style="font-size:11.5px;color:#cbd5e1;margin-bottom:10px;">
-            Pulsa <b>Abrir en Chrome</b> para elegir tu app <b>CEI English</b> o pantalla completa en el selector nativo de Android:
+            Abre el aula en <b>Google Chrome</b> para elegir tu app <b>CEI English</b> o pantalla completa en el selector de Android:
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;">
-            <a href="${{chromeIntent}}" class="zbtn on" style="text-decoration:none;display:inline-flex;align-items:center;">🌐 Abrir en Chrome (Elegir App / Pantalla)</a>
+            <a href="${{roomUrl}}" target="_blank" rel="noopener noreferrer" class="zbtn on" style="text-decoration:none;display:inline-flex;align-items:center;">🌐 Abrir en Chrome (Elegir App / Pantalla)</a>
+            <button type="button" class="zbtn" onclick="navigator.clipboard.writeText('${{roomUrl}}');this.textContent='✅ Enlace Copiado';">📋 Copiar Enlace</button>
             <button type="button" class="zbtn" onclick="document.getElementById('androidShareBar').style.display='none';flipCam()">🔄 Cámara Trasera</button>
             <button type="button" class="zbtn" onclick="document.getElementById('androidShareBar').style.display='none';togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
           </div>`;
@@ -1240,6 +1240,7 @@ def _render_sala_webrtc_zumi(
       }}
       bar.style.display = "block";
     }}
+
 
 
     async function handleScreenBtnClick() {{
