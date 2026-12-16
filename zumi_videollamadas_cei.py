@@ -1367,19 +1367,7 @@ def _render_sala_webrtc_zumi(
         if (!document.getElementById("shareOverlay")) {{
           const ov = document.createElement("div");
           ov.id = "shareOverlay";
-          ov.style.cssText = "position:fixed;inset:0;background:rgba(9,13,22,0.86);display:none;flex-direction:column;justify-content:flex-end;align-items:center;z-index:9999;padding:14px;";
-          ov.onclick = (e) => {{ if (e.target === ov) ov.style.display = "none"; }};
-          ov.innerHTML = `<div style="width:100%;max-width:760px;background:#1e293b;border:1.5px solid #38bdf8;border-radius:16px;padding:14px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-              <span style="font-weight:800;font-size:13px;color:#38bdf8;">📱 Opciones para mostrar tu trabajo desde Android / Móvil</span>
-              <button type="button" class="zbtn" onclick="document.getElementById('shareOverlay').style.display='none'">✖️</button>
-            </div>
-            <div style="display:flex;gap:10px;overflow-x:auto;padding:6px 2px;">
-              <div class="scard" onclick="flipCam()"><div style="font-size:26px;">🔄</div><b>Cámara Trasera</b></div>
-              <div class="scard" onclick="document.getElementById('shareOverlay').style.display='none';togglePanel('sideBoard','btnBoard')"><div style="font-size:26px;">📝</div><b>Pizarra en Vivo</b></div>
-              <div class="scard" onclick="document.getElementById('shareOverlay').style.display='none';appendChat('Sistema','👇 Desliza abajo y abre 📖 Mostrar Trabajo de la App CEI al Docente en Vivo');"><div style="font-size:26px;">📖</div><b>Proyectar Lección CEI</b></div>
-              <div class="scard" onclick="window.open(window.location.href,'_blank')"><div style="font-size:26px;">🌐</div><b>Pantalla Nativa (Chrome)</b></div>
-            </div></div>`;
+          ov.style.cssText = "display:none;";
           document.body.appendChild(ov);
         }}
       }});
