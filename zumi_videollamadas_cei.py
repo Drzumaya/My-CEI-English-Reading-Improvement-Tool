@@ -1186,7 +1186,6 @@ def _render_sala_webrtc_zumi(
     }}
 
 
-
     function showAndroidShareSheet() {{
       const roomUrl = `${{window.location.origin}}/?zumi_sala=${{encodeURIComponent(ROOM_ID)}}&zumi_user=${{encodeURIComponent(MY_NAME)}}`;
 
@@ -1201,11 +1200,10 @@ def _render_sala_webrtc_zumi(
             <button type="button" class="zbtn" style="padding:3px 8px;" onclick="document.getElementById('androidShareBar').style.display='none'">✖️</button>
           </div>
           <div style="font-size:11.5px;color:#cbd5e1;margin-bottom:10px;">
-            Abre el aula en <b>Google Chrome</b> para elegir tu app <b>CEI English</b> o pantalla completa en el selector de Android:
+            1️⃣ Pulsa <b>Abrir en Chrome</b> (cerrará esta sesión duplicada) → 2️⃣ En Chrome pulsa <b>🖥️ Pantalla</b> y elige <b>CEI English</b>:
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;">
-            <a href="${{roomUrl}}" target="_blank" rel="noopener noreferrer" class="zbtn on" style="text-decoration:none;display:inline-flex;align-items:center;">🌐 Abrir en Chrome (Elegir App / Pantalla)</a>
-            <button type="button" class="zbtn" onclick="navigator.clipboard.writeText('${{roomUrl}}');this.textContent='✅ Enlace Copiado';">📋 Copiar Enlace</button>
+            <a href="${{roomUrl}}" target="_blank" rel="noopener noreferrer" onclick="setTimeout(() => hangUp(), 400);" class="zbtn on" style="text-decoration:none;display:inline-flex;align-items:center;">🌐 Abrir en Chrome (Elegir App / Pantalla)</a>
             <button type="button" class="zbtn" onclick="document.getElementById('androidShareBar').style.display='none';flipCam()">🔄 Cámara Trasera</button>
             <button type="button" class="zbtn" onclick="document.getElementById('androidShareBar').style.display='none';togglePanel('sideBoard','btnBoard')">📝 Pizarra</button>
           </div>`;
