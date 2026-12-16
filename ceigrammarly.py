@@ -897,11 +897,14 @@ def save_permanent_config(logo_b64: str, mime_type: str, width: int, shape: str,
         ))
     load_permanent_logo.clear()
 
-@st.cache_data(ttl=60, show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner=False)
 def load_permissions_matrix() -> dict:
     try:
         with pg_session(dict_rows=True) as cur:
-            cur.execute("SELECT * FROM roles_permissions;")
+            cur.execute(
+                "SELECT profile_name, capabilities_json, emitir_certificados, "
+                "gestionar_usuarios, editar_instituto_logo FROM roles_permissions;"
+            )
             rows = cur.fetchall()
             if rows:
                 matrix = {}
@@ -927,6 +930,7 @@ def load_permissions_matrix() -> dict:
     except Exception:
         pass
     return {k: v.copy() for k, v in DEFAULT_PERMISSIONS_MATRIX.items()}
+
 # ==============================================================================
 # PARTE 3B: RESOLUCIÓN RBAC, PADRÓN DE USUARIOS Y ASIGNACIÓN DE AFILIADOS
 # ==============================================================================
@@ -969,7 +973,7 @@ def upsert_permission_profile_pg(perfil_name: str, caps_dict: dict):
         ))
     load_permissions_matrix.clear()
 
-@st.cache_data(ttl=120, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False)
 def load_padron_records() -> list[dict]:
     try:
         with pg_session(dict_rows=True) as cur:
@@ -1471,7 +1475,7 @@ def _sync_lessons_user_ids_once():
     return True
 
 
-@st.cache_data(ttl=120, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False)
 def load_lessons_history_pg() -> list[dict]:
     ensure_video_summary_schema_pg()
     _sync_lessons_user_ids_once()
@@ -1503,7 +1507,7 @@ def load_lessons_history_pg() -> list[dict]:
         return []
 
 
-@st.cache_data(ttl=45, show_spinner=False)
+@st.cache_data(ttl=600, show_spinner=False)
 def fetch_student_gradebook_pg(target_usuario: str) -> dict:
     """Calcula promedios y puntos ponderados directos (Quiz 35%, Audio 25%, Video 25%, Resumen APA 7 15%)."""
     default_res = {
@@ -1552,7 +1556,8 @@ def fetch_student_gradebook_pg(target_usuario: str) -> dict:
                         TO_CHAR(f.created_at AT TIME ZONE 'America/Hermosillo', 'YYYY-MM-DD HH24:MI') AS fecha
                     FROM lessons_folios f
                     WHERE f.user_id = %s
-                    ORDER BY f.created_at DESC;
+                    ORDER BY f.created_at DESC
+                    LIMIT 80;
                 """, (uid_target,))
                 rows = cur.fetchall()
             else:
