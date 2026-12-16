@@ -971,8 +971,14 @@ def _render_sala_webrtc_zumi(
         localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
       }}
 
-      pc.onicecandidate = (ev) => {{
-        if (ev.candidate) queueSig({{ type: "ice", to: peerId, candidate: ev.candidate }});
+      pc.oniceconnectionstatechange = () => {{
+        if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {{
+          setConn("🟢 Conectado en Vivo (HD + TURN)", "#059669");
+        }} else if (pc.iceConnectionState === "checking") {{
+          setConn("📡 Enlazando video y audio (ICE/TURN)...", "#0284c7");
+        }} else if (pc.iceConnectionState === "failed") {{
+          pc.restartIce();
+        }}
       }};
 
       pc.onconnectionstatechange = () => {{
@@ -984,6 +990,7 @@ def _render_sala_webrtc_zumi(
       }};
 
       pc.ontrack = (ev) => {{
+        setConn("🟢 Conectado en Vivo (HD + TURN)", "#059669");
         let tile = document.getElementById("tile_" + peerId);
         if (!tile) {{
           tile = document.createElement("div");
