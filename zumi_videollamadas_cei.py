@@ -1161,51 +1161,39 @@ def _render_sala_webrtc_zumi(
       }}
     }}
 
-    function stopScreenShare() {{
-      if (screenStream) {{
-        screenStream.getTracks().forEach(t => t.stop());
-        screenStream = null;
-      }}
-      const lv = document.getElementById("localVideo");
-      if (lv && localStream) {{
-        lv.srcObject = localStream;
-        if (facingMode === "user") lv.classList.add("mirror");
-        const camTrack = localStream.getVideoTracks()[0];
-        if (camTrack) {{
-          Object.values(peers).forEach(pc => {{
-            const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
-            if (s) s.replaceTrack(camTrack);
-          }});
-        }}
-      }}
-      const b = document.getElementById("btnScreen");
-      if (b) {{
-        b.textContent = "🖥️ Pantalla";
-        b.classList.remove("muted");
-      }}
-    }}
+    async function stopScreenShare() {{
+      const oldScreen = screenStream;
+      screenStream = null;
 
-    function stopScreenShare() {{
-      if (screenStream) {{
-        screenStream.getTracks().forEach(t => t.stop());
-        screenStream = null;
-      }}
-      const lv = document.getElementById("localVideo");
-      if (lv && localStream) {{
-        lv.srcObject = localStream;
-        if (facingMode === "user") lv.classList.add("mirror");
-        const camTrack = localStream.getVideoTracks()[0];
-        if (camTrack) {{
-          Object.values(peers).forEach(pc => {{
-            const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
-            if (s) s.replaceTrack(camTrack);
-          }});
-        }}
-      }}
       const b = document.getElementById("btnScreen");
       if (b) {{
         b.textContent = "🖥️ Pantalla";
         b.classList.remove("muted");
+      }}
+
+      const camTrack = localStream ? localStream.getVideoTracks()[0] : null;
+      const lv = document.getElementById("localVideo");
+      if (lv) {{
+        lv.pause();
+        lv.srcObject = localStream || null;
+        if (facingMode === "user") lv.classList.add("mirror");
+        lv.play().catch(() => {{}});
+      }}
+
+      if (camTrack) {{
+        for (const pc of Object.values(peers)) {{
+          try {{
+            const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
+            if (s) await s.replaceTrack(camTrack);
+          }} catch (e) {{}}
+        }}
+      }}
+
+      if (oldScreen) {{
+        oldScreen.getTracks().forEach(t => {{
+          t.onended = null;
+          setTimeout(() => {{ try {{ t.stop(); }} catch (e) {{}} }}, 200);
+        }});
       }}
     }}
 
@@ -1214,34 +1202,38 @@ def _render_sala_webrtc_zumi(
       if (ov) ov.style.display = "none";
 
       if (screenStream) {{
-        stopScreenShare();
+        await stopScreenShare();
         return;
       }}
 
       try {{
         screenStream = await navigator.mediaDevices.getDisplayMedia({{
-          video: {{ frameRate: {{ ideal: 24, max: 30 }} }},
-          audio: true,
+          video: {{ frameRate: {{ ideal: 20, max: 24 }} }},
+          audio: false,
           selfBrowserSurface: "exclude"
         }});
         const scrTrack = screenStream.getVideoTracks()[0];
         const lv = document.getElementById("localVideo");
         if (lv) {{
+          lv.pause();
           lv.srcObject = screenStream;
           lv.classList.remove("mirror");
+          lv.play().catch(() => {{}});
         }}
-        Object.values(peers).forEach(pc => {{
-          const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
-          if (s) s.replaceTrack(scrTrack);
-        }});
+        for (const pc of Object.values(peers)) {{
+          try {{
+            const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
+            if (s) await s.replaceTrack(scrTrack);
+          }} catch (e) {{}}
+        }}
         const b = document.getElementById("btnScreen");
         if (b) {{
           b.textContent = "🛑 Detener";
           b.classList.add("muted");
         }}
-        scrTrack.onended = () => stopScreenShare();
+        scrTrack.onended = () => {{ stopScreenShare(); }};
       }} catch (e) {{
-        stopScreenShare();
+        await stopScreenShare();
       }}
     }}
 
