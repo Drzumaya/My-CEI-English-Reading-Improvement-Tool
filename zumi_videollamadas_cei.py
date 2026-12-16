@@ -1146,13 +1146,17 @@ def _render_sala_webrtc_zumi(
       }}
     }}
 
-    setInterval(() => {{ flushOutbox(); pollInbox(); }}, 500);
+    let lastPollTs = 0;
     setInterval(() => {{
-      const hasLivePeer = Object.values(peers).some(pc => pc.connectionState === "connected");
-      if (!hasLivePeer) {{
-        queueSig({{ type: "hello" }});
+      flushOutbox();
+      const hasLivePeer = Object.values(peers).some(pc => pc.connectionState === "connected" || pc.iceConnectionState === "connected");
+      const pollGap = hasLivePeer ? 2500 : 600;
+      if (Date.now() - lastPollTs >= pollGap) {{
+        lastPollTs = Date.now();
+        pollInbox();
       }}
-    }}, 3000);
+    }}, 500);
+
 
 
     function toggleMic() {{
@@ -1374,10 +1378,14 @@ def _render_sala_webrtc_zumi(
       }});
     </script>
     """
-    zumi_html = zumi_html.replace("</head>", zumi_patch_js + "\n</head>")
+    if "</head>" in zumi_html:
+        zumi_html = zumi_html.replace("</head>", zumi_patch_js + "\n</head>", 1)
+    else:
+        zumi_html = zumi_html + "\n" + zumi_patch_js
 
     _zumi_pg_bridge_sync(q_sal_z, "__init__", "", 0)
     _st_v1_zumi.html(zumi_html, height=altura_px + 12, scrolling=False)
+
 
 
 def render_centro_zumi_cei(
