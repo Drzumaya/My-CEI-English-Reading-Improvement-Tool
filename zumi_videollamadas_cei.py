@@ -1125,7 +1125,11 @@ def _render_sala_webrtc_zumi(
     }}
 
     setInterval(() => {{ flushOutbox(); pollInbox(); }}, 500);
-
+    setInterval(() => {{
+      if (Object.keys(peers).length === 0) {{
+        queueSig({{ type: "hello" }});
+      }}
+    }}, 3000);
 
     function toggleMic() {{
       micOn = !micOn;
