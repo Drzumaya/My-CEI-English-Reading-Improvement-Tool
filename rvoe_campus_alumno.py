@@ -47,21 +47,31 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
         st.error("⚠️ No hay conexión activa con PostgreSQL en Supabase.")
         return
 
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT id, COALESCE(matricula, 'CEI-2026-' || LPAD(id::text, 4, '0')),
-                   COALESCE(curp, ''), COALESCE(cuatrimestre_actual, 1),
-                   COALESCE(dias_clase, 'Por asignar'), COALESCE(horario_clase, 'Por asignar'),
-                   COALESCE(docente_asignado, 'Claustro Docente CEI')
-            FROM users_padron
-            WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
-            LIMIT 1;
-            """,
-            (usuario_actual.strip(),),
-        )
-        u_row = cur.fetchone()
+    with conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                ALTER TABLE users_padron
+                ADD COLUMN IF NOT EXISTS dias_clase TEXT DEFAULT 'Por asignar',
+                ADD COLUMN IF NOT EXISTS horario_clase TEXT DEFAULT 'Por asignar',
+                ADD COLUMN IF NOT EXISTS docente_asignado TEXT DEFAULT 'Claustro Docente CEI';
+                """
+            )
+            cur.execute(
+                """
+                SELECT id, COALESCE(matricula, 'CEI-2026-' || LPAD(id::text, 4, '0')),
+                       COALESCE(curp, ''), COALESCE(cuatrimestre_actual, 1),
+                       COALESCE(dias_clase, 'Por asignar'), COALESCE(horario_clase, 'Por asignar'),
+                       COALESCE(docente_asignado, 'Claustro Docente CEI')
+                FROM users_padron
+                WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
+                LIMIT 1;
+                """,
+                (usuario_actual.strip(),),
+            )
+            u_row = cur.fetchone()
     conn.close()
+
 
     if not u_row and not is_owner:
         st.warning("Tu usuario aún no tiene matrícula activa en el padrón RVOE.")
