@@ -137,6 +137,8 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
             if not lecciones:
                 st.info(f"Aún no hay progresiones publicadas para **{clave_uac} — {nom_mat}**.")
             else:
+                import urllib.parse
+
                 mapa_lec = {f"Progresión {l[1]}: {l[2]}": l for l in lecciones}
                 sel_l_lbl = st.selectbox("Selecciona Progresión / Lección:", list(mapa_lec.keys()), key="rvoe_al_sel_lec")
                 lec_id, num_p, tit_l, lect_txt, vid_url, sim_url, inst_ent = mapa_lec[sel_l_lbl]
@@ -145,11 +147,11 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                 st.caption("🟢 **Modo Estudio Activo:** Video, simulador interactivo y resumen integrados en un mismo espacio.")
 
                 # 1. URL inteligente de YouTube filtrada al tema exacto de la materia
-                tema_limpio_yt = tit_l.split(":", 1)[-1].strip()
-                es_ingles_uac = ("ingl" in nom_mat.lower()) or ("english" in tit_l.lower())
+                tema_limpio_yt = str(tit_l or "").split(":", 1)[-1].strip()
+                es_ingles_uac = ("ingl" in str(nom_mat or "").lower()) or ("english" in str(tit_l or "").lower())
                 sufijo_yt = "ESL lesson explanation" if es_ingles_uac else "bachillerato clase explicacion"
-                yt_query_tema = f"{nom_mat} {tema_limpio_yt} {sufijo_yt}".strip()
-                yt_search_url = f"https://youtube.com{urllib.parse.quote_plus(yt_query_tema)}"
+                yt_query_tema = f"{str(nom_mat or '')} {tema_limpio_yt} {sufijo_yt}".strip()
+                yt_search_url = "https://youtube.com" + urllib.parse.quote_plus(yt_query_tema)
 
                 # 2. Control de sesión para cronómetro de visualización de video (10% de calificación)
                 vid_timer_key = f"rvoe_vid_start_{lec_id}"
@@ -158,6 +160,7 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                     st.session_state[vid_timer_key] = time.time()
                 if vid_acum_key not in st.session_state:
                     st.session_state[vid_acum_key] = 0.0
+
 
                 # CONTENEDOR UNIFICADO: IZQUIERDA (VIDEO + SIMULADOR) | DERECHA (LECTURA + RESUMEN/ENTREGABLE)
                 with st.container(border=True):
