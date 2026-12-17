@@ -311,18 +311,15 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
     # ==========================================================================
     # VISTA ENFOCADA (LIMPIA EL CONTENEDOR AL GENERAR CONTEXTUALIZACIÓN O BOLETÍN)
     # ==========================================================================
-    vista_enfocada = st.session_state.get("rvoe_vista_enfocada")
-    if vista_enfocada == "CONTEXTUALIZACION" and st.session_state.get("rvoe_ctx_activa_texto"):
-        if st.button("⬅️ Volver a Pantalla Principal del Campus", type="primary", width="stretch", key="btn_back_from_ctx"):
-            st.session_state["rvoe_vista_enfocada"] = None
-            st.rerun()
+    from rvoe_estudio_contextualizado import (
+        render_vista_enfocada_contextualizacion,
+        render_widget_contextualizacion_y_folio,
+    )
 
-        st.markdown(f"#### 🌍 {st.session_state.get('rvoe_ctx_activa_titulo', 'Caso Contextualizado a tu Realidad')}")
-        st.success("✅ **Puntaje de Contextualización Situada acreditado: 2.00 / 2.00 pts (20%)**")
-        with st.container(height=460, border=True):
-            st.markdown(st.session_state["rvoe_ctx_activa_texto"])
+    if render_vista_enfocada_contextualizacion(usuario_actual, rol_actual, al_mat):
         return
 
+    vista_enfocada = st.session_state.get("rvoe_vista_enfocada")
     if vista_enfocada == "BOLETIN" and st.session_state.get("last_bol_rvoe_pdf"):
         if st.button("⬅️ Volver a Pantalla Principal del Campus", type="primary", width="stretch", key="btn_back_from_bol"):
             st.session_state["rvoe_vista_enfocada"] = None
@@ -355,6 +352,7 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                 key="btn_dl_bol_focused_view",
             )
         return
+
 
     # ==========================================================================
     # BOTÓN AGENDA RVOE, CÁLCULO 20% MEDIACIÓN DOCENTE (SEP) Y ASISTENCIA ZUMI
