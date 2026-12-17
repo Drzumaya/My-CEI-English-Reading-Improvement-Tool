@@ -37,6 +37,23 @@ def _aplicar_candados_sep_js():
         height=0,
     )
 
+def _buscar_api_key_gemini() -> str:
+    import os
+    for k_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        if k_name in st.secrets and not isinstance(st.secrets[k_name], dict):
+            val = str(st.secrets[k_name]).strip()
+            if val:
+                return val
+        for _, v in st.secrets.items():
+            if isinstance(v, dict):
+                for sk, sv in v.items():
+                    if str(sk).upper() == k_name and str(sv or "").strip():
+                        return str(sv).strip()
+        env_v = str(os.environ.get(k_name) or "").strip()
+        if env_v:
+            return env_v
+    return ""
+
 @st.cache_data(ttl=86400, show_spinner=False)
 def _generar_contextualizacion_situada(
     clave_uac: str,
@@ -47,14 +64,7 @@ def _generar_contextualizacion_situada(
     enfoque_usuario: str,
 ) -> str:
     """Genera y cachea por 24h una contextualización situada anclada a la progresión SEP."""
-    import os
-    api_key = str(st.secrets.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY") or "").strip()
-    if not api_key:
-        return "⚠️ Configura `GEMINI_API_KEY` en Secrets para activar el motor de contextualización."
-
-    from google import genai
-    client = genai.Client(api_key=api_key)
-
+    api_key = _buscar_api_key_gemini()
     es_ingles = ("ingl" in nombre_materia.lower()) or ("english" in titulo_leccion.lower())
     idioma_salida = (
         "Redacta en inglés académico/laboral (nivel B1/B2) con glosario breve al español."
@@ -79,6 +89,38 @@ def _generar_contextualizacion_situada(
         f"   - **🧭 Conclusión y Reto de Transferencia** (pregunta crítica para su entregable)\n"
         f"4. {idioma_salida}"
     )
+
+    if api_key:
+        try:
+            from google import genai
+            client = genai.Client(api_key=api_key)
+            for modelo_id in ("gemini-2.5-flash", "gemini-2.0-flash"):
+                try:
+                    resp = client.models.generate_content(model=modelo_id, contents=prompt)
+                    txt_ok = str(getattr(resp, "text", "") or "").strip()
+                    if txt_ok:
+                        return txt_ok
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+    # Respaldo didáctico estructurado si la API externa está en pausa o sin cuota
+    return (
+        f"**🎯 Objetivo Contextualizado ({clave_uac} — {nombre_materia})**\n"
+        f"Aplicar los principios de *{titulo_leccion}* directamente al contexto de **{enfoque_usuario}** ({criterio}).\n\n"
+        f"**🌅 Introducción Situada**\n"
+        f"En el entorno real de **{enfoque_usuario}**, comprender esta progresión permite tomar decisiones fundamentadas "
+        f"con evidencia cuantitativa y pensamiento crítico.\n\n"
+        f"**⚙️ Cuerpo / Aplicación Práctica**\n"
+        f"1. Identifica las variables principales de *{titulo_leccion}* presentes en **{enfoque_usuario}**.\n"
+        f"2. Contrasta el contenido base de la lección con un caso real observable en tu comunidad o área de interés.\n"
+        f"3. Documenta tu análisis o procedimiento paso a paso para integrarlo en tu entregable.\n\n"
+        f"**🧭 Conclusión y Reto de Transferencia**\n"
+        f"¿De qué manera concreta la aplicación de **{titulo_leccion}** mejora una situación real dentro de **{enfoque_usuario}**? "
+        f"Responde esta pregunta dentro de tu resumen o PDF de entregable."
+    )
+
 
     resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
     return str(getattr(resp, "text", "") or "").strip()
@@ -270,6 +312,53 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
         f"👤 **Alumno(a):** `{usuario_actual}`  •  🆔 **Matrícula:** `{al_mat}`  •  "
         f"📅 **Cuatrimestre Vigente:** **{cuat_vigente}° de 6 (Plan 2 Años)**"
     )
+    # ==========================================================================
+    # VISTA ENFOCADA (LIMPIA EL CONTENEDOR AL GENERAR CONTEXTUALIZACIÓN O BOLETÍN)
+    # ==========================================================================
+    vista_enfocada = st.session_state.get("rvoe_vista_enfocada")
+    if vista_enfocada == "CONTEXTUALIZACION" and st.session_state.get("rvoe_ctx_activa_texto"):
+        if st.button("⬅️ Volver a Pantalla Principal del Campus", type="primary", width="stretch", key="btn_back_from_ctx"):
+            st.session_state["rvoe_vista_enfocada"] = None
+            st.rerun()
+
+        st.markdown(f"#### 🌍 {st.session_state.get('rvoe_ctx_activa_titulo', 'Caso Contextualizado a tu Realidad')}")
+        st.success("✅ **Puntaje de Contextualización Situada acreditado: 2.00 / 2.00 pts (20%)**")
+        with st.container(height=460, border=True):
+            st.markdown(st.session_state["rvoe_ctx_activa_texto"])
+        return
+
+    if vista_enfocada == "BOLETIN" and st.session_state.get("last_bol_rvoe_pdf"):
+        if st.button("⬅️ Volver a Pantalla Principal del Campus", type="primary", width="stretch", key="btn_back_from_bol"):
+            st.session_state["rvoe_vista_enfocada"] = None
+            st.rerun()
+
+        f_b = st.session_state.get("last_bol_rvoe_folio", "BOLETIN-RVOE")
+        st.markdown(f"#### 📜 Boletín Oficial de Calificaciones RVOE — Folio `{f_b}`")
+        with st.container(height=460, border=True):
+            filas_prev = st.session_state.get("last_bol_rvoe_filas") or []
+            if filas_prev:
+                st.table([
+                    {
+                        "Clave": r["clave"],
+                        "Asignatura": r["materia"],
+                        "Video (10%)": f"{r['vid']:.2f}",
+                        "Contexto (20%)": f"{r['ctx']:.2f}",
+                        "Entregable/Ex (70%)": f"{r['resto']:.2f}",
+                        "Calif. Final": f"{r['final']:.1f}" if r["final"] > 0 else "Cursando",
+                        "Estatus": r["estatus"],
+                    }
+                    for r in filas_prev
+                ])
+            st.download_button(
+                label=f"⬇️ Descargar Boletín Oficial en PDF ({f_b}.pdf)",
+                data=st.session_state["last_bol_rvoe_pdf"],
+                file_name=f"{f_b}.pdf",
+                mime="application/pdf",
+                type="primary",
+                width="stretch",
+                key="btn_dl_bol_focused_view",
+            )
+        return
 
     # ==========================================================================
     # BOTONES: RÚBRICA DE EVALUACIÓN GENERAL Y BOLETÍN VINCULADO A PAGO PUNTUAL
@@ -337,6 +426,9 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                 )
                 st.session_state["last_bol_rvoe_pdf"] = bol_bytes
                 st.session_state["last_bol_rvoe_folio"] = bol_folio
+                st.session_state["last_bol_rvoe_filas"] = filas_bol
+                st.session_state["rvoe_vista_enfocada"] = "BOLETIN"
+                st.rerun()                
                 registrar_auditoria_rvoe(usuario_actual, rol_actual, "DESCARGA_BOLETIN_RVOE", f"{al_mat} | {bol_folio}")
 
     if not pago_puntual_ok:
@@ -667,6 +759,10 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                                 int((nota_ctx_20 / 2.0) * 100),
                                 text=f"Puntaje de Contextualización Situada: {nota_ctx_20:.2f} / 2.00 pts (20%)",
                             )
+                st.session_state["rvoe_ctx_activa_titulo"] = f"{clave_uac} — {nom_mat} ({criterio_ctx})"
+                st.session_state["rvoe_ctx_activa_texto"] = txt_ctx
+                st.session_state["rvoe_vista_enfocada"] = "CONTEXTUALIZACION"
+                st.rerun()
 
 
                         st.markdown("##### ✍️ Resumen y Entregable de la Progresión")
