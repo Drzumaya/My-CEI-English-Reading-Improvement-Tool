@@ -679,73 +679,18 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                                 f"**3. Conclusión:** Síntesis de conceptos clave listos para su transferencia práctica."
                             )
 
-                        st.markdown("##### 🌍 Contextualización Situada (Evaluación 2.00 / 2.00 pts — 20%)")
-                        with st.container(border=True):
-                            c_ctx1, c_ctx2 = st.columns([1.1, 1.6])
-                            criterio_ctx = c_ctx1.selectbox(
-                                "Criterio de contextualización:",
-                                [
-                                    "📍 Geografía / Entorno Local",
-                                    "💼 Asunto / Área de Interés",
-                                    "🧩 Problema Real a Resolver",
-                                    "🚀 Proyecto Específico",
-                                ],
-                                key=f"crit_ctx_{lec_id}",
-                            )
-                            placeholder_map = {
-                                "📍 Geografía / Entorno Local": "Ej: Agua Prieta, Sonora / Industria maquiladora y comercio fronterizo",
-                                "💼 Asunto / Área de Interés": "Ej: Logística internacional, salud, finanzas o tecnología",
-                                "🧩 Problema Real a Resolver": "Ej: Optimización de costos energéticos o atención a clientes bilingües",
-                                "🚀 Proyecto Específico": "Ej: Plan de negocios de exportación o prototipo sustentable",
-                            }
-                            detalle_ctx = c_ctx2.text_input(
-                                "Define tu contexto específico:",
-                                value="Agua Prieta, Sonora (Frontera Norte)" if "Geografía" in criterio_ctx else "",
-                                placeholder=placeholder_map.get(criterio_ctx, ""),
-                                key=f"det_ctx_{lec_id}",
-                            )
+                        nota_ctx_20 = render_widget_contextualizacion_y_folio(
+                            usuario_actual=usuario_actual,
+                            rol_actual=rol_actual,
+                            al_mat=al_mat,
+                            lec_id=lec_id,
+                            num_p=num_p,
+                            clave_uac=clave_uac,
+                            nom_mat=nom_mat,
+                            tit_l=tit_l,
+                            lect_txt=lect_txt,
+                        )
 
-                            if st.button(
-                                "✨ Generar Caso Contextualizado a mi Realidad",
-                                type="secondary",
-                                width="stretch",
-                                key=f"btn_gen_ctx_{lec_id}",
-                            ):
-                                if not detalle_ctx.strip():
-                                    st.warning("Escribe un lugar, asunto, problema o proyecto para contextualizar la lección.")
-                                else:
-                                    with st.spinner("Construyendo andamiaje situado con IA..."):
-                                        txt_ctx = _generar_contextualizacion_situada(
-                                            clave_uac=clave_uac,
-                                            nombre_materia=nom_mat,
-                                            titulo_leccion=tit_l,
-                                            contenido_base=lect_txt,
-                                            criterio=criterio_ctx,
-                                            enfoque_usuario=detalle_ctx.strip(),
-                                        )
-                                        st.session_state[f"ctx_out_{lec_id}"] = txt_ctx
-                                        st.session_state["rvoe_ctx_activa_titulo"] = f"{clave_uac} — {nom_mat} ({criterio_ctx})"
-                                        st.session_state["rvoe_ctx_activa_texto"] = txt_ctx
-                                        st.session_state["rvoe_vista_enfocada"] = "CONTEXTUALIZACION"
-                                        registrar_auditoria_rvoe(
-                                            usuario_actual,
-                                            rol_actual,
-                                            "CONTEXTUALIZACION_SITUADA_RVOE",
-                                            f"{al_mat} | {clave_uac} Prog.{num_p} | {criterio_ctx}: {detalle_ctx.strip()[:60]}",
-                                        )
-                                        st.rerun()
-
-                            nota_ctx_20 = render_widget_contextualizacion_y_folio(
-                                usuario_actual=usuario_actual,
-                                rol_actual=rol_actual,
-                                al_mat=al_mat,
-                                lec_id=lec_id,
-                                num_p=num_p,
-                                clave_uac=clave_uac,
-                                nom_mat=nom_mat,
-                                tit_l=tit_l,
-                                lect_txt=lect_txt,
-                            )
 
 
                         st.markdown("##### ✍️ Resumen y Entregable de la Progresión (30%)")
