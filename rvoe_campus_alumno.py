@@ -37,6 +37,52 @@ def _aplicar_candados_sep_js():
         height=0,
     )
 
+@st.cache_data(ttl=86400, show_spinner=False)
+def _generar_contextualizacion_situada(
+    clave_uac: str,
+    nombre_materia: str,
+    titulo_leccion: str,
+    contenido_base: str,
+    criterio: str,
+    enfoque_usuario: str,
+) -> str:
+    """Genera y cachea por 24h una contextualización situada anclada a la progresión SEP."""
+    import os
+    api_key = str(st.secrets.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not api_key:
+        return "⚠️ Configura `GEMINI_API_KEY` en Secrets para activar el motor de contextualización."
+
+    from google import genai
+    client = genai.Client(api_key=api_key)
+
+    es_ingles = ("ingl" in nombre_materia.lower()) or ("english" in titulo_leccion.lower())
+    idioma_salida = (
+        "Redacta en inglés académico/laboral (nivel B1/B2) con glosario breve al español."
+        if es_ingles
+        else "Redacta en español académico claro para Bachillerato en México (MCCEMS)."
+    )
+
+    prompt = (
+        f"Eres un Arquitecto de Diseño Instruccional especializado en Aprendizaje Situado y MCCEMS (SEP México).\n"
+        f"Materia: {clave_uac} — {nombre_materia}\n"
+        f"Progresión Oficial: {titulo_leccion}\n"
+        f"Contenido Base: {contenido_base[:900]}\n\n"
+        f"CRITERIO DE CONTEXTUALIZACIÓN: {criterio}\n"
+        f"PARÁMETRO ESPECÍFICO DEL ESTUDIANTE: {enfoque_usuario}\n\n"
+        f"Instrucciones estrictas:\n"
+        f"1. Mantén el rigor científico/académico de la progresión sin salirte del tema oficial.\n"
+        f"2. Aterriza el concepto directamente al parámetro '{enfoque_usuario}' bajo el enfoque de '{criterio}'.\n"
+        f"3. Estructura la respuesta exactamente en 4 apartados breves con Markdown:\n"
+        f"   - **🎯 Objetivo Contextualizado**\n"
+        f"   - **🌅 Introducción Situada** (por qué importa en ese contexto)\n"
+        f"   - **⚙️ Cuerpo / Aplicación Práctica** (caso resuelto, simulación o análisis aplicado)\n"
+        f"   - **🧭 Conclusión y Reto de Transferencia** (pregunta crítica para su entregable)\n"
+        f"4. {idioma_salida}"
+    )
+
+    resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
+    return str(getattr(resp, "text", "") or "").strip()
+
 
 def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", is_owner: bool = False):
     st.markdown("### 🎒 Campus Bachillerato en Línea RVOE (SEC Sonora / SEP — Plan 2 Años)")
@@ -320,9 +366,74 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                             st.link_button("↗️ Abrir Simulador en Pantalla Completa", url=sim_url, width="stretch")
 
                     with col_der:
-                        st.markdown("##### 📄 Guía de Lectura y Contenido Base")
+                        st.markdown("##### 📄 Guía de Lectura y Bosquejo Estructural")
                         with st.container(border=True):
-                            st.markdown(lect_txt)
+                            st.markdown(
+                                f"**🎯 Objetivo de la Progresión:** Dominar los fundamentos de *{tema_limpio_yt}* "
+                                f"correspondientes a **{clave_uac} — {nom_mat}**.\n\n"
+                                f"**1. Introducción:** Contextualización conceptual y relevancia académica.\n"
+                                f"**2. Cuerpo (Desarrollo Base):**\n\n{lect_txt}\n\n"
+                                f"**3. Conclusión:** Síntesis de conceptos clave listos para su transferencia práctica."
+                            )
+
+                        # ==========================================================
+                        # SECCIÓN DE APRENDIZAJE SITUADO (CONTEXTUALIZACIÓN IA)
+                        # ==========================================================
+                        st.markdown("##### 🌍 Contextualización Situada (Aprendizaje Aplicado)")
+                        with st.container(border=True):
+                            c_ctx1, c_ctx2 = st.columns([1.1, 1.6])
+                            criterio_ctx = c_ctx1.selectbox(
+                                "Criterio de contextualización:",
+                                [
+                                    "📍 Geografía / Entorno Local",
+                                    "💼 Asunto / Área de Interés",
+                                    "🧩 Problema Real a Resolver",
+                                    "🚀 Proyecto Específico",
+                                ],
+                                key=f"crit_ctx_{lec_id}",
+                            )
+                            placeholder_map = {
+                                "📍 Geografía / Entorno Local": "Ej: Agua Prieta, Sonora / Industria maquiladora y comercio fronterizo",
+                                "💼 Asunto / Área de Interés": "Ej: Logística internacional, salud, finanzas o tecnología",
+                                "🧩 Problema Real a Resolver": "Ej: Optimización de costos energéticos o atención a clientes bilingües",
+                                "🚀 Proyecto Específico": "Ej: Plan de negocios de exportación o prototipo sustentable",
+                            }
+                            detalle_ctx = c_ctx2.text_input(
+                                "Define tu contexto específico:",
+                                value="Agua Prieta, Sonora (Frontera Norte)" if "Geografía" in criterio_ctx else "",
+                                placeholder=placeholder_map.get(criterio_ctx, ""),
+                                key=f"det_ctx_{lec_id}",
+                            )
+
+                            if st.button(
+                                "✨ Generar Caso Contextualizado a mi Realidad",
+                                type="secondary",
+                                width="stretch",
+                                key=f"btn_gen_ctx_{lec_id}",
+                            ):
+                                if not detalle_ctx.strip():
+                                    st.warning("Escribe un lugar, asunto, problema o proyecto para contextualizar la lección.")
+                                else:
+                                    with st.spinner("Construyendo andamiaje situado con IA..."):
+                                        txt_ctx = _generar_contextualizacion_situada(
+                                            clave_uac=clave_uac,
+                                            nombre_materia=nom_mat,
+                                            titulo_leccion=tit_l,
+                                            contenido_base=lect_txt,
+                                            criterio=criterio_ctx,
+                                            enfoque_usuario=detalle_ctx.strip(),
+                                        )
+                                        st.session_state[f"ctx_out_{lec_id}"] = txt_ctx
+                                        registrar_auditoria_rvoe(
+                                            usuario_actual,
+                                            rol_actual,
+                                            "CONTEXTUALIZACION_SITUADA_RVOE",
+                                            f"{al_mat} | {clave_uac} Prog.{num_p} | {criterio_ctx}: {detalle_ctx.strip()[:60]}",
+                                        )
+
+                            if st.session_state.get(f"ctx_out_{lec_id}"):
+                                st.markdown(st.session_state[f"ctx_out_{lec_id}"])
+
 
                         st.markdown("##### ✍️ Resumen y Entregable de la Progresión")
                         if inst_ent:
