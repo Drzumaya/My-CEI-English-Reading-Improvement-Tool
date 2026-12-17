@@ -373,18 +373,41 @@ def render_widget_contextualizacion_y_folio(
         historial_ctx = []
         if conn_l:
             try:
-                with conn_l.cursor() as cur:
-                    cur.execute(
-                        """
-                        SELECT folio, titulo_leccion, mejor_calificacion, clave_uac
-                        FROM rvoe_lecciones_contextualizadas
-                        WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s))
-                        ORDER BY updated_at DESC
-                        LIMIT 40;
-                        """,
-                        (usuario_actual.strip(),),
-                    )
-                    historial_ctx = cur.fetchall()
+                with conn_l:
+                    with conn_l.cursor() as cur:
+                        cur.execute(
+                            """
+                            CREATE TABLE IF NOT EXISTS rvoe_lecciones_contextualizadas (
+                                id SERIAL PRIMARY KEY,
+                                folio TEXT UNIQUE NOT NULL,
+                                usuario_estudiante TEXT NOT NULL,
+                                clave_uac TEXT NOT NULL,
+                                nombre_materia TEXT NOT NULL,
+                                leccion_base_id INTEGER,
+                                criterio_contexto TEXT DEFAULT '',
+                                enfoque_usuario TEXT DEFAULT '',
+                                titulo_leccion TEXT NOT NULL,
+                                contenido_markdown TEXT NOT NULL,
+                                examen_json JSONB DEFAULT '[]'::jsonb,
+                                intentos_count INTEGER DEFAULT 0,
+                                ultima_calificacion NUMERIC(4,2) DEFAULT 0.0,
+                                mejor_calificacion NUMERIC(4,2) DEFAULT 0.0,
+                                created_at TIMESTAMPTZ DEFAULT NOW(),
+                                updated_at TIMESTAMPTZ DEFAULT NOW()
+                            );
+                            """
+                        )
+                        cur.execute(
+                            """
+                            SELECT folio, titulo_leccion, mejor_calificacion, clave_uac
+                            FROM rvoe_lecciones_contextualizadas
+                            WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s))
+                            ORDER BY updated_at DESC
+                            LIMIT 40;
+                            """,
+                            (usuario_actual.strip(),),
+                        )
+                        historial_ctx = cur.fetchall()
             except Exception:
                 pass
             finally:
@@ -393,15 +416,15 @@ def render_widget_contextualizacion_y_folio(
         if historial_ctx:
             c_bus1, c_bus2 = st.columns([2.2, 1.0])
             opciones_folio = {
-                f"🆔 {h[0]} | {h[3]} — {h[1][:45]} (Mejor Calif: {float(h[2] or 0.0):.1f}/10)": h[0]
+                f"🆔 {h[0]} | {h[3]} — {str(h[1])[:45]} (Mejor Calif: {float(h[2] or 0.0):.1f}/10)": h[0]
                 for h in historial_ctx
             }
             sel_folio_lbl = c_bus1.selectbox(
                 "🔎 Buscar o reabrir lección por Folio:",
                 list(opciones_folio.keys()),
-                key=f"sb_folio_ctx_{lec_id}",
+                key=f"ctx_mod_sb_folio_{lec_id}",
             )
-            if c_bus2.button("📂 Abrir Lección", type="secondary", width="stretch", key=f"btn_open_folio_{lec_id}"):
+            if c_bus2.button("📂 Abrir Lección", type="secondary", width="stretch", key=f"ctx_mod_open_folio_{lec_id}"):
                 st.session_state["rvoe_ctx_folio_activo"] = opciones_folio[sel_folio_lbl]
                 st.session_state["rvoe_vista_enfocada"] = "CONTEXTUALIZACION"
                 st.rerun()
@@ -416,16 +439,16 @@ def render_widget_contextualizacion_y_folio(
                 "🧩 Problema Real a Resolver",
                 "🚀 Proyecto Específico",
             ],
-            key=f"crit_ctx_{lec_id}",
+            key=f"ctx_mod_crit_{lec_id}",
         )
         detalle_ctx = c_ctx2.text_input(
             "Define tu contexto específico:",
             value="Agua Prieta, Sonora (Frontera Norte)" if "Geografía" in criterio_ctx else "",
             placeholder="Ej: Comercio fronterizo, logística, finanzas, salud o proyecto sustentable",
-            key=f"det_ctx_{lec_id}",
+            key=f"ctx_mod_det_{lec_id}",
         )
 
-        if st.button("✨ Generar Caso Contextualizado a mi Realidad", type="primary", width="stretch", key=f"btn_gen_ctx_{lec_id}"):
+        if st.button("✨ Generar Caso Contextualizado a mi Realidad", type="primary", width="stretch", key=f"ctx_mod_btn_gen_{lec_id}"):
             if not detalle_ctx.strip():
                 st.warning("Escribe un lugar, asunto, problema o proyecto para generar tu lección contextualizada.")
             else:
