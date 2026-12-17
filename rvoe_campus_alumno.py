@@ -140,11 +140,25 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                 with st.container(border=True):
                     st.markdown(lect_txt)
 
+                tema_limpio_yt = tit_l.split(":", 1)[-1].strip()
+                es_ingles_uac = ("ingl" in nom_mat.lower()) or ("english" in tit_l.lower())
+                sufijo_yt = "ESL lesson explanation" if es_ingles_uac else "bachillerato clase explicacion"
+                yt_query_tema = f"{nom_mat} {tema_limpio_yt} {sufijo_yt}".strip()
+                yt_search_url = f"https://youtube.com{urllib.parse.quote_plus(yt_query_tema)}"
+
+                tiene_video_curado = bool(vid_url and "dQw4w9WgXcQ" not in vid_url)
+                if tiene_video_curado:
+                    st.video(vid_url)
+
                 c_res1, c_res2 = st.columns(2)
-                if vid_url:
-                    c_res1.link_button("🎬 Ver Video Explicativo de Clase", url=vid_url, width="stretch")
+                c_res1.link_button(
+                    "🎬 Videos Explicativos Afines al Tema (YouTube)",
+                    url=yt_search_url,
+                    width="stretch",
+                )
                 if sim_url:
                     c_res2.link_button("🧪 Abrir Simulador Interactivo (PhET / Lab)", url=sim_url, width="stretch")
+
 
                 st.divider()
                 st.markdown("#### 📤 Entregable Formativo de la Progresión")
