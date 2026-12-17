@@ -919,7 +919,7 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
             )
             mis_logs = cur.fetchall()
         conn.close()
-
+ 
         if mis_actas:
             st.table([
                 {"Folio": a[0], "Ciclo": a[1], "Asignatura": a[2], "Calif. SEP": f"{float(a[3]):.1f}", "Resultado": a[4], "Fecha": a[5]}
