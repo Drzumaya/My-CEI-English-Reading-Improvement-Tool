@@ -83,6 +83,141 @@ def _generar_contextualizacion_situada(
     resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
     return str(getattr(resp, "text", "") or "").strip()
 
+def _verificar_pago_puntual_rvoe(usuario_login: str) -> tuple[bool, str]:
+    """Reutiliza evaluar_estado_financiero_alumno de ceigrammarly.py para validar pago puntual."""
+    import sys
+    for mod_name in ("ceigrammarly", "__main__"):
+        mod_obj = sys.modules.get(mod_name)
+        fn_fin = getattr(mod_obj, "evaluar_estado_financiero_alumno", None) if mod_obj else None
+        if callable(fn_fin):
+            try:
+                est = fn_fin(usuario_login) or {}
+                if bool(est.get("en_mora")) or bool(est.get("bloqueado_mora")):
+                    return False, str(est.get("mensaje_estado") or "Adeudo vencido detectado. Regulariza tu bloque en Mis Pagos.")
+                return True, "Pago puntual al corriente"
+            except Exception:
+                pass
+    return True, "Pago puntual al corriente"
+
+def _generar_boletin_cei_rvoe_pdf(
+    usuario: str,
+    matricula: str,
+    curp: str,
+    cuatrimestre: int,
+    filas_materias: list[dict],
+) -> tuple[bytes, str]:
+    """Genera el Boletín de Calificaciones RVOE con el formato institucional de CEI English."""
+    import hashlib
+    import hmac
+    import io
+    import random
+    import qrcode
+    from fpdf import FPDF
+
+    ahora = datetime.now(ZoneInfo("America/Hermosillo"))
+    folio_bol = f"BOL-RVOE-{ahora.strftime('%Y%m%d')}-{random.randint(1000, 9999)}"
+    sello = hmac.new(
+        b"CEI-SONORA-RVOE-2026-SECURE",
+        f"{folio_bol}|{matricula}|{cuatrimestre}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest().upper()[:32]
+
+    def _lat(s: str) -> str:
+        return str(s or "").replace("—", "-").replace("•", "*").encode("latin-1", "replace").decode("latin-1")
+
+    pdf = FPDF(orientation="P", unit="mm", format="Letter")
+    pdf.add_page()
+
+    # Encabezado institucional estilo CEI English (Azul Marino + Dorado)
+    pdf.set_fill_color(15, 34, 64)
+    pdf.rect(12, 10, 192, 25, style="F")
+    pdf.set_draw_color(212, 175, 55)
+    pdf.set_line_width(0.8)
+    pdf.line(12, 35, 204, 35)
+
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.set_xy(15, 13)
+    pdf.cell(186, 6, _lat("CAREER ENGLISH INSTITUTE (CEI) - BACHILLERATO RVOE"), ln=True, align="C")
+    pdf.set_font("Helvetica", "", 9.5)
+    pdf.set_x(15)
+    pdf.cell(186, 5, _lat("BOLETIN OFICIAL DE CALIFICACIONES Y RUBRICA INTEGRAL (SEC SONORA / SEP)"), ln=True, align="C")
+    pdf.set_font("Helvetica", "I", 8)
+    pdf.set_x(15)
+    pdf.cell(186, 4.5, _lat("Agua Prieta, Sonora, Mexico | Acuerdo 450 & MCCEMS (Plan 2 Anos)"), ln=True, align="C")
+
+    # Datos del estudiante
+    pdf.set_text_color(20, 25, 35)
+    pdf.set_fill_color(244, 247, 252)
+    pdf.set_draw_color(180, 195, 215)
+    pdf.set_line_width(0.3)
+    pdf.rect(12, 39, 192, 22, style="FD")
+    pdf.set_font("Helvetica", "B", 8.5)
+    pdf.set_xy(15, 41.5)
+    pdf.cell(105, 5, _lat(f"Estudiante: {usuario[:42]}"))
+    pdf.cell(80, 5, _lat(f"Matricula: {matricula}"), ln=True)
+    pdf.set_x(15)
+    pdf.cell(105, 5, _lat(f"CURP: {curp or 'EN VALIDACION RENAPO'}"))
+    pdf.cell(80, 5, _lat(f"Cuatrimestre: {cuatrimestre} de 6"), ln=True)
+    pdf.set_x(15)
+    pdf.set_font("Helvetica", "", 8)
+    pdf.cell(185, 5, _lat(f"Folio Boletin: {folio_bol} | Emision: {ahora.strftime('%Y-%m-%d %H:%M')} (Hora Sonora)"), ln=True)
+
+    # Tabla desglosada por criterios de rúbrica
+    pdf.set_xy(12, 65)
+    pdf.set_fill_color(26, 48, 84)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 7.8)
+    cols = (22, 66, 20, 20, 22, 20, 22)
+    hdrs = ("Clave", "Asignatura (UAC)", "Vid 10%", "Ctx 20%", "Ent/Ex 70%", "Final", "Estatus")
+    for w, h in zip(cols, hdrs):
+        pdf.cell(w, 7, _lat(h), border=1, align="C", fill=True)
+    pdf.ln()
+
+    pdf.set_text_color(20, 20, 20)
+    pdf.set_font("Helvetica", "", 7.8)
+    notas = []
+    for i, r in enumerate(filas_materias, start=1):
+        pdf.set_fill_color(248, 250, 253) if i % 2 == 0 else pdf.set_fill_color(255, 255, 255)
+        pdf.set_x(12)
+        c_fin = float(r.get("final", 0.0))
+        if c_fin > 0:
+            notas.append(c_fin)
+        vals = (
+            str(r.get("clave", ""))[:10],
+            str(r.get("materia", ""))[:36],
+            f"{float(r.get('vid', 0.0)):.2f}",
+            f"{float(r.get('ctx', 0.0)):.2f}",
+            f"{float(r.get('resto', 0.0)):.2f}",
+            f"{c_fin:.1f}" if c_fin > 0 else "Cursando",
+            str(r.get("estatus", "En curso"))[:12],
+        )
+        aligns = ("C", "L", "C", "C", "C", "C", "C")
+        for w, v, a in zip(cols, vals, aligns):
+            pdf.cell(w, 6.5, _lat(v), border=1, align=a, fill=True)
+        pdf.ln()
+
+    prom = round(sum(notas) / len(notas), 2) if notas else 0.0
+    pdf.set_x(12)
+    pdf.set_font("Helvetica", "B", 8.5)
+    pdf.set_fill_color(235, 242, 252)
+    pdf.cell(150, 7, _lat("PROMEDIO GENERAL ACUMULADO (ESCALA OFICIAL SEP 5.0 - 10.0):"), border=1, align="R", fill=True)
+    pdf.cell(42, 7, _lat(f"{prom:.2f}"), border=1, align="C", fill=True)
+    pdf.ln(12)
+
+    qr_buf = io.BytesIO()
+    qrcode.make(f"https://streamlit.app{folio_bol}").save(qr_buf, format="PNG")
+    qr_buf.seek(0)
+    y_q = pdf.get_y()
+    pdf.image(qr_buf, x=14, y=y_q, w=20)
+    pdf.set_xy(37, y_q + 2)
+    pdf.set_font("Helvetica", "B", 7.5)
+    pdf.cell(160, 4, _lat("TIMBRE DIGITAL INSTITUCIONAL CEI (HMAC-SHA256) - VALIDEZ ACADEMICA"), ln=True)
+    pdf.set_x(37)
+    pdf.set_font("Helvetica", "", 7)
+    pdf.multi_cell(160, 4, _lat(f"Folio: {folio_bol} | Sello Criptografico: {sello}\nDocumento expedido por cumplimiento de pago puntual."))
+    return bytes(pdf.output()), folio_bol
+
 
 def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", is_owner: bool = False):
     st.markdown("### 🎒 Campus Bachillerato en Línea RVOE (SEC Sonora / SEP — Plan 2 Años)")
@@ -135,6 +270,100 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
         f"👤 **Alumno(a):** `{usuario_actual}`  •  🆔 **Matrícula:** `{al_mat}`  •  "
         f"📅 **Cuatrimestre Vigente:** **{cuat_vigente}° de 6 (Plan 2 Años)**"
     )
+
+    # ==========================================================================
+    # BOTONES: RÚBRICA DE EVALUACIÓN GENERAL Y BOLETÍN VINCULADO A PAGO PUNTUAL
+    # ==========================================================================
+    if "rvoe_ver_rubrica_gral" not in st.session_state:
+        st.session_state["rvoe_ver_rubrica_gral"] = False
+
+    c_rb1, c_rb2 = st.columns([1.2, 1.2])
+    with c_rb1:
+        lbl_rb = "🔽 Ocultar Rúbrica General" if st.session_state["rvoe_ver_rubrica_gral"] else "📊 Rúbrica de Evaluación General"
+        if st.button(lbl_rb, type="secondary", width="stretch", key="btn_toggle_rubrica_rvoe"):
+            st.session_state["rvoe_ver_rubrica_gral"] = not st.session_state["rvoe_ver_rubrica_gral"]
+            st.rerun()
+
+    with c_rb2:
+        pago_puntual_ok, msg_pago_rvoe = _verificar_pago_puntual_rvoe(usuario_actual)
+        if not pago_puntual_ok:
+            st.button("🔒 Boletín Bloqueado (Requiere Pago Puntual)", disabled=True, width="stretch", key="btn_bol_locked_rvoe")
+        else:
+            if st.button("📥 Generar Boletín de Calificaciones (PDF)", type="primary", width="stretch", key="btn_gen_bol_rvoe"):
+                conn_b = _open_rvoe_conn()
+                filas_bol = []
+                if conn_b:
+                    try:
+                        with conn_b.cursor() as cur:
+                            cur.execute(
+                                """
+                                SELECT m.clave_uac, m.nombre_materia,
+                                       COALESCE(MAX(e.video_calif_10), 0.0),
+                                       COALESCE(MAX(e.ctx_calif_20), 0.0),
+                                       COALESCE(MAX(a.calificacion_num), 0.0),
+                                       COALESCE(MAX(a.resultado), 'Cursando')
+                                FROM rvoe_materias m
+                                LEFT JOIN rvoe_lecciones l ON l.materia_id = m.id
+                                LEFT JOIN rvoe_entregas_alumnos e ON e.leccion_id = l.id AND e.user_id = %s
+                                LEFT JOIN cei_rvoe_actas a ON LOWER(TRIM(a.usuario_estudiante)) = LOWER(TRIM(%s))
+                                     AND a.asignatura_modulo LIKE (m.clave_uac || '%%')
+                                WHERE m.activa = TRUE AND m.cuatrimestre = %s
+                                GROUP BY m.clave_uac, m.nombre_materia
+                                ORDER BY m.clave_uac ASC;
+                                """,
+                                (al_id or -1, usuario_actual.strip(), cuat_vigente),
+                            )
+                            for r_b in cur.fetchall():
+                                v_10, c_20, act_num, act_res = float(r_b[2] or 0.0), float(r_b[3] or 0.0), float(r_b[4] or 0.0), str(r_b[5] or "Cursando")
+                                resto_70 = round(max(0.0, act_num - v_10 - c_20), 2) if act_num > 0 else 0.0
+                                filas_bol.append({
+                                    "clave": r_b[0],
+                                    "materia": r_b[1],
+                                    "vid": v_10,
+                                    "ctx": c_20,
+                                    "resto": resto_70,
+                                    "final": act_num,
+                                    "estatus": act_res,
+                                })
+                    finally:
+                        conn_b.close()
+
+                bol_bytes, bol_folio = _generar_boletin_cei_rvoe_pdf(
+                    usuario=usuario_actual,
+                    matricula=al_mat,
+                    curp=al_curp,
+                    cuatrimestre=cuat_vigente,
+                    filas_materias=filas_bol,
+                )
+                st.session_state["last_bol_rvoe_pdf"] = bol_bytes
+                st.session_state["last_bol_rvoe_folio"] = bol_folio
+                registrar_auditoria_rvoe(usuario_actual, rol_actual, "DESCARGA_BOLETIN_RVOE", f"{al_mat} | {bol_folio}")
+
+    if not pago_puntual_ok:
+        st.warning(f"💳 **Acceso a Boletín Oficial restringido por pago:** {msg_pago_rvoe}")
+
+    if st.session_state.get("last_bol_rvoe_pdf"):
+        f_b = st.session_state.get("last_bol_rvoe_folio", "BOLETIN-RVOE")
+        st.download_button(
+            label=f"⬇️ Guardar Boletín Oficial RVOE ({f_b}.pdf)",
+            data=st.session_state["last_bol_rvoe_pdf"],
+            file_name=f"{f_b}.pdf",
+            mime="application/pdf",
+            type="primary",
+            width="stretch",
+            key="btn_dl_bol_rvoe_ready",
+        )
+
+    if st.session_state.get("rvoe_ver_rubrica_gral", False):
+        with st.container(border=True):
+            st.markdown("#### 📊 Rúbrica Oficial de Evaluación Cuatrimestral (Escala SEP 5.0 a 10.0)")
+            st.table([
+                {"Criterio Evaluable": "1. Visualización de Video Explicativo", "Ponderación": "10%", "Puntaje Máx.": "1.00 pt", "Evidencia Auditada": "Minutos vistos / Duración total"},
+                {"Criterio Evaluable": "2. Contextualización Situada (Aprendizaje Aplicado)", "Ponderación": "20%", "Puntaje Máx.": "2.00 pts", "Evidencia Auditada": "Caso situado aplicado a Geografía/Proyecto"},
+                {"Criterio Evaluable": "3. Entregable de Progresión y Simulador PhET", "Ponderación": "30%", "Puntaje Máx.": "3.00 pts", "Evidencia Auditada": "Resumen + Audio o PDF de Procedimientos"},
+                {"Criterio Evaluable": "4. Evaluación Sumativa Oficial (Candados SEP)", "Ponderación": "40%", "Puntaje Máx.": "4.00 pts", "Evidencia Auditada": "Examen estandarizado + Cámara ZUMI ≥ 80%"},
+                {"Criterio Evaluable": "CALIFICACIÓN FINAL DE ASIGNATURA", "Ponderación": "100%", "Puntaje Máx.": "10.00 pts", "Evidencia Auditada": "Mínima aprobatoria SEP: 6.0 pts"},
+            ])
 
     # ==========================================================================
     # BOTÓN AGENDA RVOE, CÁLCULO 20% MEDIACIÓN DOCENTE (SEP) Y ASISTENCIA ZUMI
