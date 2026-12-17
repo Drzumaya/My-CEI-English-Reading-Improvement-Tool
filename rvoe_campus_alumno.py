@@ -91,12 +91,11 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
         f"👤 **Alumno(a):** `{usuario_actual}`  •  🆔 **Matrícula:** `{al_mat}`  •  "
         f"📅 **Cuatrimestre Vigente:** **{cuat_vigente}° de 6 (Plan 2 Años)**"
     )
-
     # ==========================================================================
     # BOTÓN AGENDA RVOE, CÁLCULO 20% MEDIACIÓN DOCENTE (SEP) Y ASISTENCIA ZUMI
     # ==========================================================================
     if "rvoe_ver_agenda_zumi" not in st.session_state:
-        st.session_state["rvoe_ver_agenda_zumi"] = False
+        st.session_state["rvoe_ver_agenda_zumi"] = True
 
     c_ag_btn1, c_ag_btn2 = st.columns([1.4, 1.0])
     with c_ag_btn1:
@@ -121,9 +120,10 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
             st.session_state["zumi_panel_central_activo"] = True
             st.rerun()
 
-    if st.session_state.get("rvoe_ver_agenda_zumi", False):
+    if st.session_state.get("rvoe_ver_agenda_zumi", True):
         creditos_cuat = 0
         sesiones_zumi_cnt = 0
+        min_cam_real = 0.0
 
         conn_z = _open_rvoe_conn()
         if conn_z:
@@ -152,6 +152,18 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                             (usuario_actual.strip(),),
                         )
                         sesiones_zumi_cnt += int(cur.fetchone()[0] or 0)
+
+                    cur.execute("SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'rvoe_asistencia_zumi_minutos');")
+                    if bool(cur.fetchone()[0]):
+                        cur.execute(
+                            """
+                            SELECT COALESCE(SUM(minutos_camara_activa), 0.0)
+                            FROM rvoe_asistencia_zumi_minutos
+                            WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s));
+                            """,
+                            (usuario_actual.strip(),),
+                        )
+                        min_cam_real = float(cur.fetchone()[0] or 0.0)
             except Exception:
                 pass
             finally:
@@ -159,12 +171,11 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                     conn_z.close()
                 except Exception:
                     pass
-
         # Cálculo SEP Acuerdo 450: 1 crédito = 16h totales | 20% = Mediación Docente (MD)
         horas_totales_sep = creditos_cuat * 16
         horas_md_20_req = round(horas_totales_sep * 0.20, 1)
         horas_ei_80_req = round(horas_totales_sep * 0.80, 1)
-        horas_zumi_acum = round(sesiones_zumi_cnt * 1.5, 1)
+        horas_zumi_acum = round(min_cam_real / 60.0, 2) if min_cam_real > 0 else round(sesiones_zumi_cnt * 1.5, 1)
         pct_md_cumplido = min(100, int((horas_zumi_acum / max(1.0, horas_md_20_req)) * 100)) if horas_md_20_req > 0 else 0
 
         with st.container(border=True):
@@ -173,7 +184,7 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
             m_z1.metric("📚 Horas Totales (100%)", f"{horas_totales_sep} hrs", f"{creditos_cuat} créditos SEP")
             m_z2.metric("🧑‍🏫 Mediación Docente (20%)", f"{horas_md_20_req} hrs", "Mínimo Acuerdo 450")
             m_z3.metric("💻 Estudio Independiente (80%)", f"{horas_ei_80_req} hrs", "Plataforma 24/7")
-            m_z4.metric("📹 Horas ZUMI Acreditadas", f"{horas_zumi_acum} hrs", f"{sesiones_zumi_cnt} sesiones")
+            m_z4.metric("📹 Horas ZUMI Acreditadas", f"{horas_zumi_acum} hrs", f"{min_cam_real:.0f} min cámara")
 
             st.progress(
                 pct_md_cumplido,
@@ -258,6 +269,7 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                     st.session_state[vid_timer_key] = time.time()
                 if vid_acum_key not in st.session_state:
                     st.session_state[vid_acum_key] = 0.0
+
 
 
                 # CONTENEDOR UNIFICADO: IZQUIERDA (VIDEO + SIMULADOR) | DERECHA (LECTURA + RESUMEN/ENTREGABLE)
