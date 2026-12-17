@@ -1,9 +1,9 @@
 import time
+import urllib.parse
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import streamlit as st
 import streamlit.components.v1 as components
-import urllib.parse
 
 from control_escolar_rvoe import _open_rvoe_pg as _open_rvoe_conn
 
@@ -12,35 +12,25 @@ try:
 except Exception:
     def registrar_auditoria_rvoe(usuario: str, rol: str, accion: str, detalle: str = ""):
         pass
- 
- 
-def _aplicar_candados_examen_sep():
-    st.markdown(
-        """
-        <style>
-        .stApp, .block-container, p, label, div[role="radiogroup"] {
-            -webkit-user-select: none !important;
-            -moz-user-select: none !important;
-            -ms-user-select: none !important;
-            user-select: none !important;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+
+
+def _aplicar_candados_sep_js():
     components.html(
         """
         <script>
-        (function activarCandadosSEP() {
-            function blindar(doc) {
-                if (!doc || doc._sepLocked) return;
-                doc._sepLocked = true;
-                ['copy', 'cut', 'paste', 'contextmenu'].forEach(ev => {
-                    doc.addEventListener(ev, e => e.preventDefault(), true);
-                });
-            }
-            blindar(document);
-            try { blindar(window.parent.document); } catch (e) {}
+        (function() {
+            const doc = window.parent.document;
+            if (!doc || doc.getElementById('rvoe-sep-lock-style')) return;
+            const style = doc.createElement('style');
+            style.id = 'rvoe-sep-lock-style';
+            style.innerHTML = `
+                .stApp { user-select: none !important; -webkit-user-select: none !important; }
+                button[title*="Pronunciar"], button[title*="Traducir"] { display: none !important; }
+            `;
+            doc.head.appendChild(style);
+            doc.addEventListener('contextmenu', e => e.preventDefault());
+            doc.addEventListener('copy', e => e.preventDefault());
+            doc.addEventListener('paste', e => e.preventDefault());
         })();
         </script>
         """,
@@ -49,8 +39,6 @@ def _aplicar_candados_examen_sep():
 
 
 def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", is_owner: bool = False):
-    import urllib.parse
-
     st.markdown("### 🎒 Campus Bachillerato en Línea RVOE (SEC Sonora / SEP — Plan 2 Años)")
     st.caption("Modalidad Cuatrimestral (6 Cuatrimestres) • Acuerdo 450 & MCCEMS • Trazabilidad Oficial Auditada.")
 
@@ -91,6 +79,7 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
         f"👤 **Alumno(a):** `{usuario_actual}`  •  🆔 **Matrícula:** `{al_mat}`  •  "
         f"📅 **Cuatrimestre Vigente:** **{cuat_vigente}° de 6 (Plan 2 Años)**"
     )
+
     # ==========================================================================
     # BOTÓN AGENDA RVOE, CÁLCULO 20% MEDIACIÓN DOCENTE (SEP) Y ASISTENCIA ZUMI
     # ==========================================================================
@@ -171,7 +160,7 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                     conn_z.close()
                 except Exception:
                     pass
-        # Cálculo SEP Acuerdo 450: 1 crédito = 16h totales | 20% = Mediación Docente (MD)
+
         horas_totales_sep = creditos_cuat * 16
         horas_md_20_req = round(horas_totales_sep * 0.20, 1)
         horas_ei_80_req = round(horas_totales_sep * 0.80, 1)
@@ -255,14 +244,12 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                 st.markdown(f"#### 📖 {tit_l}")
                 st.caption("🟢 **Modo Estudio Activo:** Video, simulador interactivo y resumen integrados en un mismo espacio.")
 
-                # 1. URL inteligente de YouTube filtrada al tema exacto de la materia
                 tema_limpio_yt = str(tit_l or "").split(":", 1)[-1].strip()
                 es_ingles_uac = ("ingl" in str(nom_mat or "").lower()) or ("english" in str(tit_l or "").lower())
                 sufijo_yt = "ESL lesson explanation" if es_ingles_uac else "bachillerato clase explicacion"
                 yt_query_tema = f"{str(nom_mat or '')} {tema_limpio_yt} {sufijo_yt}".strip()
                 yt_search_url = "https://youtube.com" + urllib.parse.quote_plus(yt_query_tema)
 
-                # 2. Control de sesión para cronómetro de visualización de video (10% de calificación)
                 vid_timer_key = f"rvoe_vid_start_{lec_id}"
                 vid_acum_key = f"rvoe_vid_acum_sec_{lec_id}"
                 if vid_timer_key not in st.session_state:
@@ -270,9 +257,6 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                 if vid_acum_key not in st.session_state:
                     st.session_state[vid_acum_key] = 0.0
 
-
-
-                # CONTENEDOR UNIFICADO: IZQUIERDA (VIDEO + SIMULADOR) | DERECHA (LECTURA + RESUMEN/ENTREGABLE)
                 with st.container(border=True):
                     col_izq, col_der = st.columns([1.25, 1.15], gap="medium")
 
@@ -288,7 +272,6 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                             width="stretch",
                         )
 
-                        # Módulo de cómputo de tiempo visto vs. duración total del video (10% = 1.0 pt SEP)
                         with st.container(border=True):
                             c_v1, c_v2 = st.columns(2)
                             dur_total_min = c_v1.number_input(
@@ -311,9 +294,9 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                             )
 
                             pct_visto = min(100.0, (float(min_vistos_in) / max(1.0, float(dur_total_min))) * 100.0)
-                            nota_video_10 = round((pct_visto / 100.0) * 1.0, 2)  # 10% de escala 10.0 = 1.00 pt
+                            nota_video_10 = round((pct_visto / 100.0) * 1.0, 2)
 
-                            st.progress(int(pct_visto), text=f"Avance de video: {pct_visto:.0f}% → Aporte a calificación: {nota_video_10:.2f} / 1.00 pt (10%)")
+                            st.progress(int(pct_visto), text=f"Avance de video: {pct_visto:.0f}% → Aporte: {nota_video_10:.2f} / 1.00 pt (10%)")
                             c_vb1, c_vb2 = st.columns(2)
                             if c_vb1.button("🔄 Actualizar Cronómetro", key=f"btn_sync_vid_{lec_id}", width="stretch"):
                                 st.rerun()
@@ -321,7 +304,6 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                                 st.session_state[vid_acum_key] = float(dur_total_min) * 60.0
                                 st.rerun()
 
-                        # Simulador embebido en el mismo contenedor
                         if sim_url:
                             st.markdown("##### 🧪 Simulador Interactivo de Laboratorio (PhET)")
                             components.iframe(sim_url, height=420, scrolling=True)
@@ -336,125 +318,6 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                         if inst_ent:
                             st.caption(f"📋 {inst_ent}")
 
-                        if tipo_ent == "PDF_PROCEDIMIENTO":
-                            st.info("📐 **Matemáticas / Ciencias:** Registra el enlace de tu PDF/imagen de procedimientos y tu resumen de resultados.")
-                            ev_url_in = st.text_input("Enlace a PDF o Imagen de Procedimientos (Supabase/Drive):", key=f"ev_pdf_{lec_id}")
-                            notas_proc = st.text_area("Resumen de procedimiento y resultados:", height=130, key=f"not_pdf_{lec_id}")
-                            palabras_proc = len([w for w in notas_proc.split() if w.strip()])
-                            st.caption(f"📊 Conteo: **{palabras_proc} palabras** • Video: **{nota_video_10:.2f}/1.00 pt (10%)**")
-
-                            if st.button("📨 Enviar Procedimiento y Registrar Video (10%)", type="primary", key=f"btn_sub_pdf_{lec_id}", width="stretch"):
-                                if not ev_url_in.strip():
-                                    st.warning("Ingresa el enlace a tu archivo PDF o imagen.")
-                                elif al_id is None:
-                                    st.warning("Modo vista previa inspector: no se guarda entrega.")
-                                else:
-                                    conn = _open_rvoe_conn()
-                                    with conn:
-                                        with conn.cursor() as cur:
-                                            cur.execute(
-                                                """
-                                                INSERT INTO rvoe_entregas_alumnos (
-                                                    user_id, leccion_id, evidencia_url, texto_resumen,
-                                                    conteo_palabras, video_minutos_vistos, video_calif_10
-                                                )
-                                                VALUES (%s, %s, %s, %s, %s, %s, %s);
-                                                """,
-                                                (al_id, lec_id, ev_url_in.strip(), notas_proc.strip(), palabras_proc, float(min_vistos_in), float(nota_video_10)),
-                                            )
-                                    conn.close()
-                                    registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_PDF_Y_VIDEO_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} | Video {pct_visto:.0f}% ({nota_video_10:.2f}/1.0)")
-                                    st.success(f"✅ Procedimiento enviado y **{nota_video_10:.2f}/1.00 pt (10%)** de video registrado.")
-    # ==========================================================================
-    # BOTÓN AGENDA RVOE, CÁLCULO 20% MEDIACIÓN DOCENTE (SEP) Y ASISTENCIA ZUMI
-    # ==========================================================================
-    if "rvoe_ver_agenda_zumi" not in st.session_state:
-        st.session_state["rvoe_ver_agenda_zumi"] = False
-
-    c_ag_btn1, c_ag_btn2 = st.columns([1.4, 1.0])
-    with c_ag_btn1:
-        lbl_ag = (
-            "🔽 Ocultar Agenda y Horas ZUMI (20% SEP)"
-            if st.session_state["rvoe_ver_agenda_zumi"]
-            else "📅 Ver Agenda de Clases y Horas ZUMI (20% SEP)"
-        )
-        if st.button(lbl_ag, type="secondary", width="stretch", key="btn_toggle_agenda_rvoe"):
-            st.session_state["rvoe_ver_agenda_zumi"] = not st.session_state["rvoe_ver_agenda_zumi"]
-            st.rerun()
-    with c_ag_btn2:
-        if st.button("📹 Entrar a Clase en Vivo (ZUMI)", type="primary", width="stretch", key="btn_go_zumi_from_rvoe"):
-            registrar_auditoria_rvoe(
-                usuario_actual,
-                rol_actual,
-                "ASISTENCIA_ZUMI_RVOE",
-                f"{al_mat} | Ingreso a sesión síncrona ZUMI (Cuat. {cuat_vigente}°)",
-            )
-            st.session_state["active_stage_5"] = "PORTAL"
-            st.session_state["active_student_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
-            st.session_state["zumi_panel_central_activo"] = True
-            st.rerun()
-
-    if st.session_state.get("rvoe_ver_agenda_zumi", False):
-        creditos_cuat = 0
-        min_cam_tot = 0.0
-        sesiones_zumi_cnt = 0
-
-        conn_z = _open_rvoe_conn()
-        if conn_z:
-            try:
-                with conn_z.cursor() as cur:
-                    cur.execute(
-                        "SELECT COALESCE(SUM(creditos), 0) FROM rvoe_materias WHERE activa = TRUE AND cuatrimestre = %s;",
-                        (cuat_vigente,),
-                    )
-                    creditos_cuat = int(cur.fetchone()[0] or 0)
-
-                    cur.execute("SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'rvoe_asistencia_zumi_minutos');")
-                    if bool(cur.fetchone()[0]):
-                        cur.execute(
-                            """
-                            SELECT COALESCE(SUM(minutos_camara_activa), 0.0), COUNT(*)
-                            FROM rvoe_asistencia_zumi_minutos
-                            WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s));
-                            """,
-                            (usuario_actual.strip(),),
-                        )
-                        r_min = cur.fetchone()
-                        min_cam_tot = float(r_min[0] or 0.0)
-                        sesiones_zumi_cnt = int(r_min[1] or 0)
-            except Exception:
-                pass
-            finally:
-                try:
-                    conn_z.close()
-                except Exception:
-                    pass
-
-        # Cálculo SEP Acuerdo 450: 1 crédito = 16h totales | 20% = Mediación Docente (MD)
-        horas_totales_sep = creditos_cuat * 16
-        horas_md_20_req = round(horas_totales_sep * 0.20, 1)
-        horas_ei_80_req = round(horas_totales_sep * 0.80, 1)
-        horas_zumi_acum = round(min_cam_tot / 60.0, 2)
-        pct_md_cumplido = min(100, int((horas_zumi_acum / max(1.0, horas_md_20_req)) * 100)) if horas_md_20_req > 0 else 0
-
-        with st.container(border=True):
-            st.markdown(f"#### 📅 Agenda Cuatrimestral y Cómputo de Horas SEP (Acuerdo 450 — {cuat_vigente}° Cuatrimestre)")
-            m_z1, m_z2, m_z3, m_z4 = st.columns(4)
-            m_z1.metric("📚 Horas Totales (100%)", f"{horas_totales_sep} hrs", f"{creditos_cuat} créditos SEP")
-            m_z2.metric("🧑‍🏫 Mediación Docente (20%)", f"{horas_md_20_req} hrs", "Mínimo Acuerdo 450")
-            m_z3.metric("💻 Estudio Independiente (80%)", f"{horas_ei_80_req} hrs", "Plataforma 24/7")
-            m_z4.metric("📷 Cámara Activa ZUMI", f"{horas_zumi_acum} hrs", f"{min_cam_tot:.0f} min en horario")
-
-            st.progress(
-                pct_md_cumplido,
-                text=f"Cumplimiento de Mediación Docente ZUMI (20% SEP): {horas_zumi_acum} / {horas_md_20_req} hrs ({pct_md_cumplido}%)",
-            )
-
-            st.markdown(
-                f"🗓️ **Días de Sesión Síncrona:** `{dias_agenda}`  •  "
-                f"⏰ **Horario Asignado:** `{horario_agenda}`  •  "
-                f"👨‍🏫 **Docente Titular:** **{docente_agenda}**"
-            )
                         if tipo_ent == "PDF_PROCEDIMIENTO":
                             st.info("📐 **Matemáticas / Ciencias:** Registra el enlace de tu PDF/imagen de procedimientos y tu resumen de resultados.")
                             ev_url_in = st.text_input("Enlace a PDF o Imagen de Procedimientos (Supabase/Drive):", key=f"ev_pdf_{lec_id}")
@@ -513,7 +376,6 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                                     conn.close()
                                     registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_AUDIO_RESUMEN_VIDEO_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} ({palabras_cnt} pal. | Video {nota_video_10:.2f}/1.0)")
                                     st.success(f"✅ Entrega registrada ({palabras_cnt} palabras + **{nota_video_10:.2f}/1.00 pt** de video).")
-                                 
 
     with tab_examen:
         st.warning("🔒 **Módulo de Evaluación Sumativa Oficial (Acuerdo 450 SEP):** Al iniciar el examen se bloquea el traductor, pronunciación asistida y copiar/pegar, y se registra tu validación facial y tiempo de sesión.")
@@ -538,10 +400,11 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                         registrar_auditoria_rvoe(usuario_actual, rol_actual, "INICIO_EXAMEN_OFICIAL", f"{al_mat} | {ex_clave} ({tipo_ev}) | Identidad webcam verificada")
                         st.rerun()
             else:
-                _aplicar_candados_examen_sep()
-                elapsed_min = int((time.time() - float(st.session_state.get(exam_start_key, time.time()))) // 60)
-                rem_min = max(0, 45 - elapsed_min)
-                st.error(f"🛡️ **CANDADOS SEP ACTIVOS** — Copiar/Pegar y Asistentes Bloqueados  |  ⏱️ Tiempo restante: **{rem_min} min**")
+                _aplicar_candados_sep_js()
+                transcurrido = int(time.time() - float(st.session_state.get(exam_start_key, time.time())))
+                restante = max(0, 2700 - transcurrido)
+                mins, secs = divmod(restante, 60)
+                st.error(f"🛡️ **EXAMEN EN CURSO — CANDADOS SEP ACTIVOS** | ⏱️ Tiempo restante: **{mins:02d}:{secs:02d} min**")
 
                 conn = _open_rvoe_conn()
                 with conn.cursor() as cur:
@@ -558,103 +421,84 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                 conn.close()
 
                 if not reactivos:
-                    st.info(f"Aún no se ha cargado el banco estandarizado de reactivos para **{ex_clave} ({tipo_ev})**.")
-                    if st.button("Salir de vista de examen", key=f"btn_exit_empty_{ex_mat_id}_{tipo_ev}"):
+                    st.info(f"Aún no hay reactivos cargados para **{ex_clave} ({tipo_ev})**. El docente debe cargarlos en el banco oficial.")
+                    if st.button("Cerrar Vista de Examen", key=f"btn_cancel_ex_{ex_mat_id}_{tipo_ev}"):
                         st.session_state[exam_active_key] = False
                         st.rerun()
                 else:
-                    respuestas_al = {}
-                    for idx_q, q in enumerate(reactivos, 1):
-                        q_id, q_txt, op_a, op_b, op_c, op_d, resp_ok = q
-                        st.markdown(f"**{idx_q}. {q_txt}**")
-                        choice = st.radio(
-                            f"Selecciona respuesta ({idx_q}):",
-                            [f"A) {op_a}", f"B) {op_b}", f"C) {op_c}", f"D) {op_d}"],
-                            index=None,
-                            label_visibility="collapsed",
-                            key=f"q_sep_{ex_mat_id}_{tipo_ev}_{q_id}",
-                        )
-                        respuestas_al[q_id] = (choice[0] if choice else "", resp_ok)
+                    with st.form(f"form_exam_sep_{ex_mat_id}_{tipo_ev}"):
+                        respuestas_al = {}
+                        for idx_q, q in enumerate(reactivos, start=1):
+                            q_id, q_txt, op_a, op_b, op_c, op_d, resp_ok = q
+                            st.markdown(f"**{idx_q}. {q_txt}**")
+                            opciones = [f"A) {op_a}", f"B) {op_b}", f"C) {op_c}", f"D) {op_d}"]
+                            sel_op = st.radio("Selecciona respuesta:", opciones, index=None, key=f"q_sep_{q_id}")
+                            respuestas_al[q_id] = (sel_op[0] if sel_op else "", resp_ok)
 
-                    if st.button("✅ Finalizar y Asentar Examen Oficial SEP", type="primary", key=f"btn_finish_ex_{ex_mat_id}_{tipo_ev}"):
-                        aciertos = sum(1 for v in respuestas_al.values() if v[0] == v[1])
-                        total_q = len(reactivos)
-                        pct = (aciertos / total_q) * 100.0 if total_q else 0.0
-                        nota_sep = round(max(5.0, (pct / 100.0) * 10.0), 1)
-                        if pct < 60.0:
-                            nota_sep = 5.0
-                        est_sep = "Acreditada" if nota_sep >= 6.0 else "No Acreditada"
+                        if st.form_submit_button("🔏 Finalizar y Asentar Examen Oficial", type="primary"):
+                            aciertos = sum(1 for v in respuestas_al.values() if v[0] == v[1])
+                            total_q = len(reactivos)
+                            calif_sep = round(max(5.0, (aciertos / total_q) * 10.0), 1)
+                            estatus_final = "ACREDITADO" if calif_sep >= 6.0 else "NO ACREDITADO"
+                            folio_ex = f"EX-{ex_clave}-{datetime.now(ZoneInfo('America/Hermosillo')).strftime('%Y%m%d%H%M')}"
 
-                        if al_id is not None:
-                            col_db = "parcial_1" if tipo_ev == "PARCIAL_1" else ("parcial_2" if tipo_ev == "PARCIAL_2" else "examen_final")
-                            conn = _open_rvoe_conn()
-                            with conn:
-                                with conn.cursor() as cur:
-                                    cur.execute(
-                                        f"""
-                                        INSERT INTO rvoe_calificaciones_oficiales (user_id, materia_id, {col_db}, calificacion_final, estatus)
-                                        VALUES (%s, %s, %s, %s, %s)
-                                        ON CONFLICT (user_id, materia_id, ciclo_cuatrimestral) DO UPDATE SET
-                                            {col_db} = EXCLUDED.{col_db},
-                                            calificacion_final = EXCLUDED.calificacion_final,
-                                            estatus = EXCLUDED.estatus,
-                                            fecha_asentamiento = NOW();
-                                        """,
-                                        (al_id, ex_mat_id, nota_sep, nota_sep, est_sep),
-                                    )
-                            conn.close()
+                            if al_id is not None:
+                                conn = _open_rvoe_conn()
+                                with conn:
+                                    with conn.cursor() as cur:
+                                        cur.execute(
+                                            """
+                                            INSERT INTO cei_rvoe_actas (
+                                                folio_acta, acuerdo_rvoe, ciclo_escolar, asignatura_modulo,
+                                                docente_titular, usuario_estudiante, matricula_oficial,
+                                                nombre_estudiante, curp_estudiante, calificacion_num, resultado, emitido_por
+                                            )
+                                            VALUES (%s, 'RVOE-PREPA-SEC-SON-2026', '2026-2027/C1', %s, 'Evaluación Estandarizada SEP', %s, %s, %s, %s, %s, %s, 'Sistema Examen SEP');
+                                            """,
+                                            (folio_ex, f"{ex_clave} - {ex_nom} ({tipo_ev})", usuario_actual, al_mat, usuario_actual, al_curp, calif_sep, estatus_final),
+                                        )
+                                conn.close()
 
-                        st.session_state[exam_active_key] = False
-                        registrar_auditoria_rvoe(usuario_actual, rol_actual, "FIN_EXAMEN_OFICIAL", f"{al_mat} | {ex_clave} ({tipo_ev}) | {aciertos}/{total_q} -> {nota_sep:.1f}")
-                        st.success(f"🏛️ Examen Oficial concluido: **{aciertos}/{total_q} aciertos** → Calificación SEP: **{nota_sep:.1f} ({est_sep})**.")
+                            st.session_state[exam_active_key] = False
+                            registrar_auditoria_rvoe(usuario_actual, rol_actual, "EXAMEN_OFICIAL_FINALIZADO", f"{al_mat} | {ex_clave} ({tipo_ev}) | {aciertos}/{total_q} = {calif_sep:.1f} ({estatus_final})")
+                            st.success(f"🎓 Examen finalizado: **{aciertos}/{total_q} aciertos** → Calificación Oficial SEP: **{calif_sep:.1f}** (**{estatus_final}**).")
 
     with tab_mi_exp:
-        if al_id is None:
-            st.info("Vista de inspector SEP sin expediente personal asociado.")
+        st.markdown("#### 📂 Historial Oficial de Actas y Bitácora Auditada (SEC Sonora / SEP)")
+        conn = _open_rvoe_conn()
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT folio_acta, ciclo_escolar, asignatura_modulo, calificacion_num, resultado,
+                       TO_CHAR(fecha_emision AT TIME ZONE 'America/Hermosillo', 'DD/MM/YYYY HH24:MI')
+                FROM cei_rvoe_actas
+                WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s))
+                ORDER BY id DESC;
+                """,
+                (usuario_actual.strip(),),
+            )
+            mis_actas = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT accion, detalle, TO_CHAR(created_at AT TIME ZONE 'America/Hermosillo', 'DD/MM/YYYY HH24:MI')
+                FROM rvoe_logs_auditoria
+                WHERE LOWER(TRIM(usuario_nombre)) = LOWER(TRIM(%s))
+                ORDER BY created_at DESC LIMIT 20;
+                """,
+                (usuario_actual.strip(),),
+            )
+            mis_logs = cur.fetchall()
+        conn.close()
+
+        if mis_actas:
+            st.table([
+                {"Folio": a[0], "Ciclo": a[1], "Asignatura": a[2], "Calif. SEP": f"{float(a[3]):.1f}", "Resultado": a[4], "Fecha": a[5]}
+                for a in mis_actas
+            ])
         else:
-            conn = _open_rvoe_conn()
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT acta_estatus, certificado_estatus, curp_estatus, COALESCE(observaciones_control_escolar, '')
-                    FROM rvoe_expedientes WHERE user_id = %s LIMIT 1;
-                    """,
-                    (al_id,),
-                )
-                exp_r = cur.fetchone() or ("Pendiente", "Pendiente", "Pendiente", "")
-                cur.execute(
-                    """
-                    SELECT m.clave_uac, m.nombre_materia, m.cuatrimestre, c.ciclo_cuatrimestral,
-                           c.parcial_1, c.parcial_2, c.examen_final, c.calificacion_final, c.estatus
-                    FROM rvoe_calificaciones_oficiales c
-                    JOIN rvoe_materias m ON c.materia_id = m.id
-                    WHERE c.user_id = %s
-                    ORDER BY m.cuatrimestre ASC, m.clave_uac ASC;
-                    """,
-                    (al_id,),
-                )
-                mis_notas = cur.fetchall()
-            conn.close()
+            st.info("Aún no tienes actas oficiales asentadas en tu historial.")
 
-            c1, c2, c3 = st.columns(3)
-            c1.metric("📄 Acta de Nacimiento", exp_r[0])
-            c2.metric("🎓 Certificado Secundaria", exp_r[1])
-            c3.metric("🪪 CURP Renapo", exp_r[2])
-            if exp_r[3]:
-                st.info(f"Observaciones Control Escolar: {exp_r[3]}")
-
-            if mis_notas:
-                st.dataframe(
-                    [
-                        {
-                            "Clave": r[0], "Asignatura": r[1], "Cuat.": f"{r[2]}°",
-                            "Ciclo": r[3], "P1": float(r[4] or 0), "P2": float(r[5] or 0),
-                            "Final": float(r[6] or 0), "Calif. SEP": float(r[7] or 5.0), "Estatus": r[8],
-                        }
-                        for r in mis_notas
-                    ],
-                    width="stretch",
-                    hide_index=True,
-                )
-            else:
-                st.info("Aún no tienes calificaciones asentadas en acta oficial.")
+        with st.expander("🛡️ Ver mi Bitácora Oficial de Trazabilidad (Inspección SEP)"):
+            for lg in mis_logs:
+                st.write(f"- `{lg[2]}` | **{lg[0]}**: {lg[1]}")
