@@ -1,9 +1,18 @@
+import hashlib
+import hmac
+import io
+import os
+import random
+import sys
 import time
 import urllib.parse
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
+import qrcode
 import streamlit as st
 import streamlit.components.v1 as components
+from fpdf import FPDF
 
 from control_escolar_rvoe import _open_rvoe_pg as _open_rvoe_conn
 
@@ -14,31 +23,7 @@ except Exception:
         pass
 
 
-def _aplicar_candados_sep_js():
-    components.html(
-        """
-        <script>
-        (function() {
-            const doc = window.parent.document;
-            if (!doc || doc.getElementById('rvoe-sep-lock-style')) return;
-            const style = doc.createElement('style');
-            style.id = 'rvoe-sep-lock-style';
-            style.innerHTML = `
-                .stApp { user-select: none !important; -webkit-user-select: none !important; }
-                button[title*="Pronunciar"], button[title*="Traducir"] { display: none !important; }
-            `;
-            doc.head.appendChild(style);
-            doc.addEventListener('contextmenu', e => e.preventDefault());
-            doc.addEventListener('copy', e => e.preventDefault());
-            doc.addEventListener('paste', e => e.preventDefault());
-        })();
-        </script>
-        """,
-        height=0,
-    )
-
 def _buscar_api_key_gemini() -> str:
-    import os
     for k_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
         if k_name in st.secrets and not isinstance(st.secrets[k_name], dict):
             val = str(st.secrets[k_name]).strip()
@@ -53,6 +38,7 @@ def _buscar_api_key_gemini() -> str:
         if env_v:
             return env_v
     return ""
+
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def _generar_contextualizacion_situada(
@@ -105,7 +91,6 @@ def _generar_contextualizacion_situada(
         except Exception:
             pass
 
-    # Respaldo didáctico estructurado si la API externa está en pausa o sin cuota
     return (
         f"**🎯 Objetivo Contextualizado ({clave_uac} — {nombre_materia})**\n"
         f"Aplicar los principios de *{titulo_leccion}* directamente al contexto de **{enfoque_usuario}** ({criterio}).\n\n"
@@ -122,12 +107,8 @@ def _generar_contextualizacion_situada(
     )
 
 
-    resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
-    return str(getattr(resp, "text", "") or "").strip()
-
 def _verificar_pago_puntual_rvoe(usuario_login: str) -> tuple[bool, str]:
     """Reutiliza evaluar_estado_financiero_alumno de ceigrammarly.py para validar pago puntual."""
-    import sys
     for mod_name in ("ceigrammarly", "__main__"):
         mod_obj = sys.modules.get(mod_name)
         fn_fin = getattr(mod_obj, "evaluar_estado_financiero_alumno", None) if mod_obj else None
@@ -141,6 +122,7 @@ def _verificar_pago_puntual_rvoe(usuario_login: str) -> tuple[bool, str]:
                 pass
     return True, "Pago puntual al corriente"
 
+
 def _generar_boletin_cei_rvoe_pdf(
     usuario: str,
     matricula: str,
@@ -149,13 +131,6 @@ def _generar_boletin_cei_rvoe_pdf(
     filas_materias: list[dict],
 ) -> tuple[bytes, str]:
     """Genera el Boletín de Calificaciones RVOE con el formato institucional de CEI English."""
-    import hashlib
-    import hmac
-    import io
-    import random
-    import qrcode
-    from fpdf import FPDF
-
     ahora = datetime.now(ZoneInfo("America/Hermosillo"))
     folio_bol = f"BOL-RVOE-{ahora.strftime('%Y%m%d')}-{random.randint(1000, 9999)}"
     sello = hmac.new(
@@ -170,7 +145,6 @@ def _generar_boletin_cei_rvoe_pdf(
     pdf = FPDF(orientation="P", unit="mm", format="Letter")
     pdf.add_page()
 
-    # Encabezado institucional estilo CEI English (Azul Marino + Dorado)
     pdf.set_fill_color(15, 34, 64)
     pdf.rect(12, 10, 192, 25, style="F")
     pdf.set_draw_color(212, 175, 55)
@@ -188,7 +162,6 @@ def _generar_boletin_cei_rvoe_pdf(
     pdf.set_x(15)
     pdf.cell(186, 4.5, _lat("Agua Prieta, Sonora, Mexico | Acuerdo 450 & MCCEMS (Plan 2 Anos)"), ln=True, align="C")
 
-    # Datos del estudiante
     pdf.set_text_color(20, 25, 35)
     pdf.set_fill_color(244, 247, 252)
     pdf.set_draw_color(180, 195, 215)
@@ -205,7 +178,6 @@ def _generar_boletin_cei_rvoe_pdf(
     pdf.set_font("Helvetica", "", 8)
     pdf.cell(185, 5, _lat(f"Folio Boletin: {folio_bol} | Emision: {ahora.strftime('%Y-%m-%d %H:%M')} (Hora Sonora)"), ln=True)
 
-    # Tabla desglosada por criterios de rúbrica
     pdf.set_xy(12, 65)
     pdf.set_fill_color(26, 48, 84)
     pdf.set_text_color(255, 255, 255)
@@ -261,6 +233,30 @@ def _generar_boletin_cei_rvoe_pdf(
     return bytes(pdf.output()), folio_bol
 
 
+def _aplicar_candados_sep_js():
+    components.html(
+        """
+        <script>
+        (function() {
+            const doc = window.parent.document;
+            if (!doc || doc.getElementById('rvoe-sep-lock-style')) return;
+            const style = doc.createElement('style');
+            style.id = 'rvoe-sep-lock-style';
+            style.innerHTML = `
+                .stApp { user-select: none !important; -webkit-user-select: none !important; }
+                button[title*="Pronunciar"], button[title*="Traducir"] { display: none !important; }
+            `;
+            doc.head.appendChild(style);
+            doc.addEventListener('contextmenu', e => e.preventDefault());
+            doc.addEventListener('copy', e => e.preventDefault());
+            doc.addEventListener('paste', e => e.preventDefault());
+        })();
+        </script>
+        """,
+        height=0,
+    )
+
+
 def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", is_owner: bool = False):
     st.markdown("### 🎒 Campus Bachillerato en Línea RVOE (SEC Sonora / SEP — Plan 2 Años)")
     st.caption("Modalidad Cuatrimestral (6 Cuatrimestres) • Acuerdo 450 & MCCEMS • Trazabilidad Oficial Auditada.")
@@ -295,7 +291,6 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
             u_row = cur.fetchone()
     conn.close()
 
-
     if not u_row and not is_owner:
         st.warning("Tu usuario aún no tiene matrícula activa en el padrón RVOE.")
         return
@@ -312,6 +307,7 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
         f"👤 **Alumno(a):** `{usuario_actual}`  •  🆔 **Matrícula:** `{al_mat}`  •  "
         f"📅 **Cuatrimestre Vigente:** **{cuat_vigente}° de 6 (Plan 2 Años)**"
     )
+
     # ==========================================================================
     # VISTA ENFOCADA (LIMPIA EL CONTENEDOR AL GENERAR CONTEXTUALIZACIÓN O BOLETÍN)
     # ==========================================================================
@@ -359,103 +355,6 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                 key="btn_dl_bol_focused_view",
             )
         return
-
-    # ==========================================================================
-    # BOTONES: RÚBRICA DE EVALUACIÓN GENERAL Y BOLETÍN VINCULADO A PAGO PUNTUAL
-    # ==========================================================================
-    if "rvoe_ver_rubrica_gral" not in st.session_state:
-        st.session_state["rvoe_ver_rubrica_gral"] = False
-
-    c_rb1, c_rb2 = st.columns([1.2, 1.2])
-    with c_rb1:
-        lbl_rb = "🔽 Ocultar Rúbrica General" if st.session_state["rvoe_ver_rubrica_gral"] else "📊 Rúbrica de Evaluación General"
-        if st.button(lbl_rb, type="secondary", width="stretch", key="btn_toggle_rubrica_rvoe"):
-            st.session_state["rvoe_ver_rubrica_gral"] = not st.session_state["rvoe_ver_rubrica_gral"]
-            st.rerun()
-
-    with c_rb2:
-        pago_puntual_ok, msg_pago_rvoe = _verificar_pago_puntual_rvoe(usuario_actual)
-        if not pago_puntual_ok:
-            st.button("🔒 Boletín Bloqueado (Requiere Pago Puntual)", disabled=True, width="stretch", key="btn_bol_locked_rvoe")
-        else:
-            if st.button("📥 Generar Boletín de Calificaciones (PDF)", type="primary", width="stretch", key="btn_gen_bol_rvoe"):
-                conn_b = _open_rvoe_conn()
-                filas_bol = []
-                if conn_b:
-                    try:
-                        with conn_b.cursor() as cur:
-                            cur.execute(
-                                """
-                                SELECT m.clave_uac, m.nombre_materia,
-                                       COALESCE(MAX(e.video_calif_10), 0.0),
-                                       COALESCE(MAX(e.ctx_calif_20), 0.0),
-                                       COALESCE(MAX(a.calificacion_num), 0.0),
-                                       COALESCE(MAX(a.resultado), 'Cursando')
-                                FROM rvoe_materias m
-                                LEFT JOIN rvoe_lecciones l ON l.materia_id = m.id
-                                LEFT JOIN rvoe_entregas_alumnos e ON e.leccion_id = l.id AND e.user_id = %s
-                                LEFT JOIN cei_rvoe_actas a ON LOWER(TRIM(a.usuario_estudiante)) = LOWER(TRIM(%s))
-                                     AND a.asignatura_modulo LIKE (m.clave_uac || '%%')
-                                WHERE m.activa = TRUE AND m.cuatrimestre = %s
-                                GROUP BY m.clave_uac, m.nombre_materia
-                                ORDER BY m.clave_uac ASC;
-                                """,
-                                (al_id or -1, usuario_actual.strip(), cuat_vigente),
-                            )
-                            for r_b in cur.fetchall():
-                                v_10, c_20, act_num, act_res = float(r_b[2] or 0.0), float(r_b[3] or 0.0), float(r_b[4] or 0.0), str(r_b[5] or "Cursando")
-                                resto_70 = round(max(0.0, act_num - v_10 - c_20), 2) if act_num > 0 else 0.0
-                                filas_bol.append({
-                                    "clave": r_b[0],
-                                    "materia": r_b[1],
-                                    "vid": v_10,
-                                    "ctx": c_20,
-                                    "resto": resto_70,
-                                    "final": act_num,
-                                    "estatus": act_res,
-                                })
-                    finally:
-                        conn_b.close()
-
-                bol_bytes, bol_folio = _generar_boletin_cei_rvoe_pdf(
-                    usuario=usuario_actual,
-                    matricula=al_mat,
-                    curp=al_curp,
-                    cuatrimestre=cuat_vigente,
-                    filas_materias=filas_bol,
-                )
-                st.session_state["last_bol_rvoe_pdf"] = bol_bytes
-                st.session_state["last_bol_rvoe_folio"] = bol_folio
-                st.session_state["last_bol_rvoe_filas"] = filas_bol
-                st.session_state["rvoe_vista_enfocada"] = "BOLETIN"
-                st.rerun()                
-                registrar_auditoria_rvoe(usuario_actual, rol_actual, "DESCARGA_BOLETIN_RVOE", f"{al_mat} | {bol_folio}")
-
-    if not pago_puntual_ok:
-        st.warning(f"💳 **Acceso a Boletín Oficial restringido por pago:** {msg_pago_rvoe}")
-
-    if st.session_state.get("last_bol_rvoe_pdf"):
-        f_b = st.session_state.get("last_bol_rvoe_folio", "BOLETIN-RVOE")
-        st.download_button(
-            label=f"⬇️ Guardar Boletín Oficial RVOE ({f_b}.pdf)",
-            data=st.session_state["last_bol_rvoe_pdf"],
-            file_name=f"{f_b}.pdf",
-            mime="application/pdf",
-            type="primary",
-            width="stretch",
-            key="btn_dl_bol_rvoe_ready",
-        )
-
-    if st.session_state.get("rvoe_ver_rubrica_gral", False):
-        with st.container(border=True):
-            st.markdown("#### 📊 Rúbrica Oficial de Evaluación Cuatrimestral (Escala SEP 5.0 a 10.0)")
-            st.table([
-                {"Criterio Evaluable": "1. Visualización de Video Explicativo", "Ponderación": "10%", "Puntaje Máx.": "1.00 pt", "Evidencia Auditada": "Minutos vistos / Duración total"},
-                {"Criterio Evaluable": "2. Contextualización Situada (Aprendizaje Aplicado)", "Ponderación": "20%", "Puntaje Máx.": "2.00 pts", "Evidencia Auditada": "Caso situado aplicado a Geografía/Proyecto"},
-                {"Criterio Evaluable": "3. Entregable de Progresión y Simulador PhET", "Ponderación": "30%", "Puntaje Máx.": "3.00 pts", "Evidencia Auditada": "Resumen + Audio o PDF de Procedimientos"},
-                {"Criterio Evaluable": "4. Evaluación Sumativa Oficial (Candados SEP)", "Ponderación": "40%", "Puntaje Máx.": "4.00 pts", "Evidencia Auditada": "Examen estandarizado + Cámara ZUMI ≥ 80%"},
-                {"Criterio Evaluable": "CALIFICACIÓN FINAL DE ASIGNATURA", "Ponderación": "100%", "Puntaje Máx.": "10.00 pts", "Evidencia Auditada": "Mínima aprobatoria SEP: 6.0 pts"},
-            ])
 
     # ==========================================================================
     # BOTÓN AGENDA RVOE, CÁLCULO 20% MEDIACIÓN DOCENTE (SEP) Y ASISTENCIA ZUMI
@@ -562,6 +461,91 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                 f"⏰ **Horario Asignado:** `{horario_agenda}`  •  "
                 f"👨‍🏫 **Docente Titular:** **{docente_agenda}**"
             )
+
+    # ==========================================================================
+    # BOTONES: RÚBRICA DE EVALUACIÓN GENERAL Y BOLETÍN VINCULADO A PAGO PUNTUAL
+    # ==========================================================================
+    if "rvoe_ver_rubrica_gral" not in st.session_state:
+        st.session_state["rvoe_ver_rubrica_gral"] = False
+
+    c_rb1, c_rb2 = st.columns([1.2, 1.2])
+    with c_rb1:
+        lbl_rb = "🔽 Ocultar Rúbrica General" if st.session_state["rvoe_ver_rubrica_gral"] else "📊 Rúbrica de Evaluación General"
+        if st.button(lbl_rb, type="secondary", width="stretch", key="btn_toggle_rubrica_rvoe"):
+            st.session_state["rvoe_ver_rubrica_gral"] = not st.session_state["rvoe_ver_rubrica_gral"]
+            st.rerun()
+
+    with c_rb2:
+        pago_puntual_ok, msg_pago_rvoe = _verificar_pago_puntual_rvoe(usuario_actual)
+        if not pago_puntual_ok:
+            st.button("🔒 Boletín Bloqueado (Requiere Pago Puntual)", disabled=True, width="stretch", key="btn_bol_locked_rvoe")
+        else:
+            if st.button("📥 Generar Boletín de Calificaciones (PDF)", type="primary", width="stretch", key="btn_gen_bol_rvoe"):
+                conn_b = _open_rvoe_conn()
+                filas_bol = []
+                if conn_b:
+                    try:
+                        with conn_b.cursor() as cur:
+                            cur.execute(
+                                """
+                                SELECT m.clave_uac, m.nombre_materia,
+                                       COALESCE(MAX(e.video_calif_10), 0.0),
+                                       COALESCE(MAX(e.ctx_calif_20), 0.0),
+                                       COALESCE(MAX(a.calificacion_num), 0.0),
+                                       COALESCE(MAX(a.resultado), 'Cursando')
+                                FROM rvoe_materias m
+                                LEFT JOIN rvoe_lecciones l ON l.materia_id = m.id
+                                LEFT JOIN rvoe_entregas_alumnos e ON e.leccion_id = l.id AND e.user_id = %s
+                                LEFT JOIN cei_rvoe_actas a ON LOWER(TRIM(a.usuario_estudiante)) = LOWER(TRIM(%s))
+                                     AND a.asignatura_modulo LIKE (m.clave_uac || '%%')
+                                WHERE m.activa = TRUE AND m.cuatrimestre = %s
+                                GROUP BY m.clave_uac, m.nombre_materia
+                                ORDER BY m.clave_uac ASC;
+                                """,
+                                (al_id or -1, usuario_actual.strip(), cuat_vigente),
+                            )
+                            for r_b in cur.fetchall():
+                                v_10, c_20, act_num, act_res = float(r_b[2] or 0.0), float(r_b[3] or 0.0), float(r_b[4] or 0.0), str(r_b[5] or "Cursando")
+                                resto_70 = round(max(0.0, act_num - v_10 - c_20), 2) if act_num > 0 else 0.0
+                                filas_bol.append({
+                                    "clave": r_b[0],
+                                    "materia": r_b[1],
+                                    "vid": v_10,
+                                    "ctx": c_20,
+                                    "resto": resto_70,
+                                    "final": act_num,
+                                    "estatus": act_res,
+                                })
+                    finally:
+                        conn_b.close()
+
+                bol_bytes, bol_folio = _generar_boletin_cei_rvoe_pdf(
+                    usuario=usuario_actual,
+                    matricula=al_mat,
+                    curp=al_curp,
+                    cuatrimestre=cuat_vigente,
+                    filas_materias=filas_bol,
+                )
+                st.session_state["last_bol_rvoe_pdf"] = bol_bytes
+                st.session_state["last_bol_rvoe_folio"] = bol_folio
+                st.session_state["last_bol_rvoe_filas"] = filas_bol
+                st.session_state["rvoe_vista_enfocada"] = "BOLETIN"
+                registrar_auditoria_rvoe(usuario_actual, rol_actual, "DESCARGA_BOLETIN_RVOE", f"{al_mat} | {bol_folio}")
+                st.rerun()
+
+    if not pago_puntual_ok:
+        st.warning(f"💳 **Acceso a Boletín Oficial restringido por pago:** {msg_pago_rvoe}")
+
+    if st.session_state.get("rvoe_ver_rubrica_gral", False):
+        with st.container(border=True):
+            st.markdown("#### 📊 Rúbrica Oficial de Evaluación Cuatrimestral (Escala SEP 5.0 a 10.0)")
+            st.table([
+                {"Criterio Evaluable": "1. Visualización de Video Explicativo", "Ponderación": "10%", "Puntaje Máx.": "1.00 pt", "Evidencia Auditada": "Minutos vistos / Duración total"},
+                {"Criterio Evaluable": "2. Contextualización Situada (Aprendizaje Aplicado)", "Ponderación": "20%", "Puntaje Máx.": "2.00 pts", "Evidencia Auditada": "Caso situado aplicado a Geografía/Proyecto"},
+                {"Criterio Evaluable": "3. Entregable de Progresión y Simulador PhET", "Ponderación": "30%", "Puntaje Máx.": "3.00 pts", "Evidencia Auditada": "Resumen + Audio o PDF de Procedimientos"},
+                {"Criterio Evaluable": "4. Evaluación Sumativa Oficial (Candados SEP)", "Ponderación": "40%", "Puntaje Máx.": "4.00 pts", "Evidencia Auditada": "Examen estandarizado + Cámara ZUMI ≥ 80%"},
+                {"Criterio Evaluable": "CALIFICACIÓN FINAL DE ASIGNATURA", "Ponderación": "100%", "Puntaje Máx.": "10.00 pts", "Evidencia Auditada": "Mínima aprobatoria SEP: 6.0 pts"},
+            ])
 
     tab_estudio, tab_examen, tab_mi_exp = st.tabs([
         "📚 1. Modo Estudio y Entregables Multimateria",
@@ -697,10 +681,7 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                                 f"**3. Conclusión:** Síntesis de conceptos clave listos para su transferencia práctica."
                             )
 
-                        # ==========================================================
-                        # SECCIÓN DE APRENDIZAJE SITUADO (CONTEXTUALIZACIÓN IA)
-                        # ==========================================================
-                        st.markdown("##### 🌍 Contextualización Situada (Aprendizaje Aplicado)")
+                        st.markdown("##### 🌍 Contextualización Situada (Evaluación 2.00 / 2.00 pts — 20%)")
                         with st.container(border=True):
                             c_ctx1, c_ctx2 = st.columns([1.1, 1.6])
                             criterio_ctx = c_ctx1.selectbox(
@@ -745,27 +726,24 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                                             enfoque_usuario=detalle_ctx.strip(),
                                         )
                                         st.session_state[f"ctx_out_{lec_id}"] = txt_ctx
+                                        st.session_state["rvoe_ctx_activa_titulo"] = f"{clave_uac} — {nom_mat} ({criterio_ctx})"
+                                        st.session_state["rvoe_ctx_activa_texto"] = txt_ctx
+                                        st.session_state["rvoe_vista_enfocada"] = "CONTEXTUALIZACION"
                                         registrar_auditoria_rvoe(
                                             usuario_actual,
                                             rol_actual,
                                             "CONTEXTUALIZACION_SITUADA_RVOE",
                                             f"{al_mat} | {clave_uac} Prog.{num_p} | {criterio_ctx}: {detalle_ctx.strip()[:60]}",
                                         )
+                                        st.rerun()
 
-                            if st.session_state.get(f"ctx_out_{lec_id}"):
-                                st.markdown(st.session_state[f"ctx_out_{lec_id}"])
                             nota_ctx_20 = 2.00 if st.session_state.get(f"ctx_out_{lec_id}") else 0.00
                             st.progress(
                                 int((nota_ctx_20 / 2.0) * 100),
                                 text=f"Puntaje de Contextualización Situada: {nota_ctx_20:.2f} / 2.00 pts (20%)",
                             )
-                st.session_state["rvoe_ctx_activa_titulo"] = f"{clave_uac} — {nom_mat} ({criterio_ctx})"
-                st.session_state["rvoe_ctx_activa_texto"] = txt_ctx
-                st.session_state["rvoe_vista_enfocada"] = "CONTEXTUALIZACION"
-                st.rerun()
 
-
-                        st.markdown("##### ✍️ Resumen y Entregable de la Progresión")
+                        st.markdown("##### ✍️ Resumen y Entregable de la Progresión (30%)")
                         if inst_ent:
                             st.caption(f"📋 {inst_ent}")
 
@@ -774,9 +752,9 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                             ev_url_in = st.text_input("Enlace a PDF o Imagen de Procedimientos (Supabase/Drive):", key=f"ev_pdf_{lec_id}")
                             notas_proc = st.text_area("Resumen de procedimiento y resultados:", height=130, key=f"not_pdf_{lec_id}")
                             palabras_proc = len([w for w in notas_proc.split() if w.strip()])
-                            st.caption(f"📊 Conteo: **{palabras_proc} palabras** • Video: **{nota_video_10:.2f}/1.00 pt (10%)**")
+                            st.caption(f"📊 Conteo: **{palabras_proc} palabras** • Video: **{nota_video_10:.2f}/1.00** • Contexto: **{nota_ctx_20:.2f}/2.00**")
 
-                            if st.button("📨 Enviar Procedimiento y Registrar Video (10%)", type="primary", key=f"btn_sub_pdf_{lec_id}", width="stretch"):
+                            if st.button("📨 Enviar Procedimiento, Video y Contexto", type="primary", key=f"btn_sub_pdf_{lec_id}", width="stretch"):
                                 if not ev_url_in.strip():
                                     st.warning("Ingresa el enlace a tu archivo PDF o imagen.")
                                 elif al_id is None:
@@ -789,23 +767,23 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                                                 """
                                                 INSERT INTO rvoe_entregas_alumnos (
                                                     user_id, leccion_id, evidencia_url, texto_resumen,
-                                                    conteo_palabras, video_minutos_vistos, video_calif_10
+                                                    conteo_palabras, video_minutos_vistos, video_calif_10, ctx_calif_20
                                                 )
-                                                VALUES (%s, %s, %s, %s, %s, %s, %s);
+                                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
                                                 """,
-                                                (al_id, lec_id, ev_url_in.strip(), notas_proc.strip(), palabras_proc, float(min_vistos_in), float(nota_video_10)),
+                                                (al_id, lec_id, ev_url_in.strip(), notas_proc.strip(), palabras_proc, float(min_vistos_in), float(nota_video_10), float(nota_ctx_20)),
                                             )
                                     conn.close()
-                                    registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_PDF_Y_VIDEO_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} | Video {pct_visto:.0f}% ({nota_video_10:.2f}/1.0)")
-                                    st.success(f"✅ Procedimiento enviado y **{nota_video_10:.2f}/1.00 pt (10%)** de video registrado.")
+                                    registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_PDF_Y_VIDEO_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} | Vid {nota_video_10:.2f} + Ctx {nota_ctx_20:.2f}")
+                                    st.success(f"✅ Procedimiento enviado (Video: **{nota_video_10:.2f}/1.00** + Contexto: **{nota_ctx_20:.2f}/2.00**).")
                         else:
                             st.info("🗣️ **Idiomas / Humanidades:** Redacta tu resumen analítico al lado del video y adjunta el enlace de tu audio.")
                             resumen_in = st.text_area("Resumen Analítico:", height=160, key=f"res_hum_{lec_id}")
                             palabras_cnt = len([w for w in resumen_in.split() if w.strip()])
-                            st.caption(f"📊 Conteo en tiempo real: **{palabras_cnt} palabras** • Video: **{nota_video_10:.2f}/1.00 pt (10%)**")
+                            st.caption(f"📊 Conteo: **{palabras_cnt} palabras** • Video: **{nota_video_10:.2f}/1.00** • Contexto: **{nota_ctx_20:.2f}/2.00**")
                             audio_url_in = st.text_input("Enlace a Grabación de Audio (Supabase/Drive):", key=f"aud_hum_{lec_id}")
 
-                            if st.button("📨 Enviar Resumen, Audio y Video (10%)", type="primary", key=f"btn_sub_hum_{lec_id}", width="stretch"):
+                            if st.button("📨 Enviar Resumen, Audio, Video y Contexto", type="primary", key=f"btn_sub_hum_{lec_id}", width="stretch"):
                                 if palabras_cnt < 25:
                                     st.warning("Escribe al menos 25 palabras en tu resumen analítico.")
                                 elif al_id is None:
@@ -818,15 +796,15 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                                                 """
                                                 INSERT INTO rvoe_entregas_alumnos (
                                                     user_id, leccion_id, evidencia_url, texto_resumen,
-                                                    conteo_palabras, video_minutos_vistos, video_calif_10
+                                                    conteo_palabras, video_minutos_vistos, video_calif_10, ctx_calif_20
                                                 )
-                                                VALUES (%s, %s, %s, %s, %s, %s, %s);
+                                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
                                                 """,
-                                                (al_id, lec_id, audio_url_in.strip() or "resumen-texto", resumen_in.strip(), palabras_cnt, float(min_vistos_in), float(nota_video_10)),
+                                                (al_id, lec_id, audio_url_in.strip() or "resumen-texto", resumen_in.strip(), palabras_cnt, float(min_vistos_in), float(nota_video_10), float(nota_ctx_20)),
                                             )
                                     conn.close()
-                                    registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_AUDIO_RESUMEN_VIDEO_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} ({palabras_cnt} pal. | Video {nota_video_10:.2f}/1.0)")
-                                    st.success(f"✅ Entrega registrada ({palabras_cnt} palabras + **{nota_video_10:.2f}/1.00 pt** de video).")
+                                    registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_AUDIO_RESUMEN_VIDEO_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} ({palabras_cnt} pal. | Vid {nota_video_10:.2f} + Ctx {nota_ctx_20:.2f})")
+                                    st.success(f"✅ Entrega registrada (Video: **{nota_video_10:.2f}/1.00** + Contexto: **{nota_ctx_20:.2f}/2.00**).")
 
     with tab_examen:
         st.warning("🔒 **Módulo de Evaluación Sumativa Oficial (Acuerdo 450 SEP):** Al iniciar el examen se bloquea el traductor, pronunciación asistida y copiar/pegar, y se registra tu validación facial y tiempo de sesión.")
