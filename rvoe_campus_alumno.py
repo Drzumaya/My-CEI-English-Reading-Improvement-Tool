@@ -3,6 +3,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 import streamlit as st
 import streamlit.components.v1 as components
+import urllib.parse
 
 from control_escolar_rvoe import _open_rvoe_pg as _open_rvoe_conn
 
@@ -136,58 +137,146 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                 lec_id, num_p, tit_l, lect_txt, vid_url, sim_url, inst_ent = mapa_lec[sel_l_lbl]
 
                 st.markdown(f"#### 📖 {tit_l}")
-                st.caption("🟢 **Modo Estudio Activo:** Herramientas de apoyo, lectura pausada y simuladores habilitados.")
-                with st.container(border=True):
-                    st.markdown(lect_txt)
+                st.caption("🟢 **Modo Estudio Activo:** Video, simulador interactivo y resumen integrados en un mismo espacio.")
 
+                # 1. URL inteligente de YouTube filtrada al tema exacto de la materia
                 tema_limpio_yt = tit_l.split(":", 1)[-1].strip()
                 es_ingles_uac = ("ingl" in nom_mat.lower()) or ("english" in tit_l.lower())
                 sufijo_yt = "ESL lesson explanation" if es_ingles_uac else "bachillerato clase explicacion"
                 yt_query_tema = f"{nom_mat} {tema_limpio_yt} {sufijo_yt}".strip()
                 yt_search_url = f"https://youtube.com{urllib.parse.quote_plus(yt_query_tema)}"
 
-                tiene_video_curado = bool(vid_url and "dQw4w9WgXcQ" not in vid_url)
-                if tiene_video_curado:
-                    st.video(vid_url)
+                # 2. Control de sesión para cronómetro de visualización de video (10% de calificación)
+                vid_timer_key = f"rvoe_vid_start_{lec_id}"
+                vid_acum_key = f"rvoe_vid_acum_sec_{lec_id}"
+                if vid_timer_key not in st.session_state:
+                    st.session_state[vid_timer_key] = time.time()
+                if vid_acum_key not in st.session_state:
+                    st.session_state[vid_acum_key] = 0.0
 
-                c_res1, c_res2 = st.columns(2)
-                c_res1.link_button(
-                    "🎬 Videos Explicativos Afines al Tema (YouTube)",
-                    url=yt_search_url,
-                    width="stretch",
-                )
-                if sim_url:
-                    c_res2.link_button("🧪 Abrir Simulador Interactivo (PhET / Lab)", url=sim_url, width="stretch")
+                # CONTENEDOR UNIFICADO: IZQUIERDA (VIDEO + SIMULADOR) | DERECHA (LECTURA + RESUMEN/ENTREGABLE)
+                with st.container(border=True):
+                    col_izq, col_der = st.columns([1.25, 1.15], gap="medium")
 
+                    with col_izq:
+                        st.markdown("##### 🎬 Video Explicativo y Evaluación de Tiempo (10%)")
+                        tiene_video_curado = bool(vid_url and "dQw4w9WgXcQ" not in vid_url)
+                        if tiene_video_curado:
+                            st.video(vid_url)
 
-                st.divider()
-                st.markdown("#### 📤 Entregable Formativo de la Progresión")
-                if inst_ent:
-                    st.caption(f"📋 Instrucciones: {inst_ent}")
+                        st.link_button(
+                            "🔍 Ver Videos Afines al Tema en YouTube",
+                            url=yt_search_url,
+                            width="stretch",
+                        )
 
-                if tipo_ent == "PDF_PROCEDIMIENTO":
-                    st.info("📐 **Asignatura de Matemáticas / Ciencias:** Sube tu procedimiento escaneado o PDF a tu carpeta en la nube (Supabase Storage / Drive) y registra el enlace oficial.")
-                    ev_url_in = st.text_input("Enlace directo a tu PDF o Imagen de Procedimientos:", key=f"ev_pdf_{lec_id}")
-                    notas_proc = st.text_area("Comentarios o resultado obtenido:", height=80, key=f"not_pdf_{lec_id}")
-                    if st.button("📨 Enviar Evidencia de Procedimiento", type="primary", key=f"btn_sub_pdf_{lec_id}"):
-                        if not ev_url_in.strip():
-                            st.warning("Ingresa el enlace a tu archivo PDF o imagen.")
-                        elif al_id is None:
-                            st.warning("Modo vista previa inspector: no se guarda entrega.")
+                        # Módulo de cómputo de tiempo visto vs. duración total del video (10% = 1.0 pt SEP)
+                        with st.container(border=True):
+                            c_v1, c_v2 = st.columns(2)
+                            dur_total_min = c_v1.number_input(
+                                "⏱️ Duración total del video (min):",
+                                min_value=1.0,
+                                max_value=180.0,
+                                value=10.0,
+                                step=1.0,
+                                key=f"dur_vid_{lec_id}",
+                            )
+                            seg_transcurridos = (time.time() - float(st.session_state[vid_timer_key])) + float(st.session_state[vid_acum_key])
+                            min_auto = round(seg_transcurridos / 60.0, 2)
+                            min_vistos_in = c_v2.number_input(
+                                "👁️ Minutos vistos:",
+                                min_value=0.0,
+                                max_value=float(dur_total_min),
+                                value=min(float(dur_total_min), max(0.0, min_auto)),
+                                step=0.5,
+                                key=f"vistos_vid_{lec_id}",
+                            )
+
+                            pct_visto = min(100.0, (float(min_vistos_in) / max(1.0, float(dur_total_min))) * 100.0)
+                            nota_video_10 = round((pct_visto / 100.0) * 1.0, 2)  # 10% de escala 10.0 = 1.00 pt
+
+                            st.progress(int(pct_visto), text=f"Avance de video: {pct_visto:.0f}% → Aporte a calificación: {nota_video_10:.2f} / 1.00 pt (10%)")
+                            c_vb1, c_vb2 = st.columns(2)
+                            if c_vb1.button("🔄 Actualizar Cronómetro", key=f"btn_sync_vid_{lec_id}", width="stretch"):
+                                st.rerun()
+                            if c_vb2.button("✅ Marcar Video Completo (100%)", key=f"btn_full_vid_{lec_id}", width="stretch"):
+                                st.session_state[vid_acum_key] = float(dur_total_min) * 60.0
+                                st.rerun()
+
+                        # Simulador embebido en el mismo contenedor
+                        if sim_url:
+                            st.markdown("##### 🧪 Simulador Interactivo de Laboratorio (PhET)")
+                            components.iframe(sim_url, height=420, scrolling=True)
+                            st.link_button("↗️ Abrir Simulador en Pantalla Completa", url=sim_url, width="stretch")
+
+                    with col_der:
+                        st.markdown("##### 📄 Guía de Lectura y Contenido Base")
+                        with st.container(border=True):
+                            st.markdown(lect_txt)
+
+                        st.markdown("##### ✍️ Resumen y Entregable de la Progresión")
+                        if inst_ent:
+                            st.caption(f"📋 {inst_ent}")
+
+                        if tipo_ent == "PDF_PROCEDIMIENTO":
+                            st.info("📐 **Matemáticas / Ciencias:** Registra el enlace de tu PDF/imagen de procedimientos y tu resumen de resultados.")
+                            ev_url_in = st.text_input("Enlace a PDF o Imagen de Procedimientos (Supabase/Drive):", key=f"ev_pdf_{lec_id}")
+                            notas_proc = st.text_area("Resumen de procedimiento y resultados:", height=130, key=f"not_pdf_{lec_id}")
+                            palabras_proc = len([w for w in notas_proc.split() if w.strip()])
+                            st.caption(f"📊 Conteo: **{palabras_proc} palabras** • Video: **{nota_video_10:.2f}/1.00 pt (10%)**")
+
+                            if st.button("📨 Enviar Procedimiento y Registrar Video (10%)", type="primary", key=f"btn_sub_pdf_{lec_id}", width="stretch"):
+                                if not ev_url_in.strip():
+                                    st.warning("Ingresa el enlace a tu archivo PDF o imagen.")
+                                elif al_id is None:
+                                    st.warning("Modo vista previa inspector: no se guarda entrega.")
+                                else:
+                                    conn = _open_rvoe_conn()
+                                    with conn:
+                                        with conn.cursor() as cur:
+                                            cur.execute(
+                                                """
+                                                INSERT INTO rvoe_entregas_alumnos (
+                                                    user_id, leccion_id, evidencia_url, texto_resumen,
+                                                    conteo_palabras, video_minutos_vistos, video_calif_10
+                                                )
+                                                VALUES (%s, %s, %s, %s, %s, %s, %s);
+                                                """,
+                                                (al_id, lec_id, ev_url_in.strip(), notas_proc.strip(), palabras_proc, float(min_vistos_in), float(nota_video_10)),
+                                            )
+                                    conn.close()
+                                    registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_PDF_Y_VIDEO_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} | Video {pct_visto:.0f}% ({nota_video_10:.2f}/1.0)")
+                                    st.success(f"✅ Procedimiento enviado y **{nota_video_10:.2f}/1.00 pt (10%)** de video registrado.")
                         else:
-                            conn = _open_rvoe_conn()
-                            with conn:
-                                with conn.cursor() as cur:
-                                    cur.execute(
-                                        """
-                                        INSERT INTO rvoe_entregas_alumnos (user_id, leccion_id, evidencia_url, texto_resumen, conteo_palabras)
-                                        VALUES (%s, %s, %s, %s, %s);
-                                        """,
-                                        (al_id, lec_id, ev_url_in.strip(), notas_proc.strip(), len(notas_proc.split())),
-                                    )
-                            conn.close()
-                            registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_PDF_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p}")
-                            st.success("✅ Evidencia de procedimiento enviada al docente para revisión.")
+                            st.info("🗣️ **Idiomas / Humanidades:** Redacta tu resumen analítico al lado del video y adjunta el enlace de tu audio.")
+                            resumen_in = st.text_area("Resumen Analítico:", height=160, key=f"res_hum_{lec_id}")
+                            palabras_cnt = len([w for w in resumen_in.split() if w.strip()])
+                            st.caption(f"📊 Conteo en tiempo real: **{palabras_cnt} palabras** • Video: **{nota_video_10:.2f}/1.00 pt (10%)**")
+                            audio_url_in = st.text_input("Enlace a Grabación de Audio (Supabase/Drive):", key=f"aud_hum_{lec_id}")
+
+                            if st.button("📨 Enviar Resumen, Audio y Video (10%)", type="primary", key=f"btn_sub_hum_{lec_id}", width="stretch"):
+                                if palabras_cnt < 25:
+                                    st.warning("Escribe al menos 25 palabras en tu resumen analítico.")
+                                elif al_id is None:
+                                    st.warning("Modo vista previa inspector: no se guarda entrega.")
+                                else:
+                                    conn = _open_rvoe_conn()
+                                    with conn:
+                                        with conn.cursor() as cur:
+                                            cur.execute(
+                                                """
+                                                INSERT INTO rvoe_entregas_alumnos (
+                                                    user_id, leccion_id, evidencia_url, texto_resumen,
+                                                    conteo_palabras, video_minutos_vistos, video_calif_10
+                                                )
+                                                VALUES (%s, %s, %s, %s, %s, %s, %s);
+                                                """,
+                                                (al_id, lec_id, audio_url_in.strip() or "resumen-texto", resumen_in.strip(), palabras_cnt, float(min_vistos_in), float(nota_video_10)),
+                                            )
+                                    conn.close()
+                                    registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_AUDIO_RESUMEN_VIDEO_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} ({palabras_cnt} pal. | Video {nota_video_10:.2f}/1.0)")
+                                    st.success(f"✅ Entrega registrada ({palabras_cnt} palabras + **{nota_video_10:.2f}/1.00 pt** de video).")
+
                 else:
                     st.info("🗣️ **Asignatura de Idiomas / Humanidades:** Redacta tu resumen analítico (conteo automático de palabras) y adjunta el enlace de tu grabación de audio.")
                     resumen_in = st.text_area("Resumen Analítico:", height=130, key=f"res_hum_{lec_id}")
