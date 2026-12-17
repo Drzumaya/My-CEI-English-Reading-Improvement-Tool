@@ -63,7 +63,9 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
         cur.execute(
             """
             SELECT id, COALESCE(matricula, 'CEI-2026-' || LPAD(id::text, 4, '0')),
-                   COALESCE(curp, ''), COALESCE(cuatrimestre_actual, 1)
+                   COALESCE(curp, ''), COALESCE(cuatrimestre_actual, 1),
+                   COALESCE(dias_clase, 'Por asignar'), COALESCE(horario_clase, 'Por asignar'),
+                   COALESCE(docente_asignado, 'Claustro Docente CEI')
             FROM users_padron
             WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
             LIMIT 1;
@@ -76,15 +78,113 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
     if not u_row and not is_owner:
         st.warning("Tu usuario aún no tiene matrícula activa en el padrón RVOE.")
         return
+
     al_id = u_row[0] if u_row else None
     al_mat = u_row[1] if u_row else "CEI-INSPECTOR-SEP"
     al_curp = u_row[2] if u_row else ""
     cuat_vigente = int(u_row[3]) if u_row else 1
+    dias_agenda = str(u_row[4] or "Por asignar")
+    horario_agenda = str(u_row[5] or "Por asignar")
+    docente_agenda = str(u_row[6] or "Claustro Docente CEI")
 
     st.info(
         f"👤 **Alumno(a):** `{usuario_actual}`  •  🆔 **Matrícula:** `{al_mat}`  •  "
         f"📅 **Cuatrimestre Vigente:** **{cuat_vigente}° de 6 (Plan 2 Años)**"
     )
+
+    # ==========================================================================
+    # BOTÓN AGENDA RVOE, CÁLCULO 20% MEDIACIÓN DOCENTE (SEP) Y ASISTENCIA ZUMI
+    # ==========================================================================
+    if "rvoe_ver_agenda_zumi" not in st.session_state:
+        st.session_state["rvoe_ver_agenda_zumi"] = False
+
+    c_ag_btn1, c_ag_btn2 = st.columns([1.4, 1.0])
+    with c_ag_btn1:
+        lbl_ag = (
+            "🔽 Ocultar Agenda y Horas ZUMI (20% SEP)"
+            if st.session_state["rvoe_ver_agenda_zumi"]
+            else "📅 Ver Agenda de Clases y Horas ZUMI (20% SEP)"
+        )
+        if st.button(lbl_ag, type="secondary", width="stretch", key="btn_toggle_agenda_rvoe"):
+            st.session_state["rvoe_ver_agenda_zumi"] = not st.session_state["rvoe_ver_agenda_zumi"]
+            st.rerun()
+    with c_ag_btn2:
+        if st.button("📹 Entrar a Clase en Vivo (ZUMI)", type="primary", width="stretch", key="btn_go_zumi_from_rvoe"):
+            registrar_auditoria_rvoe(
+                usuario_actual,
+                rol_actual,
+                "ASISTENCIA_ZUMI_RVOE",
+                f"{al_mat} | Ingreso a sesión síncrona ZUMI (Cuat. {cuat_vigente}°)",
+            )
+            st.session_state["active_stage_5"] = "PORTAL"
+            st.session_state["active_student_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+            st.session_state["zumi_panel_central_activo"] = True
+            st.rerun()
+
+    if st.session_state.get("rvoe_ver_agenda_zumi", False):
+        creditos_cuat = 0
+        sesiones_zumi_cnt = 0
+
+        conn_z = _open_rvoe_conn()
+        if conn_z:
+            try:
+                with conn_z.cursor() as cur:
+                    cur.execute(
+                        "SELECT COALESCE(SUM(creditos), 0) FROM rvoe_materias WHERE activa = TRUE AND cuatrimestre = %s;",
+                        (cuat_vigente,),
+                    )
+                    creditos_cuat = int(cur.fetchone()[0] or 0)
+
+                    cur.execute(
+                        "SELECT COUNT(*) FROM rvoe_logs_auditoria WHERE LOWER(TRIM(usuario_nombre)) = LOWER(TRIM(%s)) AND accion = 'ASISTENCIA_ZUMI_RVOE';",
+                        (usuario_actual.strip(),),
+                    )
+                    sesiones_zumi_cnt = int(cur.fetchone()[0] or 0)
+
+                    cur.execute("SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'cei_asistencia');")
+                    if bool(cur.fetchone()[0]):
+                        cur.execute(
+                            """
+                            SELECT COUNT(*) FROM cei_asistencia
+                            WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s))
+                              AND LOWER(COALESCE(estatus, 'presente')) IN ('presente', 'asistio', 'retardo');
+                            """,
+                            (usuario_actual.strip(),),
+                        )
+                        sesiones_zumi_cnt += int(cur.fetchone()[0] or 0)
+            except Exception:
+                pass
+            finally:
+                try:
+                    conn_z.close()
+                except Exception:
+                    pass
+
+        # Cálculo SEP Acuerdo 450: 1 crédito = 16h totales | 20% = Mediación Docente (MD)
+        horas_totales_sep = creditos_cuat * 16
+        horas_md_20_req = round(horas_totales_sep * 0.20, 1)
+        horas_ei_80_req = round(horas_totales_sep * 0.80, 1)
+        horas_zumi_acum = round(sesiones_zumi_cnt * 1.5, 1)
+        pct_md_cumplido = min(100, int((horas_zumi_acum / max(1.0, horas_md_20_req)) * 100)) if horas_md_20_req > 0 else 0
+
+        with st.container(border=True):
+            st.markdown(f"#### 📅 Agenda Cuatrimestral y Cómputo de Horas SEP (Acuerdo 450 — {cuat_vigente}° Cuatrimestre)")
+            m_z1, m_z2, m_z3, m_z4 = st.columns(4)
+            m_z1.metric("📚 Horas Totales (100%)", f"{horas_totales_sep} hrs", f"{creditos_cuat} créditos SEP")
+            m_z2.metric("🧑‍🏫 Mediación Docente (20%)", f"{horas_md_20_req} hrs", "Mínimo Acuerdo 450")
+            m_z3.metric("💻 Estudio Independiente (80%)", f"{horas_ei_80_req} hrs", "Plataforma 24/7")
+            m_z4.metric("📹 Horas ZUMI Acreditadas", f"{horas_zumi_acum} hrs", f"{sesiones_zumi_cnt} sesiones")
+
+            st.progress(
+                pct_md_cumplido,
+                text=f"Cumplimiento de Mediación Docente ZUMI (20% SEP): {horas_zumi_acum} / {horas_md_20_req} hrs ({pct_md_cumplido}%)",
+            )
+
+            st.markdown(
+                f"🗓️ **Días de Sesión Síncrona:** `{dias_agenda}`  •  "
+                f"⏰ **Horario Asignado:** `{horario_agenda}`  •  "
+                f"👨‍🏫 **Docente Titular:** **{docente_agenda}**"
+            )
 
     tab_estudio, tab_examen, tab_mi_exp = st.tabs([
         "📚 1. Modo Estudio y Entregables Multimateria",
@@ -137,8 +237,6 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
             if not lecciones:
                 st.info(f"Aún no hay progresiones publicadas para **{clave_uac} — {nom_mat}**.")
             else:
-                import urllib.parse
-
                 mapa_lec = {f"Progresión {l[1]}: {l[2]}": l for l in lecciones}
                 sel_l_lbl = st.selectbox("Selecciona Progresión / Lección:", list(mapa_lec.keys()), key="rvoe_al_sel_lec")
                 lec_id, num_p, tit_l, lect_txt, vid_url, sim_url, inst_ent = mapa_lec[sel_l_lbl]
@@ -255,7 +353,155 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                                     conn.close()
                                     registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_PDF_Y_VIDEO_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} | Video {pct_visto:.0f}% ({nota_video_10:.2f}/1.0)")
                                     st.success(f"✅ Procedimiento enviado y **{nota_video_10:.2f}/1.00 pt (10%)** de video registrado.")
-                                    
+    # ==========================================================================
+    # BOTÓN AGENDA RVOE, CÁLCULO 20% MEDIACIÓN DOCENTE (SEP) Y ASISTENCIA ZUMI
+    # ==========================================================================
+    if "rvoe_ver_agenda_zumi" not in st.session_state:
+        st.session_state["rvoe_ver_agenda_zumi"] = False
+
+    c_ag_btn1, c_ag_btn2 = st.columns([1.4, 1.0])
+    with c_ag_btn1:
+        lbl_ag = (
+            "🔽 Ocultar Agenda y Horas ZUMI (20% SEP)"
+            if st.session_state["rvoe_ver_agenda_zumi"]
+            else "📅 Ver Agenda de Clases y Horas ZUMI (20% SEP)"
+        )
+        if st.button(lbl_ag, type="secondary", width="stretch", key="btn_toggle_agenda_rvoe"):
+            st.session_state["rvoe_ver_agenda_zumi"] = not st.session_state["rvoe_ver_agenda_zumi"]
+            st.rerun()
+    with c_ag_btn2:
+        if st.button("📹 Entrar a Clase en Vivo (ZUMI)", type="primary", width="stretch", key="btn_go_zumi_from_rvoe"):
+            registrar_auditoria_rvoe(
+                usuario_actual,
+                rol_actual,
+                "ASISTENCIA_ZUMI_RVOE",
+                f"{al_mat} | Ingreso a sesión síncrona ZUMI (Cuat. {cuat_vigente}°)",
+            )
+            st.session_state["active_stage_5"] = "PORTAL"
+            st.session_state["active_student_workspace"] = "📹 ZUMI (Videollamada en Vivo)"
+            st.session_state["zumi_panel_central_activo"] = True
+            st.rerun()
+
+    if st.session_state.get("rvoe_ver_agenda_zumi", False):
+        creditos_cuat = 0
+        min_cam_tot = 0.0
+        sesiones_zumi_cnt = 0
+
+        conn_z = _open_rvoe_conn()
+        if conn_z:
+            try:
+                with conn_z.cursor() as cur:
+                    cur.execute(
+                        "SELECT COALESCE(SUM(creditos), 0) FROM rvoe_materias WHERE activa = TRUE AND cuatrimestre = %s;",
+                        (cuat_vigente,),
+                    )
+                    creditos_cuat = int(cur.fetchone()[0] or 0)
+
+                    cur.execute("SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'rvoe_asistencia_zumi_minutos');")
+                    if bool(cur.fetchone()[0]):
+                        cur.execute(
+                            """
+                            SELECT COALESCE(SUM(minutos_camara_activa), 0.0), COUNT(*)
+                            FROM rvoe_asistencia_zumi_minutos
+                            WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s));
+                            """,
+                            (usuario_actual.strip(),),
+                        )
+                        r_min = cur.fetchone()
+                        min_cam_tot = float(r_min[0] or 0.0)
+                        sesiones_zumi_cnt = int(r_min[1] or 0)
+            except Exception:
+                pass
+            finally:
+                try:
+                    conn_z.close()
+                except Exception:
+                    pass
+
+        # Cálculo SEP Acuerdo 450: 1 crédito = 16h totales | 20% = Mediación Docente (MD)
+        horas_totales_sep = creditos_cuat * 16
+        horas_md_20_req = round(horas_totales_sep * 0.20, 1)
+        horas_ei_80_req = round(horas_totales_sep * 0.80, 1)
+        horas_zumi_acum = round(min_cam_tot / 60.0, 2)
+        pct_md_cumplido = min(100, int((horas_zumi_acum / max(1.0, horas_md_20_req)) * 100)) if horas_md_20_req > 0 else 0
+
+        with st.container(border=True):
+            st.markdown(f"#### 📅 Agenda Cuatrimestral y Cómputo de Horas SEP (Acuerdo 450 — {cuat_vigente}° Cuatrimestre)")
+            m_z1, m_z2, m_z3, m_z4 = st.columns(4)
+            m_z1.metric("📚 Horas Totales (100%)", f"{horas_totales_sep} hrs", f"{creditos_cuat} créditos SEP")
+            m_z2.metric("🧑‍🏫 Mediación Docente (20%)", f"{horas_md_20_req} hrs", "Mínimo Acuerdo 450")
+            m_z3.metric("💻 Estudio Independiente (80%)", f"{horas_ei_80_req} hrs", "Plataforma 24/7")
+            m_z4.metric("📷 Cámara Activa ZUMI", f"{horas_zumi_acum} hrs", f"{min_cam_tot:.0f} min en horario")
+
+            st.progress(
+                pct_md_cumplido,
+                text=f"Cumplimiento de Mediación Docente ZUMI (20% SEP): {horas_zumi_acum} / {horas_md_20_req} hrs ({pct_md_cumplido}%)",
+            )
+
+            st.markdown(
+                f"🗓️ **Días de Sesión Síncrona:** `{dias_agenda}`  •  "
+                f"⏰ **Horario Asignado:** `{horario_agenda}`  •  "
+                f"👨‍🏫 **Docente Titular:** **{docente_agenda}**"
+            )
+                        if tipo_ent == "PDF_PROCEDIMIENTO":
+                            st.info("📐 **Matemáticas / Ciencias:** Registra el enlace de tu PDF/imagen de procedimientos y tu resumen de resultados.")
+                            ev_url_in = st.text_input("Enlace a PDF o Imagen de Procedimientos (Supabase/Drive):", key=f"ev_pdf_{lec_id}")
+                            notas_proc = st.text_area("Resumen de procedimiento y resultados:", height=130, key=f"not_pdf_{lec_id}")
+                            palabras_proc = len([w for w in notas_proc.split() if w.strip()])
+                            st.caption(f"📊 Conteo: **{palabras_proc} palabras** • Video: **{nota_video_10:.2f}/1.00 pt (10%)**")
+
+                            if st.button("📨 Enviar Procedimiento y Registrar Video (10%)", type="primary", key=f"btn_sub_pdf_{lec_id}", width="stretch"):
+                                if not ev_url_in.strip():
+                                    st.warning("Ingresa el enlace a tu archivo PDF o imagen.")
+                                elif al_id is None:
+                                    st.warning("Modo vista previa inspector: no se guarda entrega.")
+                                else:
+                                    conn = _open_rvoe_conn()
+                                    with conn:
+                                        with conn.cursor() as cur:
+                                            cur.execute(
+                                                """
+                                                INSERT INTO rvoe_entregas_alumnos (
+                                                    user_id, leccion_id, evidencia_url, texto_resumen,
+                                                    conteo_palabras, video_minutos_vistos, video_calif_10
+                                                )
+                                                VALUES (%s, %s, %s, %s, %s, %s, %s);
+                                                """,
+                                                (al_id, lec_id, ev_url_in.strip(), notas_proc.strip(), palabras_proc, float(min_vistos_in), float(nota_video_10)),
+                                            )
+                                    conn.close()
+                                    registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_PDF_Y_VIDEO_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} | Video {pct_visto:.0f}% ({nota_video_10:.2f}/1.0)")
+                                    st.success(f"✅ Procedimiento enviado y **{nota_video_10:.2f}/1.00 pt (10%)** de video registrado.")
+                        else:
+                            st.info("🗣️ **Idiomas / Humanidades:** Redacta tu resumen analítico al lado del video y adjunta el enlace de tu audio.")
+                            resumen_in = st.text_area("Resumen Analítico:", height=160, key=f"res_hum_{lec_id}")
+                            palabras_cnt = len([w for w in resumen_in.split() if w.strip()])
+                            st.caption(f"📊 Conteo en tiempo real: **{palabras_cnt} palabras** • Video: **{nota_video_10:.2f}/1.00 pt (10%)**")
+                            audio_url_in = st.text_input("Enlace a Grabación de Audio (Supabase/Drive):", key=f"aud_hum_{lec_id}")
+
+                            if st.button("📨 Enviar Resumen, Audio y Video (10%)", type="primary", key=f"btn_sub_hum_{lec_id}", width="stretch"):
+                                if palabras_cnt < 25:
+                                    st.warning("Escribe al menos 25 palabras en tu resumen analítico.")
+                                elif al_id is None:
+                                    st.warning("Modo vista previa inspector: no se guarda entrega.")
+                                else:
+                                    conn = _open_rvoe_conn()
+                                    with conn:
+                                        with conn.cursor() as cur:
+                                            cur.execute(
+                                                """
+                                                INSERT INTO rvoe_entregas_alumnos (
+                                                    user_id, leccion_id, evidencia_url, texto_resumen,
+                                                    conteo_palabras, video_minutos_vistos, video_calif_10
+                                                )
+                                                VALUES (%s, %s, %s, %s, %s, %s, %s);
+                                                """,
+                                                (al_id, lec_id, audio_url_in.strip() or "resumen-texto", resumen_in.strip(), palabras_cnt, float(min_vistos_in), float(nota_video_10)),
+                                            )
+                                    conn.close()
+                                    registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_AUDIO_RESUMEN_VIDEO_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} ({palabras_cnt} pal. | Video {nota_video_10:.2f}/1.0)")
+                                    st.success(f"✅ Entrega registrada ({palabras_cnt} palabras + **{nota_video_10:.2f}/1.00 pt** de video).")
+                                 
 
     with tab_examen:
         st.warning("🔒 **Módulo de Evaluación Sumativa Oficial (Acuerdo 450 SEP):** Al iniciar el examen se bloquea el traductor, pronunciación asistida y copiar/pegar, y se registra tu validación facial y tiempo de sesión.")
