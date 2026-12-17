@@ -24,15 +24,21 @@ def convertir_porcentaje_cei_a_sep(porcentaje: float) -> float:
 
 def render_rvoe_panel_docente(usuario_actual: str, rol_actual: str = "Docente", is_owner: bool = False):
     st.markdown("### 🎓 Panel Docente RVOE (SEC Sonora / SEP — Plan Cuatrimestral 2 Años)")
-    st.caption("Validación de Cédula Profesional, Revisión de Evidencias Multimateria y Asiento de Actas Oficiales (Escala 5.0–10.0).")
+    st.caption("Validación de Cédula Profesional, Revisión de Evidencias, Defensa de Lecciones Situadas (40%) y Actas Oficiales (5.0–10.0).")
 
     conn = _open_rvoe_conn()
+    if not conn:
+        st.error("⚠️ Sin conexión activa con PostgreSQL.")
+        return
+
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT id, COALESCE(cedula_profesional, '')
-            FROM users_padron
-            WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
+            SELECT u.id,
+                   COALESCE(NULLIF(u.cedula_profesional, ''), tp.cedula_profesional, '')
+            FROM users_padron u
+            LEFT JOIN teacher_profiles tp ON LOWER(TRIM(tp.usuario_login)) = LOWER(TRIM(u.usuario))
+            WHERE LOWER(TRIM(u.usuario)) = LOWER(TRIM(%s))
             LIMIT 1;
             """,
             (usuario_actual.strip(),),
@@ -43,14 +49,15 @@ def render_rvoe_panel_docente(usuario_actual: str, rol_actual: str = "Docente", 
     doc_id = doc_row[0] if doc_row else None
     cedula_actual = str(doc_row[1] or "").strip() if doc_row else ""
 
-    tab_ced, tab_rev, tab_actas = st.tabs([
-        "🪪 1. Cédula Profesional Docente",
-        "📥 2. Bandeja de Revisión (Evidencias)",
-        "📋 3. Asiento de Actas (5.0–10.0)",
+    tab_ced, tab_rev, tab_situado, tab_actas = st.tabs([
+        "🪪 1. Cédula Profesional",
+        "📥 2. Evidencias (Video 10% + Entregable 30%)",
+        "🌍 3. Lecciones Situadas y Defensa ZUMI (40%)",
+        "📋 4. Asiento de Actas (5.0–10.0)",
     ])
 
     with tab_ced:
-        st.info("El Acuerdo 450 de la SEP exige registrar la **Cédula Profesional** del asesor titular antes de asentar calificaciones oficiales.")
+        st.info("El Acuerdo 450 de la SEP exige contar con **Cédula Profesional** registrada antes de asentar calificaciones oficiales.")
         with st.form("form_cedula_docente_rvoe"):
             ced_in = st.text_input("Número de Cédula Profesional (SEP):", value=cedula_actual, max_chars=20)
             if st.form_submit_button("💾 Validar y Guardar Cédula Profesional", type="primary"):
@@ -76,7 +83,9 @@ def render_rvoe_panel_docente(usuario_actual: str, rol_actual: str = "Docente", 
                 SELECT e.id, u.usuario, COALESCE(u.matricula, ''), m.clave_uac, m.nombre_materia, m.cuatrimestre,
                        l.titulo, e.evidencia_url, e.texto_resumen, e.conteo_palabras,
                        e.calificacion_docente, COALESCE(e.retroalimentacion_docente, ''),
-                       TO_CHAR(e.fecha_entrega AT TIME ZONE 'America/Hermosillo', 'DD/MM/YYYY HH24:MI')
+                       TO_CHAR(e.fecha_entrega AT TIME ZONE 'America/Hermosillo', 'DD/MM/YYYY HH24:MI'),
+                       COALESCE(e.video_minutos_vistos, 0.0), COALESCE(e.video_calif_10, 0.0),
+                       COALESCE(e.ctx_calif_20, 0.0)
                 FROM rvoe_entregas_alumnos e
                 JOIN users_padron u ON e.user_id = u.id
                 JOIN rvoe_lecciones l ON e.leccion_id = l.id
@@ -93,9 +102,16 @@ def render_rvoe_panel_docente(usuario_actual: str, rol_actual: str = "Docente", 
             st.success("🎉 No hay evidencias pendientes en este filtro.")
         else:
             for ent in entregas:
-                (e_id, al_nom, al_mat, c_uac, n_mat, cuat, tit_l, ev_url, txt_res, palabras, cal_doc, retro_doc, f_ent) = ent
+                (
+                    e_id, al_nom, al_mat, c_uac, n_mat, cuat, tit_l, ev_url,
+                    txt_res, palabras, cal_doc, retro_doc, f_ent, vid_min, vid_pts, ctx_pts
+                ) = ent
                 badge = f"Calif: {float(cal_doc):.1f}" if cal_doc is not None else "⏳ Pendiente"
                 with st.expander(f"[{badge}] {al_mat} — {al_nom} | {c_uac} ({cuat}° Cuat.) — {tit_l} ({f_ent})"):
+                    st.info(
+                        f"🎬 **Video (10%):** `{float(vid_min):.1f} min` (**`{float(vid_pts):.2f}/1.00 pt`**)  •  "
+                        f"🌍 **Contextualización (20%):** **`{float(ctx_pts):.2f}/2.00 pts`**"
+                    )
                     if ev_url:
                         st.markdown(f"📎 **Archivo / Audio / PDF en la Nube:** [{ev_url}]({ev_url})")
                     if txt_res:
@@ -103,7 +119,8 @@ def render_rvoe_panel_docente(usuario_actual: str, rol_actual: str = "Docente", 
                         st.text_area("Texto / Resumen entregado:", value=txt_res, height=110, disabled=True, key=f"txt_ev_{e_id}")
 
                     c1, c2 = st.columns([1, 2.5])
-                    nota_in = c1.number_input("Calificación (5.0 a 10.0):", min_value=5.0, max_value=10.0, value=float(cal_doc) if cal_doc is not None else 8.0, step=0.5, key=f"nota_ev_{e_id}")
+                    sugerida = min(10.0, round(float(cal_doc) if cal_doc is not None else (7.0 + float(vid_pts) + float(ctx_pts)), 1))
+                    nota_in = c1.number_input("Calificación (5.0 a 10.0):", min_value=5.0, max_value=10.0, value=sugerida, step=0.5, key=f"nota_ev_{e_id}")
                     retro_in = c2.text_input("Retroalimentación académica escrita:", value=retro_doc, key=f"retro_ev_{e_id}")
                     if st.button("✅ Asentar Revisión de Evidencia", key=f"btn_cal_ev_{e_id}", type="primary"):
                         if not cedula_actual and not is_owner:
@@ -125,6 +142,73 @@ def render_rvoe_panel_docente(usuario_actual: str, rol_actual: str = "Docente", 
                             registrar_auditoria_rvoe(usuario_actual, rol_actual, "REVISION_EVIDENCIA_RVOE", f"Entrega #{e_id} | {al_mat} | {c_uac} = {nota_in:.1f}")
                             st.success(f"Calificación **{nota_in:.1f}** guardada para {al_nom}.")
                             st.rerun()
+
+    with tab_situado:
+        st.markdown("#### 🌍 Revisión de Lecciones Situadas por Folio y Defensa Guiada ZUMI (40% = 4.00 pts)")
+        st.caption(
+            "Consulta directamente las **2 lecciones generadas por cada estudiante** (`🏘️ Local/Comunitario` y `🌎 Nacional/Internacional`), "
+            "sus intentos de examen formativo y sus minutos reales con cámara activa en **ZUMI** para evaluar su defensa oral/escrita."
+        )
+
+        conn_s = _open_rvoe_conn()
+        lecs_situadas = []
+        zumi_mins_map = {}
+        if conn_s:
+            try:
+                with conn_s.cursor() as cur:
+                    cur.execute("SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'rvoe_lecciones_contextualizadas');")
+                    if bool(cur.fetchone()[0]):
+                        cur.execute(
+                            """
+                            SELECT folio, usuario_estudiante, clave_uac, nombre_materia,
+                                   COALESCE(ambito_situado, 'LOCAL_COMUNITARIO'),
+                                   titulo_leccion, contenido_markdown, intentos_count, mejor_calificacion,
+                                   TO_CHAR(updated_at AT TIME ZONE 'America/Hermosillo', 'DD/MM/YYYY HH24:MI')
+                            FROM rvoe_lecciones_contextualizadas
+                            ORDER BY usuario_estudiante ASC, clave_uac ASC, updated_at DESC
+                            LIMIT 80;
+                            """
+                        )
+                        lecs_situadas = cur.fetchall()
+
+                    cur.execute("SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'rvoe_asistencia_zumi_minutos');")
+                    if bool(cur.fetchone()[0]):
+                        cur.execute(
+                            """
+                            SELECT LOWER(TRIM(usuario_estudiante)), COALESCE(SUM(minutos_camara_activa), 0.0)
+                            FROM rvoe_asistencia_zumi_minutos
+                            GROUP BY LOWER(TRIM(usuario_estudiante));
+                            """
+                        )
+                        zumi_mins_map = {str(r[0]): float(r[1] or 0.0) for r in cur.fetchall()}
+            except Exception:
+                pass
+            finally:
+                conn_s.close()
+
+        if not lecs_situadas:
+            st.info("Aún no hay lecciones contextualizadas generadas por los estudiantes.")
+        else:
+            alumnos_unicos = sorted({str(x[1]).strip() for x in lecs_situadas if x[1]})
+            sel_al_doc = st.selectbox("🎓 Seleccionar Estudiante para auditar sus lecciones y cámara ZUMI:", ["Todos"] + alumnos_unicos, key="doc_sel_al_ctx")
+
+            for lc in lecs_situadas:
+                f_lc, u_lc, c_lc, m_lc, amb_lc, tit_lc, md_lc, int_lc, cal_lc, fch_lc = lc
+                if sel_al_doc != "Todos" and str(u_lc).strip() != sel_al_doc:
+                    continue
+
+                min_z_al = zumi_mins_map.get(str(u_lc).strip().lower(), 0.0)
+                pct_z_al = min(100.0, (min_z_al / 180.0) * 100.0)
+                etq_amb = "🏘️ Local/Comunitario" if amb_lc == "LOCAL_COMUNITARIO" else "🌎 Nacional/Internacional"
+
+                with st.expander(f"[{etq_amb}] {u_lc} | {c_lc} — {tit_lc} | Folio: {f_lc} | Examen: {float(cal_lc or 0.0):.1f}/10"):
+                    st.info(
+                        f"🆔 **Folio:** `{f_lc}`  •  📘 **Materia:** {c_lc} — {m_lc}  •  "
+                        f"🏆 **Nota Examen Lección:** **`{float(cal_lc or 0.0):.1f}/10.0`** (`{int_lc}` intentos)  •  "
+                        f"📷 **Cámara ZUMI:** `{min_z_al:.0f} min` (**`{pct_z_al:.0f}%`**)"
+                    )
+                    with st.container(height=360, border=True):
+                        st.markdown(md_lc)
 
     with tab_actas:
         conn = _open_rvoe_conn()
