@@ -22,7 +22,7 @@ except Exception:
     def registrar_auditoria_rvoe(usuario: str, rol: str, accion: str, detalle: str = ""):
         pass
 
-
+ 
 def _buscar_api_key_gemini() -> str:
     for k_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
         if k_name in st.secrets and not isinstance(st.secrets[k_name], dict):
