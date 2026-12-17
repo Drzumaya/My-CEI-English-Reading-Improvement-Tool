@@ -252,61 +252,7 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                                     conn.close()
                                     registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_PDF_Y_VIDEO_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} | Video {pct_visto:.0f}% ({nota_video_10:.2f}/1.0)")
                                     st.success(f"✅ Procedimiento enviado y **{nota_video_10:.2f}/1.00 pt (10%)** de video registrado.")
-                        else:
-                            st.info("🗣️ **Idiomas / Humanidades:** Redacta tu resumen analítico al lado del video y adjunta el enlace de tu audio.")
-                            resumen_in = st.text_area("Resumen Analítico:", height=160, key=f"res_hum_{lec_id}")
-                            palabras_cnt = len([w for w in resumen_in.split() if w.strip()])
-                            st.caption(f"📊 Conteo en tiempo real: **{palabras_cnt} palabras** • Video: **{nota_video_10:.2f}/1.00 pt (10%)**")
-                            audio_url_in = st.text_input("Enlace a Grabación de Audio (Supabase/Drive):", key=f"aud_hum_{lec_id}")
-
-                            if st.button("📨 Enviar Resumen, Audio y Video (10%)", type="primary", key=f"btn_sub_hum_{lec_id}", width="stretch"):
-                                if palabras_cnt < 25:
-                                    st.warning("Escribe al menos 25 palabras en tu resumen analítico.")
-                                elif al_id is None:
-                                    st.warning("Modo vista previa inspector: no se guarda entrega.")
-                                else:
-                                    conn = _open_rvoe_conn()
-                                    with conn:
-                                        with conn.cursor() as cur:
-                                            cur.execute(
-                                                """
-                                                INSERT INTO rvoe_entregas_alumnos (
-                                                    user_id, leccion_id, evidencia_url, texto_resumen,
-                                                    conteo_palabras, video_minutos_vistos, video_calif_10
-                                                )
-                                                VALUES (%s, %s, %s, %s, %s, %s, %s);
-                                                """,
-                                                (al_id, lec_id, audio_url_in.strip() or "resumen-texto", resumen_in.strip(), palabras_cnt, float(min_vistos_in), float(nota_video_10)),
-                                            )
-                                    conn.close()
-                                    registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_AUDIO_RESUMEN_VIDEO_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} ({palabras_cnt} pal. | Video {nota_video_10:.2f}/1.0)")
-                                    st.success(f"✅ Entrega registrada ({palabras_cnt} palabras + **{nota_video_10:.2f}/1.00 pt** de video).")
-
-                else:
-                    st.info("🗣️ **Asignatura de Idiomas / Humanidades:** Redacta tu resumen analítico (conteo automático de palabras) y adjunta el enlace de tu grabación de audio.")
-                    resumen_in = st.text_area("Resumen Analítico:", height=130, key=f"res_hum_{lec_id}")
-                    palabras_cnt = len([w for w in resumen_in.split() if w.strip()])
-                    st.caption(f"📊 Conteo en tiempo real: **{palabras_cnt} palabras**")
-                    audio_url_in = st.text_input("Enlace a tu Grabación de Audio (Supabase Storage / Drive):", key=f"aud_hum_{lec_id}")
-                    if st.button("📨 Enviar Audio y Resumen al Docente", type="primary", key=f"btn_sub_hum_{lec_id}"):
-                        if palabras_cnt < 25:
-                            st.warning("Escribe al menos 25 palabras en tu resumen analítico.")
-                        elif al_id is None:
-                            st.warning("Modo vista previa inspector: no se guarda entrega.")
-                        else:
-                            conn = _open_rvoe_conn()
-                            with conn:
-                                with conn.cursor() as cur:
-                                    cur.execute(
-                                        """
-                                        INSERT INTO rvoe_entregas_alumnos (user_id, leccion_id, evidencia_url, texto_resumen, conteo_palabras)
-                                        VALUES (%s, %s, %s, %s, %s);
-                                        """,
-                                        (al_id, lec_id, audio_url_in.strip() or "resumen-texto", resumen_in.strip(), palabras_cnt),
-                                    )
-                            conn.close()
-                            registrar_auditoria_rvoe(usuario_actual, rol_actual, "ENTREGA_AUDIO_RESUMEN_RVOE", f"{al_mat} | {clave_uac} Prog.{num_p} ({palabras_cnt} pal.)")
-                            st.success(f"✅ Entrega registrada ({palabras_cnt} palabras) y enviada a revisión docente.")
+                                    
 
     with tab_examen:
         st.warning("🔒 **Módulo de Evaluación Sumativa Oficial (Acuerdo 450 SEP):** Al iniciar el examen se bloquea el traductor, pronunciación asistida y copiar/pegar, y se registra tu validación facial y tiempo de sesión.")
