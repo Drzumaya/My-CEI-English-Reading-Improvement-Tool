@@ -771,13 +771,15 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
             exam_start_key = f"rvoe_exam_start_{ex_mat_id}_{tipo_ev}"
 
             if not st.session_state.get(exam_active_key, False):
-                foto_id = st.camera_input("📸 Paso 1 Obligatorio: Captura de Validación de Identidad previa al examen SEP", key=f"cam_sep_{ex_mat_id}_{tipo_ev}")
-                if foto_id is not None:
-                    if st.button("🚀 Iniciar Examen Oficial con Candados SEP (45 min)", type="primary", key=f"btn_start_ex_{ex_mat_id}_{tipo_ev}"):
-                        st.session_state[exam_active_key] = True
-                        st.session_state[exam_start_key] = time.time()
-                        registrar_auditoria_rvoe(usuario_actual, rol_actual, "INICIO_EXAMEN_OFICIAL", f"{al_mat} | {ex_clave} ({tipo_ev}) | Identidad webcam verificada")
-                        st.rerun()
+                if st.checkbox("📸 Activar cámara para validación de identidad SEP", key=f"chk_cam_sep_{ex_mat_id}_{tipo_ev}"):
+                    foto_id = st.camera_input("Captura de Validación de Identidad previa al examen SEP", key=f"cam_sep_{ex_mat_id}_{tipo_ev}")
+                    if foto_id is not None:
+                        if st.button("🚀 Iniciar Examen Oficial con Candados SEP (45 min)", type="primary", key=f"btn_start_ex_{ex_mat_id}_{tipo_ev}"):
+                            st.session_state[exam_active_key] = True
+                            st.session_state[exam_start_key] = time.time()
+                            registrar_auditoria_rvoe(usuario_actual, rol_actual, "INICIO_EXAMEN_OFICIAL", f"{al_mat} | {ex_clave} ({tipo_ev}) | Identidad webcam verificada")
+                            st.rerun()
+
             else:
                 _aplicar_candados_sep_js()
                 transcurrido = int(time.time() - float(st.session_state.get(exam_start_key, time.time())))
