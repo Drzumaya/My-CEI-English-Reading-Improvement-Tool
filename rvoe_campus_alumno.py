@@ -735,11 +735,18 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                                         )
                                         st.rerun()
 
-                            nota_ctx_20 = 2.00 if st.session_state.get(f"ctx_out_{lec_id}") else 0.00
-                            st.progress(
-                                int((nota_ctx_20 / 2.0) * 100),
-                                text=f"Puntaje de Contextualización Situada: {nota_ctx_20:.2f} / 2.00 pts (20%)",
+                            nota_ctx_20 = render_widget_contextualizacion_y_folio(
+                                usuario_actual=usuario_actual,
+                                rol_actual=rol_actual,
+                                al_mat=al_mat,
+                                lec_id=lec_id,
+                                num_p=num_p,
+                                clave_uac=clave_uac,
+                                nom_mat=nom_mat,
+                                tit_l=tit_l,
+                                lect_txt=lect_txt,
                             )
+
 
                         st.markdown("##### ✍️ Resumen y Entregable de la Progresión (30%)")
                         if inst_ent:
