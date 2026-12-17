@@ -49,10 +49,16 @@ def _aplicar_candados_examen_sep():
 
 
 def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", is_owner: bool = False):
+    import urllib.parse
+
     st.markdown("### 🎒 Campus Bachillerato en Línea RVOE (SEC Sonora / SEP — Plan 2 Años)")
     st.caption("Modalidad Cuatrimestral (6 Cuatrimestres) • Acuerdo 450 & MCCEMS • Trazabilidad Oficial Auditada.")
 
     conn = _open_rvoe_conn()
+    if not conn:
+        st.error("⚠️ No hay conexión activa con PostgreSQL en Supabase.")
+        return
+
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -70,7 +76,6 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
     if not u_row and not is_owner:
         st.warning("Tu usuario aún no tiene matrícula activa en el padrón RVOE.")
         return
-
     al_id = u_row[0] if u_row else None
     al_mat = u_row[1] if u_row else "CEI-INSPECTOR-SEP"
     al_curp = u_row[2] if u_row else ""
