@@ -591,4 +591,73 @@ def render_portal_docente_cei(
         except Exception:
             pass
 
- 
+ if __name__ == "__main__":
+    st.set_page_config(
+        page_title="Portal Docente CEI — RVOE & CEI English",
+        page_icon="🎓",
+        layout="wide",
+        initial_sidebar_state="collapsed",
+    )
+    try:
+        from ui_branding_cleaner import ocultar_badges_plataforma_cei
+        ocultar_badges_plataforma_cei()
+    except Exception:
+        pass
+
+    if "doc_portal_user" not in st.session_state:
+        st.session_state["doc_portal_user"] = ""
+        st.session_state["doc_portal_rol"] = ""
+        st.session_state["doc_portal_admin"] = False
+
+    if not st.session_state["doc_portal_user"]:
+        st.markdown("### 🎓 Portal Oficial Docente — Career English Institute (CEI)")
+        st.caption("Acceso exclusivo para Claustro Docente, Dirección Académica y Supervisión SEC Sonora / SEP.")
+        with st.form("form_login_docentes_standalone"):
+            u_in = st.text_input("👤 Usuario Docente / Inspector:")
+            p_in = st.text_input("🔑 Contraseña:", type="password")
+            if st.form_submit_button("🔓 Iniciar Sesión en Portal Docente", type="primary", width="stretch"):
+                conn_l = _open_pg_pd()
+                if not conn_l:
+                    st.error("❌ Sin conexión con PostgreSQL. Verifica los Secrets de `ceidocentes.streamlit.app`.")
+                else:
+                    try:
+                        with conn_l.cursor() as cur:
+                            cur.execute(
+                                """
+                                SELECT usuario, clave_hash, rol
+                                FROM users_padron
+                                WHERE LOWER(TRIM(usuario)) = LOWER(TRIM(%s))
+                                  AND estatus = 'Activo'
+                                  AND (
+                                      LOWER(TRIM(rol)) IN ('teacher', 'docente', 'owner', 'propietario', 'admin', 'administrador')
+                                      OR LOWER(TRIM(usuario)) = 'inspector_sep'
+                                  )
+                                LIMIT 1;
+                                """,
+                                (u_in.strip(),),
+                            )
+                            row_u = cur.fetchone()
+                    finally:
+                        conn_l.close()
+
+                    if row_u and str(row_u[1] or "").strip() == p_in.strip():
+                        rol_ok = str(row_u[2] or "Docente").strip()
+                        st.session_state["doc_portal_user"] = str(row_u[0]).strip()
+                        st.session_state["doc_portal_rol"] = rol_ok
+                        st.session_state["doc_portal_admin"] = rol_ok.lower() in ("owner", "propietario", "admin", "administrador")
+                        st.rerun()
+                    else:
+                        st.error("⚠️ Credenciales incorrectas o usuario sin perfil docente activo.")
+    else:
+        c_top1, c_top2 = st.columns([4, 1])
+        c_top1.caption(f"Sesión activa: **{st.session_state['doc_portal_user']}** ({st.session_state['doc_portal_rol']})")
+        if c_top2.button("🚪 Cerrar Sesión", key="btn_logout_doc_standalone"):
+            st.session_state["doc_portal_user"] = ""
+            st.rerun()
+
+        render_portal_docente_cei(
+            usuario_actual=st.session_state["doc_portal_user"],
+            rol_actual=st.session_state["doc_portal_rol"],
+            es_admin_o_owner=st.session_state["doc_portal_admin"],
+        )
+
