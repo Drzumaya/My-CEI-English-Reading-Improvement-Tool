@@ -243,7 +243,6 @@ def render_planeador_mensual_y_semanal_rvoe(
 
     if tab_mensual is not None:
         with tab_mensual:
-        with tab_mensual:
             c1, c2 = st.columns(2)
             mes_num = c1.selectbox(
                 "Mes del Cuatrimestre (1 a 4):",
