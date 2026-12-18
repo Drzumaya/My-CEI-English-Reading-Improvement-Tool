@@ -243,10 +243,31 @@ def render_planeador_mensual_y_semanal_rvoe(
 
     if tab_mensual is not None:
         with tab_mensual:
+        with tab_mensual:
             c1, c2 = st.columns(2)
-            mes_num = c1.selectbox("Mes del Cuatrimestre (1 a 4):", [1, 2, 3, 4], format_func=lambda x: f"Mes {x} (Semanas {(x-1)*4+1} a {x*4})", key="plan_mes_num")
+            mes_num = c1.selectbox(
+                "Mes del Cuatrimestre (1 a 4):",
+                [1, 2, 3, 4],
+                format_func=lambda x: f"Mes {x} (Semanas {(x-1)*4+1} a {x*4})",
+                key="plan_mes_num",
+            )
             ciclo_c = c2.selectbox("Ciclo Cuatrimestral:", ["2026-2027/C1", "2026-2027/C2", "2026-2027/C3"], key="plan_ciclo_c")
-            tema_eje_mes = st.text_input("Progresiones DGB / Eje Temático del Mes:", placeholder="Ej: Progresiones 1 a 4 — Ecuaciones lineales y modelado matemático aplicado", key="plan_eje_mes")
+
+            progs_mes_sep = _obtener_progresiones_oficiales_dgb(clave_uac, campo_m, mes_num)
+            progs_seleccionadas = st.multiselect(
+                f"📚 Progresiones Oficiales DGB / SEP del Mes {mes_num} (Desplegadas automáticamente):",
+                options=progs_mes_sep,
+                default=progs_mes_sep,
+                key=f"plan_ms_progs_{mat_id}_{mes_num}",
+            )
+            enfasis_doc = st.text_input(
+                "✏️ Énfasis contextual o proyecto local del docente (Opcional):",
+                placeholder="Ej: Aplicar ejercicios a comercios de Agua Prieta o prácticas bilingües de atención ejecutiva",
+                key=f"plan_enf_doc_{mat_id}_{mes_num}",
+            )
+            tema_eje_mes = "\n".join(progs_seleccionadas)
+            if enfasis_doc.strip():
+                tema_eje_mes += f"\nÉnfasis contextual docente: {enfasis_doc.strip()}"
 
             if st.button("🤖 Redactar Planeación Didáctica Mensual MCCEMS con IA", type="secondary", key="btn_ia_plan_mensual"):
                 with st.spinner("Generando Planeación Didáctica oficial MCCEMS (Acuerdo 450 SEP)..."):
@@ -254,14 +275,17 @@ def render_planeador_mensual_y_semanal_rvoe(
                         f"Actúa como experto curricular de la DGB / SEP México (MCCEMS y Acuerdo 450 modalidad en línea). "
                         f"Genera una Planeación Didáctica Mensual (Mes {mes_num} de 4, Semanas {(mes_num-1)*4+1} a {mes_num*4}) para la asignatura "
                         f"'{clave_uac} - {nom_mat}' ({cuat_m}° Cuatrimestre, Campo: {campo_m}, {h_md}h Mediación Docente y {h_ei}h Estudio Independiente). "
-                        f"Enfoque del mes: {tema_eje_mes or 'Progresiones oficiales DGB correspondientes al mes'}. "
+                        f"Progresiones Oficiales DGB seleccionadas:\n{tema_eje_mes}\n"
                         f"Responde ÚNICAMENTE en JSON válido con las claves exactas: "
                         f"progresiones_mes, metas_aprendizaje, transversalidad, estrategia_md, estrategia_ei, instrumentos_evaluacion, bibliografia_apa7."
                     )
                     try:
                         raw_j = _llamar_ia_mccems(prompt_p)
                         raw_j = raw_j.replace("```json", "").replace("```", "").strip()
-                        st.session_state["draft_plan_mccems"] = json.loads(raw_j)
+                        draft_ok = json.loads(raw_j)
+                        if not str(draft_ok.get("progresiones_mes") or "").strip():
+                            draft_ok["progresiones_mes"] = tema_eje_mes
+                        st.session_state["draft_plan_mccems"] = draft_ok
                     except Exception as e_ai:
                         st.error(f"Error al generar con IA: {e_ai}")
 
