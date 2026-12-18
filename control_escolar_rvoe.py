@@ -25,82 +25,57 @@ except Exception:
 
 
 def _open_rvoe_pg():
-    """Reutiliza exactamente la conexión PostgreSQL activa de ceigrammarly.py / legal_terms_manager.py."""
+    import os
     import sys
+    import psycopg
 
-    for mod_name, fn_name in (
-        ("ceigrammarly", "_open_legal_pg_conn"),
-        ("__main__", "_open_legal_pg_conn"),
-        ("legal_terms_manager", "_open_pg_conn"),
-    ):
-        try:
-            mod_obj = sys.modules.get(mod_name)
-            if mod_obj is None and mod_name == "legal_terms_manager":
-                import legal_terms_manager as mod_obj
-            fn_conn = getattr(mod_obj, fn_name, None) if mod_obj else None
+    for mod_name in ("ceigrammarly", "portal_docente", "__main__"):
+        mod_obj = sys.modules.get(mod_name)
+        if not mod_obj:
+            continue
+        for fn_name in ("_open_legal_pg_conn", "_open_pg_pd"):
+            fn_conn = getattr(mod_obj, fn_name, None)
             if callable(fn_conn):
-                c_ok = fn_conn()
-                if c_ok is not None:
-                    return c_ok
+                try:
+                    c = fn_conn()
+                    if c:
+                        return c
+                except Exception:
+                    pass
+
+    def _sec(k_name: str) -> str:
+        if k_name in st.secrets and not isinstance(st.secrets[k_name], dict):
+            return str(st.secrets[k_name]).strip()
+        for _, v in st.secrets.items():
+            if isinstance(v, dict):
+                for sk, sv in v.items():
+                    if str(sk).upper() == k_name.upper():
+                        return str(sv).strip()
+        return str(os.environ.get(k_name) or "").strip()
+
+    pg_host = _sec("PG_HOST") or _sec("DB_HOST")
+    pg_user = _sec("PG_USER") or _sec("DB_USER")
+    pg_pass = _sec("PG_PASSWORD") or _sec("DB_PASSWORD")
+    pg_port = int(_sec("PG_PORT") or _sec("DB_PORT") or 6543)
+    pg_db = _sec("PG_DBNAME") or _sec("DB_NAME") or "postgres"
+    if pg_host and pg_user and pg_pass:
+        for p in ([pg_port, 6543] if pg_port != 6543 else [6543]):
+            try:
+                return psycopg.connect(
+                    host=pg_host, port=p, dbname=pg_db, user=pg_user, password=pg_pass,
+                    sslmode="require", connect_timeout=10, prepare_threshold=None
+                )
+            except Exception:
+                pass
+
+    db_url = _sec("SUPABASE_DB_URL") or _sec("DATABASE_URL") or _sec("POSTGRES_URL")
+    if db_url and db_url.startswith("postgres"):
+        if "sslmode=" not in db_url:
+            db_url += ("&" if "?" in db_url else "?") + "sslmode=require"
+        try:
+            return psycopg.connect(db_url, connect_timeout=10, prepare_threshold=None)
         except Exception:
             pass
-
-    if psycopg is None:
-        return None
-
-    candidatos_url = []
-    candidatos_kwargs = []
-
-    def _scan_secrets_obj(obj):
-        if isinstance(obj, str):
-            s = obj.strip()
-            if s.startswith("postgres://") or s.startswith("postgresql://"):
-                candidatos_url.append(s)
-        elif hasattr(obj, "items"):
-            d_local = {str(k).lower(): v for k, v in obj.items()}
-            if "host" in d_local and ("password" in d_local or "pwd" in d_local):
-                candidatos_kwargs.append({
-                    "host": str(d_local.get("host") or "").strip(),
-                    "port": int(d_local.get("port") or 5432),
-                    "dbname": str(d_local.get("dbname") or d_local.get("database") or "postgres").strip(),
-                    "user": str(d_local.get("user") or d_local.get("username") or "postgres").strip(),
-                    "password": str(d_local.get("password") or d_local.get("pwd") or "").strip(),
-                    "sslmode": str(d_local.get("sslmode") or "require").strip(),
-                    "connect_timeout": 8,
-                })
-            for _, v in obj.items():
-                _scan_secrets_obj(v)
-
-    try:
-        _scan_secrets_obj(st.secrets)
-    except Exception:
-        pass
-
-    for env_k in ("DATABASE_URL", "SUPABASE_DB_URL", "POSTGRES_URL"):
-        env_v = str(os.environ.get(env_k) or "").strip()
-        if env_v.startswith("postgres"):
-            candidatos_url.append(env_v)
-
-    for db_url in dict.fromkeys(candidatos_url):
-        try:
-            conn_str = (
-                db_url
-                if "sslmode=" in db_url
-                else (f"{db_url}&sslmode=require" if "?" in db_url else f"{db_url}?sslmode=require")
-            )
-            return psycopg.connect(conn_str, connect_timeout=8)
-        except Exception:
-            try:
-                return psycopg.connect(db_url, connect_timeout=8)
-            except Exception:
-                continue
-
-    for kw in candidatos_kwargs:
-        try:
-            return psycopg.connect(**kw)
-        except Exception:
-            continue
-
     return None
 
 
