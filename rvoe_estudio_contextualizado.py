@@ -365,10 +365,9 @@ def render_widget_contextualizacion_y_folio(
     tit_l: str,
     lect_txt: str,
 ) -> float:
-    """Renderiza el generador de lección contextualizada + buscador por folio y devuelve puntaje (0.0 o 2.0)."""
-    st.markdown("##### 🌍 Lección Contextualizada a tu Realidad y Archivo por Folio (2.00 / 2.00 pts — 20%)")
+    """Exige las 2 lecciones situadas (Local/Comunitaria + Nacional/Internacional), busca por folio y calcula puntaje (2.00 pts)."""
+    st.markdown("##### 🌍 Lecciones Contextualizadas Obligatorias: Local + Nacional/Internacional (20% = 2.00 pts)")
     with st.container(border=True):
-        # 1. Buscador / Menú desplegable de lecciones previamente generadas por Folio
         conn_l = _open_rvoe_conn()
         historial_ctx = []
         if conn_l:
@@ -384,6 +383,7 @@ def render_widget_contextualizacion_y_folio(
                                 clave_uac TEXT NOT NULL,
                                 nombre_materia TEXT NOT NULL,
                                 leccion_base_id INTEGER,
+                                ambito_situado TEXT DEFAULT 'LOCAL_COMUNITARIO',
                                 criterio_contexto TEXT DEFAULT '',
                                 enfoque_usuario TEXT DEFAULT '',
                                 titulo_leccion TEXT NOT NULL,
@@ -399,11 +399,18 @@ def render_widget_contextualizacion_y_folio(
                         )
                         cur.execute(
                             """
-                            SELECT folio, titulo_leccion, mejor_calificacion, clave_uac
+                            ALTER TABLE rvoe_lecciones_contextualizadas
+                            ADD COLUMN IF NOT EXISTS ambito_situado TEXT DEFAULT 'LOCAL_COMUNITARIO';
+                            """
+                        )
+                        cur.execute(
+                            """
+                            SELECT folio, titulo_leccion, mejor_calificacion, clave_uac,
+                                   COALESCE(ambito_situado, 'LOCAL_COMUNITARIO')
                             FROM rvoe_lecciones_contextualizadas
                             WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s))
                             ORDER BY updated_at DESC
-                            LIMIT 40;
+                            LIMIT 50;
                             """,
                             (usuario_actual.strip(),),
                         )
@@ -413,10 +420,20 @@ def render_widget_contextualizacion_y_folio(
             finally:
                 conn_l.close()
 
+        # Verificar avance de los 2 enfoques obligatorios para esta asignatura
+        tiene_loc = any(h[3] == clave_uac and h[4] == "LOCAL_COMUNITARIO" for h in historial_ctx)
+        tiene_int = any(h[3] == clave_uac and h[4] == "NACIONAL_INTERNACIONAL" for h in historial_ctx)
+        completados_2 = int(tiene_loc) + int(tiene_int)
+
+        c_st1, c_st2 = st.columns(2)
+        c_st1.caption(f"{'✅' if tiene_loc else '⏳'} **1. Enfoque Local / Comunitario**")
+        c_st2.caption(f"{'✅' if tiene_int else '⏳'} **2. Enfoque Nacional / Internacional**")
+
+        # 1. Buscador / Menú desplegable de lecciones previamente generadas por Folio
         if historial_ctx:
             c_bus1, c_bus2 = st.columns([2.2, 1.0])
             opciones_folio = {
-                f"🆔 {h[0]} | {h[3]} — {str(h[1])[:45]} (Mejor Calif: {float(h[2] or 0.0):.1f}/10)": h[0]
+                f"🆔 {h[0]} | {'🏘️ Local' if h[4] == 'LOCAL_COMUNITARIO' else '🌎 Nac/Int'} | {h[3]} — {str(h[1])[:36]} (Mejor: {float(h[2] or 0.0):.1f}/10)": h[0]
                 for h in historial_ctx
             }
             sel_folio_lbl = c_bus1.selectbox(
@@ -429,31 +446,31 @@ def render_widget_contextualizacion_y_folio(
                 st.session_state["rvoe_vista_enfocada"] = "CONTEXTUALIZACION"
                 st.rerun()
 
-        # 2. Generador de nueva lección contextualizada con folio automático
-        c_ctx1, c_ctx2 = st.columns([1.1, 1.6])
+        # 2. Generador de lección contextualizada (Local/Comunitario vs Nacional/Internacional)
+        c_ctx1, c_ctx2 = st.columns([1.2, 1.5])
         criterio_ctx = c_ctx1.selectbox(
-            "Criterio de contextualización:",
+            "Enfoque obligatorio de la lección:",
             [
-                "📍 Geografía / Entorno Local",
-                "💼 Asunto / Área de Interés",
-                "🧩 Problema Real a Resolver",
-                "🚀 Proyecto Específico",
+                "🏘️ 1. Local / Comunitario (Obligatorio)",
+                "🌎 2. Nacional o Internacional (Obligatorio)",
             ],
+            index=0 if not tiene_loc else 1,
             key=f"ctx_mod_crit_{lec_id}",
         )
+        ambito_code = "LOCAL_COMUNITARIO" if "1. Local" in criterio_ctx else "NACIONAL_INTERNACIONAL"
         detalle_ctx = c_ctx2.text_input(
             "Define tu contexto específico:",
-            value="Agua Prieta, Sonora (Frontera Norte)" if "Geografía" in criterio_ctx else "",
-            placeholder="Ej: Comercio fronterizo, logística, finanzas, salud o proyecto sustentable",
+            value="Agua Prieta, Sonora (Comunidad y Frontera Norte)" if ambito_code == "LOCAL_COMUNITARIO" else "México y Comercio Internacional",
             key=f"ctx_mod_det_{lec_id}",
         )
 
         if st.button("✨ Generar Caso Contextualizado a mi Realidad", type="primary", width="stretch", key=f"ctx_mod_btn_gen_{lec_id}"):
             if not detalle_ctx.strip():
-                st.warning("Escribe un lugar, asunto, problema o proyecto para generar tu lección contextualizada.")
+                st.warning("Escribe un contexto específico para generar tu lección.")
             else:
                 ahora_son = datetime.now(ZoneInfo("America/Hermosillo"))
-                folio_nuevo = f"CTX-{clave_uac.replace('-', '')}-{ahora_son.strftime('%Y%m%d')}-{random.randint(1000, 9999)}"
+                tag_amb = "LOC" if ambito_code == "LOCAL_COMUNITARIO" else "INT"
+                folio_nuevo = f"CTX-{tag_amb}-{clave_uac.replace('-', '')}-{ahora_son.strftime('%Y%m%d')}-{random.randint(1000, 9999)}"
                 with st.spinner("Generando lección completa (Introducción, Cuerpo con ejemplos reales y Conclusión)..."):
                     tit_gen, md_gen = _generar_leccion_situada_completa(
                         clave_uac=clave_uac,
@@ -472,14 +489,14 @@ def render_widget_contextualizacion_y_folio(
                                         """
                                         INSERT INTO rvoe_lecciones_contextualizadas (
                                             folio, usuario_estudiante, clave_uac, nombre_materia,
-                                            leccion_base_id, criterio_contexto, enfoque_usuario,
+                                            leccion_base_id, ambito_situado, criterio_contexto, enfoque_usuario,
                                             titulo_leccion, contenido_markdown
                                         )
-                                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
+                                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
                                         """,
                                         (
                                             folio_nuevo, usuario_actual.strip(), clave_uac, nom_mat,
-                                            lec_id, criterio_ctx, detalle_ctx.strip(), tit_gen, md_gen,
+                                            lec_id, ambito_code, criterio_ctx, detalle_ctx.strip(), tit_gen, md_gen,
                                         ),
                                     )
                         finally:
@@ -492,14 +509,13 @@ def render_widget_contextualizacion_y_folio(
                     usuario_actual,
                     rol_actual,
                     "LECCION_CONTEXTUALIZADA_GENERADA",
-                    f"{al_mat} | Folio {folio_nuevo} | {clave_uac} Prog.{num_p}",
+                    f"{al_mat} | Folio {folio_nuevo} ({ambito_code}) | {clave_uac} Prog.{num_p}",
                 )
                 st.rerun()
 
-        tiene_ctx_materia = any(h[3] == clave_uac for h in historial_ctx) or bool(st.session_state.get(f"ctx_out_{lec_id}"))
-        nota_ctx_20 = 2.00 if tiene_ctx_materia else 0.00
+        nota_ctx_20 = round((completados_2 / 2.0) * 2.00, 2)
         st.progress(
-            int((nota_ctx_20 / 2.0) * 100),
-            text=f"Puntaje de Contextualización Situada: {nota_ctx_20:.2f} / 2.00 pts (20%)",
+            int((completados_2 / 2.0) * 100),
+            text=f"Lecciones situadas completadas ({completados_2}/2): {nota_ctx_20:.2f} / 2.00 pts (20%)",
         )
         return nota_ctx_20
