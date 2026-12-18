@@ -93,6 +93,102 @@ def _generar_pdf_planeacion_mensual(plan: dict, materia: dict) -> bytes:
     doc.build(story)
     return buf.getvalue()
 
+CATALOGO_PROGRESIONES_DGB = {
+    "MAT-101": [
+        "Progresión 1: Toma de decisiones mediante conteo, razones, proporciones y porcentajes en contextos reales.",
+        "Progresión 2: Magnitudes variables, constantes y modelado aritmético de fenómenos cotidianos.",
+        "Progresión 3: Variación proporcional directa e inversa aplicada a finanzas personales y comercio.",
+        "Progresión 4: Sucesiones, patrones numéricos y pensamiento variacional básico.",
+        "Progresión 5: Lenguaje algebraico y traducción de problemas reales a expresiones simbólicas.",
+        "Progresión 6: Operaciones con polinomios y simplificación algebraica con sentido.",
+        "Progresión 7: Ecuaciones lineales de una variable y resolución de problemas aplicados.",
+        "Progresión 8: Sistemas de ecuaciones lineales 2x2: métodos gráficos y algebraicos.",
+        "Progresión 9: Desigualdades lineales e interpretación de intervalos de solución.",
+        "Progresión 10: Introducción al plano cartesiano, pendiente y ecuación de la recta.",
+        "Progresión 11: Interpretación de gráficas lineales en economía, física y estadística.",
+        "Progresión 12: Medidas de tendencia central (media, mediana, moda) en conjuntos de datos.",
+        "Progresión 13: Medidas de dispersión (rango, varianza y desviación estándar).",
+        "Progresión 14: Probabilidad clásica, eventos simples y compuestos en la toma de decisiones.",
+        "Progresión 15: Tablas de frecuencia, histogramas y análisis crítico de información estadística.",
+        "Progresión 16: Proyecto integrador de modelado matemático y análisis de datos comunitarios.",
+    ],
+    "CIE-101": [
+        "Progresión 1: La materia: propiedades físicas y químicas, y su relación con la energía cinética.",
+        "Progresión 2: Estados de agregación de la materia y cambios de fase por temperatura y presión.",
+        "Progresión 3: Sustancias puras (elementos y compuestos) frente a mezclas homogéneas y heterogéneas.",
+        "Progresión 4: Métodos físicos de separación de mezclas aplicados a la industria y el ambiente.",
+        "Progresión 5: Estructura atómica: partículas subatómicas, número atómico e isótopos.",
+        "Progresión 6: Organización de la Tabla Periódica y propiedades periódicas de los elementos.",
+        "Progresión 7: Enlaces químicos (iónico, covalente y metálico) y propiedades de los materiales.",
+        "Progresión 8: Nomenclatura química básica de compuestos inorgánicos de uso cotidiano.",
+        "Progresión 9: Reacciones químicas, ecuaciones balanceadas y Ley de Conservación de la Materia.",
+        "Progresión 10: Tipos de reacciones químicas (síntesis, descomposición, sustitución y combustión).",
+        "Progresión 11: Estequiometría básica: concepto de mol y masa molar.",
+        "Progresión 12: Energía en las reacciones químicas: procesos exotérmicos y endotérmicos.",
+        "Progresión 13: Velocidad de reacción y factores que la modifican (temperatura, catalizadores).",
+        "Progresión 14: Ácidos, bases, escala de pH y neutralización en sistemas biológicos e industriales.",
+        "Progresión 15: Impacto ambiental de materiales sintéticos, polímeros y química verde.",
+        "Progresión 16: Proyecto experimental de laboratorio virtual sobre transformación de la materia.",
+    ],
+    "HUM-101": [
+        "Progresión 1: Cuestionamiento filosófico: ¿por qué es importante examinar nuestras creencias y decisiones?",
+        "Progresión 2: Origen y sentido de las humanidades: razón, mito, logos y pensamiento crítico.",
+        "Progresión 3: El cuidado de sí mismo y el autoconocimiento frente a los condicionamientos sociales.",
+        "Progresión 4: Ética, moral y libertad: responsabilidad individual en la vida cotidiana.",
+        "Progresión 5: Argumentación racional: estructura de premisas, conclusiones y validez lógica.",
+        "Progresión 6: Detección de falacias argumentativas y sesgos cognitivos en medios digitales.",
+        "Progresión 7: Dignidad humana, derechos fundamentales y justicia social.",
+        "Progresión 8: Alteridad y empatía: convivencia democrática e interculturalidad.",
+        "Progresión 9: Poder, autoridad y legitimidad en las instituciones sociales.",
+        "Progresión 10: Trabajo, alienación y realización humana en la sociedad contemporánea.",
+        "Progresión 11: Ciencia, tecnología y dilemas bioéticos / inteligencia artificial.",
+        "Progresión 12: Relación ser humano–naturaleza: ética ambiental y sustentabilidad.",
+        "Progresión 13: Estética, arte y sensibilidad como formas de comprensión de la realidad.",
+        "Progresión 14: Construcción de proyecto de vida y ciudadanía activa.",
+        "Progresión 15: Diálogo deliberativo y resolución pacífica de conflictos comunitarios.",
+        "Progresión 16: Ensayo argumentativo integrador sobre un dilema ético actual.",
+    ],
+    "ING-101": [
+        "Progression 1: Verb To Be, Personal Pronouns, and Formal Workplace Introductions.",
+        "Progression 2: Possessive Adjectives, Articles (a/an/the), and Office/Academic Vocabulary.",
+        "Progression 3: Present Simple (Affirmative/Negative) for Daily & Professional Routines.",
+        "Progression 4: Present Simple Questions (Wh- words) and Scheduling Meetings.",
+        "Progression 5: Adverbs of Frequency and Time Expressions in Workplace Communication.",
+        "Progression 6: There is / There are and Prepositions of Place for Facilities & Logistics.",
+        "Progression 7: Countable and Uncountable Nouns (some, any, much, many) in Inventory & Budgets.",
+        "Progression 8: Modal Verb Can / Can't for Skills, Abilities, and Permissions.",
+        "Progression 9: Present Continuous for Ongoing Actions and Project Status Updates.",
+        "Progression 10: Contrast between Present Simple and Present Continuous in Business Contexts.",
+        "Progression 11: Imperatives and Polite Requests (Could you / Would you) in Customer Service.",
+        "Progression 12: Object Pronouns and Functional Dialogues on the Phone / Video Calls.",
+        "Progression 13: Comparatives and Superlatives for Product & Service Evaluation.",
+        "Progression 14: Past Simple of Verb To Be (was/were) and Past Time Markers.",
+        "Progression 15: Past Simple Regular and Irregular Verbs for Reporting Past Events.",
+        "Progression 16: Integrated Bilingual Presentation: Professional Profile & Workplace Simulation.",
+    ],
+}
+
+def _obtener_progresiones_oficiales_dgb(clave_uac: str, campo_disciplinar: str, mes_num: int) -> list[str]:
+    """Devuelve exactamente las 4 progresiones oficiales SEP/DGB del mes seleccionado (1 a 4)."""
+    c_clean = str(clave_uac or "").strip().upper()
+    lista_16 = CATALOGO_PROGRESIONES_DGB.get(c_clean)
+
+    if not lista_16:
+        campo_low = str(campo_disciplinar or "").lower()
+        if "matem" in campo_low:
+            lista_16 = CATALOGO_PROGRESIONES_DGB["MAT-101"]
+        elif "ciencia" in campo_low or "quím" in campo_low or "fís" in campo_low:
+            lista_16 = CATALOGO_PROGRESIONES_DGB["CIE-101"]
+        elif "ingl" in campo_low or "laboral" in campo_low:
+            lista_16 = CATALOGO_PROGRESIONES_DGB["ING-101"]
+        else:
+            lista_16 = CATALOGO_PROGRESIONES_DGB["HUM-101"]
+
+    idx_ini = max(0, (int(mes_num) - 1) * 4)
+    return lista_16[idx_ini : idx_ini + 4]
+
+
+
 def render_planeador_mensual_y_semanal_rvoe(
     usuario_actual: str,
     nombre_docente: str = "",
@@ -194,13 +290,21 @@ def render_planeador_mensual_y_semanal_rvoe(
                     conn.close()
 
             src_p = st.session_state.get("draft_plan_mccems") or plan_db
+            progs_default_sep = "\n".join(_obtener_progresiones_oficiales_dgb(clave_uac, campo_m, mes_sel))
+            val_prog_inicial = str(src_p.get("progresiones_mes") or "").strip() or progs_default_sep
+            val_eval_inicial = str(src_p.get("instrumentos_evaluacion") or "").strip() or (
+                "Rúbrica Oficial CEI/SEP (10.0 pts): Visualización de Video (10%), Contextualización Situada (20%), "
+                "Entregable de Progresión y Simulador PhET (30%), y Defensa Guiada por Docente en ZUMI con cámara ≥80% "
+                "sobre 2 Lecciones Situadas [Local/Comunitaria + Nacional/Internacional] (40%)."
+            )
+
             with st.form("form_guardar_planeacion_mccems"):
-                f_prog = st.text_area("1. Progresiones de Aprendizaje (4 Semanas):", value=str(src_p.get("progresiones_mes") or ""), height=95)
+                f_prog = st.text_area("1. Progresiones Oficiales DGB / SEP (4 Semanas):", value=val_prog_inicial, height=115)
                 f_meta = st.text_area("2. Metas de Aprendizaje DGB:", value=str(src_p.get("metas_aprendizaje") or ""), height=75)
                 f_tran = st.text_input("3. Transversalidad (Conexión con Comunicación/Inglés/Otras áreas):", value=str(src_p.get("transversalidad") or ""))
-                f_md = st.text_area("4. Estrategia Mediación Docente (Horas MD — ZUMI y Retroalimentación):", value=str(src_p.get("estrategia_md") or ""), height=75)
+                f_md = st.text_area("4. Estrategia Mediación Docente (Horas MD — ZUMI con cámara activa y Retroalimentación):", value=str(src_p.get("estrategia_md") or ""), height=75)
                 f_ei = st.text_area("5. Estrategia Estudio Independiente (Horas EI — Plataforma, PhET, Entregables):", value=str(src_p.get("estrategia_ei") or ""), height=75)
-                f_eval = st.text_area("6. Instrumentos de Evaluación (Rúbricas y Examen Estandarizado):", value=str(src_p.get("instrumentos_evaluacion") or ""), height=70)
+                f_eval = st.text_area("6. Instrumentos de Evaluación (Rúbricas y Defensa Guiada por Docente):", value=val_eval_inicial, height=80)
                 f_apa = st.text_area("7. Bibliografía Oficial (Formato APA 7):", value=str(src_p.get("bibliografia_apa7") or ""), height=65)
 
                 if st.form_submit_button("💾 Guardar Planeación Mensual y Generar PDF SEC/SEP", type="primary"):
