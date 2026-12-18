@@ -233,7 +233,9 @@ def render_portal_docente_cei(
         conn.commit()
 
         doc_objetivo = str(usuario_actual or "").strip()
-        if es_admin_o_owner:
+        es_inspector_sep = (doc_objetivo.lower() == "inspector_sep")
+
+        if es_admin_o_owner and not es_inspector_sep:
             with conn.cursor() as cur:
                 cur.execute("SELECT usuario_login FROM teacher_profiles ORDER BY nombre ASC;")
                 lista_docs = [str(r[0]).strip() for r in cur.fetchall() if r and r[0]]
@@ -243,6 +245,7 @@ def render_portal_docente_cei(
                     lista_docs,
                     key="sel_docente_portal_admin"
                 )
+
 
         # Alerta automática a los 15 minutos de clase + Módulo de Pase de Lista
         try:
@@ -352,7 +355,6 @@ def render_portal_docente_cei(
             "🏛️ Revisión Evidencias y Actas RVOE (SEC/SEP)",
             "💰 Comisiones, Pagos y Bóveda Legal/Fiscal"
         ])
-
 
 
         with tab_acad:
