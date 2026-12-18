@@ -757,92 +757,101 @@ def render_rvoe_campus_alumno(usuario_actual: str, rol_actual: str = "Alumno", i
                                     st.success(f"✅ Entrega registrada (Video: **{nota_video_10:.2f}/1.00** + Contexto: **{nota_ctx_20:.2f}/2.00**).")
 
     with tab_examen:
-        st.warning("🔒 **Módulo de Evaluación Sumativa Oficial (Acuerdo 450 SEP):** Al iniciar el examen se bloquea el traductor, pronunciación asistida y copiar/pegar, y se registra tu validación facial y tiempo de sesión.")
+        st.markdown("#### 🎯 Evaluación Sumativa Guiada por el Docente y Defensa ZUMI (40% = 4.00 pts)")
+        st.caption(
+            "Acuerdo 450 SEP: El docente titular evalúa tu dominio mediante tus **2 Lecciones Situadas (`Local` + `Nacional/Internacional`)** "
+            "y el interrogatorio en vivo en **ZUMI** (requiere **`≥ 80%` de cámara activa** en el horario oficial de la materia)."
+        )
+
         if not materias:
             st.info("No hay materias disponibles para evaluación.")
         else:
             mapa_ex = {f"{m[3]}° Cuat. | {m[1]} — {m[2]}": m for m in materias}
-            c_ex1, c_ex2 = st.columns([2, 1])
-            sel_ex_m = c_ex1.selectbox("Materia a evaluar:", list(mapa_ex.keys()), key="rvoe_ex_mat")
-            tipo_ev = c_ex2.selectbox("Tipo de Evaluación:", ["PARCIAL_1", "PARCIAL_2", "FINAL"], key="rvoe_ex_tipo")
+            sel_ex_m = st.selectbox("Selecciona Asignatura (UAC) a auditar para Evaluación Sumativa (40%):", list(mapa_ex.keys()), key="rvoe_ex_mat")
             ex_mat_id, ex_clave, ex_nom, _, _, _, _ = mapa_ex[sel_ex_m]
 
-            exam_active_key = f"rvoe_exam_active_{ex_mat_id}_{tipo_ev}"
-            exam_start_key = f"rvoe_exam_start_{ex_mat_id}_{tipo_ev}"
+            conn_chk = _open_rvoe_conn()
+            loc_info, int_info = None, None
+            min_cam_ex = 0.0
+            if conn_chk:
+                try:
+                    with conn_chk.cursor() as cur:
+                        cur.execute("SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'rvoe_lecciones_contextualizadas');")
+                        if bool(cur.fetchone()[0]):
+                            cur.execute(
+                                """
+                                SELECT folio, titulo_leccion, COALESCE(mejor_calificacion, 0.0),
+                                       COALESCE(ambito_situado, 'LOCAL_COMUNITARIO')
+                                FROM rvoe_lecciones_contextualizadas
+                                WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s))
+                                  AND clave_uac = %s
+                                ORDER BY mejor_calificacion DESC, updated_at DESC;
+                                """,
+                                (usuario_actual.strip(), ex_clave),
+                            )
+                            for r_c in cur.fetchall():
+                                if r_c[3] == "LOCAL_COMUNITARIO" and not loc_info:
+                                    loc_info = r_c
+                                elif r_c[3] == "NACIONAL_INTERNACIONAL" and not int_info:
+                                    int_info = r_c
 
-            if not st.session_state.get(exam_active_key, False):
-                if st.checkbox("📸 Activar cámara para validación de identidad SEP", key=f"chk_cam_sep_{ex_mat_id}_{tipo_ev}"):
-                    foto_id = st.camera_input("Captura de Validación de Identidad previa al examen SEP", key=f"cam_sep_{ex_mat_id}_{tipo_ev}")
-                    if foto_id is not None:
-                        if st.button("🚀 Iniciar Examen Oficial con Candados SEP (45 min)", type="primary", key=f"btn_start_ex_{ex_mat_id}_{tipo_ev}"):
-                            st.session_state[exam_active_key] = True
-                            st.session_state[exam_start_key] = time.time()
-                            registrar_auditoria_rvoe(usuario_actual, rol_actual, "INICIO_EXAMEN_OFICIAL", f"{al_mat} | {ex_clave} ({tipo_ev}) | Identidad webcam verificada")
-                            st.rerun()
+                        cur.execute("SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'rvoe_asistencia_zumi_minutos');")
+                        if bool(cur.fetchone()[0]):
+                            cur.execute(
+                                """
+                                SELECT COALESCE(SUM(minutos_camara_activa), 0.0)
+                                FROM rvoe_asistencia_zumi_minutos
+                                WHERE LOWER(TRIM(usuario_estudiante)) = LOWER(TRIM(%s));
+                                """,
+                                (usuario_actual.strip(),),
+                            )
+                            min_cam_ex = float(cur.fetchone()[0] or 0.0)
+                except Exception:
+                    pass
+                finally:
+                    conn_chk.close()
 
-            else:
-                _aplicar_candados_sep_js()
-                transcurrido = int(time.time() - float(st.session_state.get(exam_start_key, time.time())))
-                restante = max(0, 2700 - transcurrido)
-                mins, secs = divmod(restante, 60)
-                st.error(f"🛡️ **EXAMEN EN CURSO — CANDADOS SEP ACTIVOS** | ⏱️ Tiempo restante: **{mins:02d}:{secs:02d} min**")
+            nota_loc = float(loc_info[2]) if loc_info else 0.0
+            nota_int = float(int_info[2]) if int_info else 0.0
+            pct_cam_zumi = min(100.0, (min_cam_ex / 180.0) * 100.0)
+            pts_lecciones_20 = round(((nota_loc + nota_int) / 20.0) * 2.00, 2)
 
-                conn = _open_rvoe_conn()
-                with conn.cursor() as cur:
-                    cur.execute(
-                        """
-                        SELECT id, pregunta, opcion_a, opcion_b, opcion_c, opcion_d, respuesta_correcta
-                        FROM rvoe_bancos_preguntas
-                        WHERE materia_id = %s AND tipo_evaluacion = %s
-                        ORDER BY id ASC;
-                        """,
-                        (ex_mat_id, tipo_ev),
-                    )
-                    reactivos = cur.fetchall()
-                conn.close()
+            k1, k2, k3 = st.columns(3)
+            k1.metric(
+                "🏘️ 1. Lección Local/Comunitaria",
+                f"{nota_loc:.1f} / 10.0" if loc_info else "Pendiente",
+                f"Folio: {loc_info[0]}" if loc_info else "Generar en Modo Estudio",
+            )
+            k2.metric(
+                "🌎 2. Lección Nacional/Int.",
+                f"{nota_int:.1f} / 10.0" if int_info else "Pendiente",
+                f"Folio: {int_info[0]}" if int_info else "Generar en Modo Estudio",
+            )
+            k3.metric(
+                "📷 3. Cámara Activa ZUMI (≥80%)",
+                f"{pct_cam_zumi:.0f}%",
+                f"{min_cam_ex:.0f} min acreditados",
+            )
 
-                if not reactivos:
-                    st.info(f"Aún no hay reactivos cargados para **{ex_clave} ({tipo_ev})**. El docente debe cargarlos en el banco oficial.")
-                    if st.button("Cerrar Vista de Examen", key=f"btn_cancel_ex_{ex_mat_id}_{tipo_ev}"):
-                        st.session_state[exam_active_key] = False
+            with st.container(border=True):
+                st.markdown(
+                    f"**📊 Avance Acumulado del Bloque Sumativo (40% = 4.00 pts):**\n"
+                    f"- **Aporte de tus 2 Lecciones Situadas (hasta 2.00 pts):** **`{pts_lecciones_20:.2f} / 2.00 pts`**\n"
+                    f"- **Defensa Oral / Interrogatorio Guiado por el Docente en ZUMI (hasta 2.00 pts):** "
+                    f"{'🟢 **Habilitado para evaluación docente**' if (loc_info and int_info and pct_cam_zumi >= 80.0) else '🟡 **Completa ambas lecciones y ≥80% de cámara en ZUMI**'}"
+                )
+
+                c_op1, c_op2 = st.columns(2)
+                if loc_info:
+                    if c_op1.button(f"📂 Revisar Lección Local ({loc_info[0]})", key=f"btn_rev_loc_{ex_clave}", width="stretch"):
+                        st.session_state["rvoe_ctx_folio_activo"] = loc_info[0]
+                        st.session_state["rvoe_vista_enfocada"] = "CONTEXTUALIZACION"
                         st.rerun()
-                else:
-                    with st.form(f"form_exam_sep_{ex_mat_id}_{tipo_ev}"):
-                        respuestas_al = {}
-                        for idx_q, q in enumerate(reactivos, start=1):
-                            q_id, q_txt, op_a, op_b, op_c, op_d, resp_ok = q
-                            st.markdown(f"**{idx_q}. {q_txt}**")
-                            opciones = [f"A) {op_a}", f"B) {op_b}", f"C) {op_c}", f"D) {op_d}"]
-                            sel_op = st.radio("Selecciona respuesta:", opciones, index=None, key=f"q_sep_{q_id}")
-                            respuestas_al[q_id] = (sel_op[0] if sel_op else "", resp_ok)
-
-                        if st.form_submit_button("🔏 Finalizar y Asentar Examen Oficial", type="primary"):
-                            aciertos = sum(1 for v in respuestas_al.values() if v[0] == v[1])
-                            total_q = len(reactivos)
-                            calif_sep = round(max(5.0, (aciertos / total_q) * 10.0), 1)
-                            estatus_final = "ACREDITADO" if calif_sep >= 6.0 else "NO ACREDITADO"
-                            folio_ex = f"EX-{ex_clave}-{datetime.now(ZoneInfo('America/Hermosillo')).strftime('%Y%m%d%H%M')}"
-
-                            if al_id is not None:
-                                conn = _open_rvoe_conn()
-                                with conn:
-                                    with conn.cursor() as cur:
-                                        cur.execute(
-                                            """
-                                            INSERT INTO cei_rvoe_actas (
-                                                folio_acta, acuerdo_rvoe, ciclo_escolar, asignatura_modulo,
-                                                docente_titular, usuario_estudiante, matricula_oficial,
-                                                nombre_estudiante, curp_estudiante, calificacion_num, resultado, emitido_por
-                                            )
-                                            VALUES (%s, 'RVOE-PREPA-SEC-SON-2026', '2026-2027/C1', %s, 'Evaluación Estandarizada SEP', %s, %s, %s, %s, %s, %s, 'Sistema Examen SEP');
-                                            """,
-                                            (folio_ex, f"{ex_clave} - {ex_nom} ({tipo_ev})", usuario_actual, al_mat, usuario_actual, al_curp, calif_sep, estatus_final),
-                                        )
-                                conn.close()
-
-                            st.session_state[exam_active_key] = False
-                            registrar_auditoria_rvoe(usuario_actual, rol_actual, "EXAMEN_OFICIAL_FINALIZADO", f"{al_mat} | {ex_clave} ({tipo_ev}) | {aciertos}/{total_q} = {calif_sep:.1f} ({estatus_final})")
-                            st.success(f"🎓 Examen finalizado: **{aciertos}/{total_q} aciertos** → Calificación Oficial SEP: **{calif_sep:.1f}** (**{estatus_final}**).")
+                if int_info:
+                    if c_op2.button(f"📂 Revisar Lección Nac./Int. ({int_info[0]})", key=f"btn_rev_int_{ex_clave}", width="stretch"):
+                        st.session_state["rvoe_ctx_folio_activo"] = int_info[0]
+                        st.session_state["rvoe_vista_enfocada"] = "CONTEXTUALIZACION"
+                        st.rerun()
 
     with tab_mi_exp:
         st.markdown("#### 📂 Historial Oficial de Actas y Bitácora Auditada (SEC Sonora / SEP)")
