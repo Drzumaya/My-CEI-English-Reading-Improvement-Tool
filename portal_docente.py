@@ -591,7 +591,8 @@ def render_portal_docente_cei(
         except Exception:
             pass
 
- if __name__ == "__main__":
+
+if __name__ == "__main__":
     st.set_page_config(
         page_title="Portal Docente CEI — RVOE & CEI English",
         page_icon="🎓",
