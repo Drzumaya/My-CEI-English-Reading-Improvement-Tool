@@ -227,6 +227,8 @@ def render_portal_docente_cei(
     if not conn:
         st.error("❌ Sin conexión con la base de datos institucional.")
         return
+    conn.autocommit = True
+
 
     try:
         asegurar_tablas_portal_docente(conn)
