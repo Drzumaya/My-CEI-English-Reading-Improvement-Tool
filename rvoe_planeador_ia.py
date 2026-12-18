@@ -313,7 +313,7 @@ def render_planeador_mensual_y_semanal_rvoe(
                     conn.close()
 
             src_p = st.session_state.get("draft_plan_mccems") or plan_db
-            progs_default_sep = "\n".join(_obtener_progresiones_oficiales_dgb(clave_uac, campo_m, mes_sel))
+            progs_default_sep = "\n".join(_obtener_progresiones_oficiales_dgb(clave_uac, campo_m, mes_num))
             val_prog_inicial = str(src_p.get("progresiones_mes") or "").strip() or progs_default_sep
             val_eval_inicial = str(src_p.get("instrumentos_evaluacion") or "").strip() or (
                 "Rúbrica Oficial CEI/SEP (10.0 pts): Visualización de Video (10%), Contextualización Situada (20%), "
