@@ -24,17 +24,42 @@ except Exception:
     def registrar_auditoria_rvoe(usuario: str, rol: str, accion: str, detalle: str = ""):
         pass
 
-def _llamar_ia_mccems(prompt_txt: str) -> str:
-    api_key = str(st.secrets.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY") or "").strip()
+def _llamar_ia_mccems(prompt: str) -> str:
+    import os
+    api_key = ""
+    for k_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        if k_name in st.secrets and not isinstance(st.secrets[k_name], dict):
+            api_key = str(st.secrets[k_name]).strip()
+            if api_key:
+                break
+        for _, sec in st.secrets.items():
+            if isinstance(sec, dict):
+                for sk, sv in sec.items():
+                    if str(sk).upper() == k_name and str(sv or "").strip():
+                        api_key = str(sv).strip()
+                        break
+        if not api_key:
+            api_key = str(os.environ.get(k_name) or "").strip()
+        if api_key:
+            break
+
     if not api_key:
         raise RuntimeError("Falta GEMINI_API_KEY en Secrets.")
+
     from google import genai
     client = genai.Client(api_key=api_key)
-    resp = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=prompt_txt,
-    )
-    return str(getattr(resp, "text", "") or "").strip()
+    last_err = None
+    for mod in ("gemini-3.5-flash-lite", "gemini-2.0-flash"):
+        try:
+            resp = client.models.generate_content(model=mod, contents=prompt)
+            txt = str(getattr(resp, "text", "") or "").strip()
+            if txt:
+                return txt
+        except Exception as e_m:
+            last_err = e_m
+            continue
+    raise RuntimeError(f"No se pudo conectar con Gemini: {last_err}")
+
 
 def _generar_pdf_planeacion_mensual(plan: dict, materia: dict) -> bytes:
     buf = io.BytesIO()
@@ -189,261 +214,105 @@ def _obtener_progresiones_oficiales_dgb(clave_uac: str, campo_disciplinar: str, 
 
 
 
-def render_planeador_mensual_y_semanal_rvoe(
-    usuario_actual: str,
-    nombre_docente: str = "",
-    cedula_docente: str = "",
-    rol_actual: str = "Docente",
-    es_docente: bool = True,
-):
-    st.markdown("### 📅 Planeación Didáctica Mensual MCCEMS y Generador IA de Lecciones Semanales")
-    st.caption("Alineado al Acuerdo 450 SEC/SEP (Plan Cuatrimestral 2 Años = 6 Cuatrimestres • 16 Semanas por Cuatrimestre).")
+    # Filtrar únicamente las materias asignadas al docente (o todas si es Inspector/Admin sin filtro)
+    conn_m = _open_rvoe_pg()
+    materias = []
+    if conn_m:
+        try:
+            with conn_m.cursor() as cur:
+                cur.execute("SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'rvoe_docente_asignaciones');")
+                tiene_tabla_asig = bool(cur.fetchone()[0])
+                if tiene_tabla_asig and usuario_actual.strip().lower() != "inspector_sep":
+                    cur.execute(
+                        """
+                        SELECT m.id, m.clave_uac, m.nombre_materia, m.cuatrimestre, m.campo_disciplinar,
+                               m.tipo_entregable, m.creditos, COALESCE(m.horas_md, 16), COALESCE(m.horas_ei, 48)
+                        FROM rvoe_materias m
+                        JOIN rvoe_docente_asignaciones a ON a.materia_id = m.id
+                        WHERE m.activa = TRUE AND a.activa = TRUE
+                          AND LOWER(TRIM(a.usuario_docente)) = LOWER(TRIM(%s))
+                        ORDER BY m.cuatrimestre ASC, m.clave_uac ASC;
+                        """,
+                        (usuario_actual.strip(),),
+                    )
+                    materias = cur.fetchall()
 
-    conn = _open_rvoe_pg()
-    if not conn:
-        st.warning("⚠️ Sin conexión activa con PostgreSQL.")
-        return
-
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, clave_uac, nombre_materia, cuatrimestre, campo_disciplinar,
-                       tipo_entregable, creditos, COALESCE(horas_md, 16), COALESCE(horas_ei, 48)
-                FROM rvoe_materias
-                WHERE activa = TRUE
-                ORDER BY cuatrimestre ASC, clave_uac ASC;
-                """
-            )
-            materias = cur.fetchall()
-    finally:
-        conn.close()
+                if not materias:
+                    cur.execute(
+                        """
+                        SELECT id, clave_uac, nombre_materia, cuatrimestre, campo_disciplinar,
+                               tipo_entregable, creditos, COALESCE(horas_md, 16), COALESCE(horas_ei, 48)
+                        FROM rvoe_materias
+                        WHERE activa = TRUE
+                        ORDER BY cuatrimestre ASC, clave_uac ASC;
+                        """
+                    )
+                    materias = cur.fetchall()
+        finally:
+            conn_m.close()
 
     if not materias:
-        st.info("ℹ️ Control Escolar aún no ha dado de alta asignaturas en `rvoe_materias`. Impórtalas vía CSV en **Control Escolar RVOE**.")
+        st.info("ℹ️ Aún no hay materias asignadas. Actívalas en la pestaña **1. Cédula Profesional y Carga de Materias**.")
         return
 
-    mapa_mat = {f"{m[3]}° Cuat. | {m[1]} — {m[2]} ({m[4]})": m for m in materias}
-    sel_m_lbl = st.selectbox("📘 Selecciona Unidad de Aprendizaje Curricular (Materia):", list(mapa_mat.keys()), key=f"plan_sel_mat_{es_docente}")
+    mapa_mat = {f"{m[3]}° Periodo | {m[1]} — {m[2]} ({m[4]})": m for m in materias}
+    c_sel1, c_sel2 = st.columns([2.4, 1.0])
+    sel_m_lbl = c_sel1.selectbox("📘 Tu Carga de Materias Asignadas:", list(mapa_mat.keys()), key=f"plan_sel_mat_{es_docente}")
+    if c_sel2.button("📂 Abrir Materia", type="primary", width="stretch", key="btn_abrir_materia_plan"):
+        st.session_state["rvoe_materia_abierta_id"] = mapa_mat[sel_m_lbl][0]
+
     mat_id, clave_uac, nom_mat, cuat_m, campo_m, tipo_ent, cred_m, h_md, h_ei = mapa_mat[sel_m_lbl]
-    mat_dict = {
-        "id": mat_id, "clave_uac": clave_uac, "nombre_materia": nom_mat, "cuatrimestre": cuat_m,
-        "campo_disciplinar": campo_m, "tipo_entregable": tipo_ent, "creditos": cred_m,
-        "horas_md": h_md, "horas_ei": h_ei,
-    }
+    if st.session_state.get("rvoe_materia_abierta_id") != mat_id:
+        st.info("👆 Selecciona una de tus materias asignadas y pulsa **📂 Abrir Materia** para desplegar sus **Progresiones Oficiales DGB/SEP**, su **Planeación Semanal** y su **Master Class**.")
+        return
 
-    if es_docente:
-        tab_mensual, tab_semanal = st.tabs([
-            "🗓️ 1. Planeación Didáctica Mensual Docente (PDF SEC/SEP)",
-            "✨ 2. Generador IA de Lección Semanal por Materia (Semanas 1–16)",
-        ])
-    else:
-        tab_mensual = None
-        tab_semanal = st.container()
+    # Una vez abierta la materia, desplegar las 16 Progresiones Oficiales DGB/SEP
+    todas_progs_16 = []
+    for mes_i in (1, 2, 3, 4):
+        todas_progs_16.extend(_obtener_progresiones_oficiales_dgb(clave_uac, campo_m, mes_i))
 
-    if tab_mensual is not None:
-        with tab_mensual:
-            c1, c2 = st.columns(2)
-            mes_num = c1.selectbox(
-                "Mes del Cuatrimestre (1 a 4):",
-                [1, 2, 3, 4],
-                format_func=lambda x: f"Mes {x} (Semanas {(x-1)*4+1} a {x*4})",
-                key="plan_mes_num",
+    st.success(f"📖 **Materia Abierta:** `{clave_uac}` — **{nom_mat}** ({cuat_m}° Periodo • {campo_m})")
+    prog_elegida = st.selectbox(
+        "🎯 Selecciona la Progresión Oficial DGB / SEP a impartir:",
+        options=todas_progs_16,
+        key=f"sel_prog_masterclass_{mat_id}",
+    )
+    num_prog_sel = todas_progs_16.index(prog_elegida) + 1
+    enfasis_local = st.text_input(
+        "🌍 Contexto o enfoque aplicado para esta sesión (Opcional):",
+        value="Agua Prieta, Sonora y entorno productivo fronterizo",
+        key=f"enf_mc_{mat_id}_{num_prog_sel}",
+    )
+
+    if st.button("🚀 Generar Planeación Semanal + Master Class Guía del Docente", type="primary", width="stretch", key=f"btn_gen_mc_{mat_id}_{num_prog_sel}"):
+        with st.spinner("Diseñando Planeación Semanal MCCEMS y Master Class magistral..."):
+            prompt_dual = (
+                f"Eres un Arquitecto Curricular de la SEP México (MCCEMS / Acuerdo 450) y Formador de Docentes de Élite.\n"
+                f"Asignatura: {clave_uac} — {nom_mat} ({cuat_m}° Periodo, Campo: {campo_m})\n"
+                f"Semana {num_prog_sel} de 16 | {prog_elegida}\n"
+                f"Contexto aplicado: {enfasis_local}\n\n"
+                f"Responde ÚNICAMENTE en JSON válido con dos claves exactas:\n"
+                f"1. 'planeacion_semanal': Texto estructurado en Markdown con: Meta de Aprendizaje DGB, Transversalidad, "
+                f"Secuencia Didáctica (Apertura 15 min, Desarrollo 50 min, Cierre 25 min), Estrategia Mediación Docente ZUMI (20% horas), "
+                f"Estrategia Estudio Independiente (80% horas) e Instrumento de Evaluación (Rúbrica SEP 5.0–10.0).\n"
+                f"2. 'master_class': Guion magistral completo para el docente con: Gancho inicial (Hook), Explicación conceptual profunda, "
+                f"2 Ejemplos prácticos reales resueltos paso a paso en pizarrón/ZUMI, 4 Preguntas detonadoras de pensamiento crítico "
+                f"para evaluar la defensa oral del estudiante y Errores/sesgos frecuentes a corregir."
             )
-            ciclo_c = c2.selectbox("Ciclo Cuatrimestral:", ["2026-2027/C1", "2026-2027/C2", "2026-2027/C3"], key="plan_ciclo_c")
+            try:
+                raw_dual = _llamar_ia_mccems(prompt_dual).replace("```json", "").replace("```", "").strip()
+                st.session_state[f"mc_pack_{mat_id}_{num_prog_sel}"] = json.loads(raw_dual)
+            except Exception as e_mc:
+                st.error(f"Error al generar con IA: {e_mc}")
 
-            progs_mes_sep = _obtener_progresiones_oficiales_dgb(clave_uac, campo_m, mes_num)
-            progs_seleccionadas = st.multiselect(
-                f"📚 Progresiones Oficiales DGB / SEP del Mes {mes_num} (Desplegadas automáticamente):",
-                options=progs_mes_sep,
-                default=progs_mes_sep,
-                key=f"plan_ms_progs_{mat_id}_{mes_num}",
-            )
-            enfasis_doc = st.text_input(
-                "✏️ Énfasis contextual o proyecto local del docente (Opcional):",
-                placeholder="Ej: Aplicar ejercicios a comercios de Agua Prieta o prácticas bilingües de atención ejecutiva",
-                key=f"plan_enf_doc_{mat_id}_{mes_num}",
-            )
-            tema_eje_mes = "\n".join(progs_seleccionadas)
-            if enfasis_doc.strip():
-                tema_eje_mes += f"\nÉnfasis contextual docente: {enfasis_doc.strip()}"
-
-            if st.button("🤖 Redactar Planeación Didáctica Mensual MCCEMS con IA", type="secondary", key="btn_ia_plan_mensual"):
-                with st.spinner("Generando Planeación Didáctica oficial MCCEMS (Acuerdo 450 SEP)..."):
-                    prompt_p = (
-                        f"Actúa como experto curricular de la DGB / SEP México (MCCEMS y Acuerdo 450 modalidad en línea). "
-                        f"Genera una Planeación Didáctica Mensual (Mes {mes_num} de 4, Semanas {(mes_num-1)*4+1} a {mes_num*4}) para la asignatura "
-                        f"'{clave_uac} - {nom_mat}' ({cuat_m}° Cuatrimestre, Campo: {campo_m}, {h_md}h Mediación Docente y {h_ei}h Estudio Independiente). "
-                        f"Progresiones Oficiales DGB seleccionadas:\n{tema_eje_mes}\n"
-                        f"Responde ÚNICAMENTE en JSON válido con las claves exactas: "
-                        f"progresiones_mes, metas_aprendizaje, transversalidad, estrategia_md, estrategia_ei, instrumentos_evaluacion, bibliografia_apa7."
-                    )
-                    try:
-                        raw_j = _llamar_ia_mccems(prompt_p)
-                        raw_j = raw_j.replace("```json", "").replace("```", "").strip()
-                        draft_ok = json.loads(raw_j)
-                        if not str(draft_ok.get("progresiones_mes") or "").strip():
-                            draft_ok["progresiones_mes"] = tema_eje_mes
-                        st.session_state["draft_plan_mccems"] = draft_ok
-                    except Exception as e_ai:
-                        st.error(f"Error al generar con IA: {e_ai}")
-
-            conn = _open_rvoe_pg()
-            plan_db = {}
-            if conn:
-                try:
-                    with conn.cursor() as cur:
-                        cur.execute(
-                            """
-                            SELECT progresiones_mes, metas_aprendizaje, transversalidad, estrategia_md,
-                                   estrategia_ei, instrumentos_evaluacion, bibliografia_apa7, docente_autor, cedula_docente
-                            FROM rvoe_planeaciones_mensuales
-                            WHERE materia_id = %s AND mes_numero = %s AND ciclo_cuatrimestral = %s
-                            LIMIT 1;
-                            """,
-                            (mat_id, mes_num, ciclo_c),
-                        )
-                        r_p = cur.fetchone()
-                        if r_p:
-                            plan_db = dict(zip([
-                                "progresiones_mes", "metas_aprendizaje", "transversalidad", "estrategia_md",
-                                "estrategia_ei", "instrumentos_evaluacion", "bibliografia_apa7", "docente_autor", "cedula_docente"
-                            ], r_p))
-                finally:
-                    conn.close()
-
-            src_p = st.session_state.get("draft_plan_mccems") or plan_db
-            progs_default_sep = "\n".join(_obtener_progresiones_oficiales_dgb(clave_uac, campo_m, mes_num))
-            val_prog_inicial = str(src_p.get("progresiones_mes") or "").strip() or progs_default_sep
-            val_eval_inicial = str(src_p.get("instrumentos_evaluacion") or "").strip() or (
-                "Rúbrica Oficial CEI/SEP (10.0 pts): Visualización de Video (10%), Contextualización Situada (20%), "
-                "Entregable de Progresión y Simulador PhET (30%), y Defensa Guiada por Docente en ZUMI con cámara ≥80% "
-                "sobre 2 Lecciones Situadas [Local/Comunitaria + Nacional/Internacional] (40%)."
-            )
-
-            with st.form("form_guardar_planeacion_mccems"):
-                f_prog = st.text_area("1. Progresiones Oficiales DGB / SEP (4 Semanas):", value=val_prog_inicial, height=115)
-                f_meta = st.text_area("2. Metas de Aprendizaje DGB:", value=str(src_p.get("metas_aprendizaje") or ""), height=75)
-                f_tran = st.text_input("3. Transversalidad (Conexión con Comunicación/Inglés/Otras áreas):", value=str(src_p.get("transversalidad") or ""))
-                f_md = st.text_area("4. Estrategia Mediación Docente (Horas MD — ZUMI con cámara activa y Retroalimentación):", value=str(src_p.get("estrategia_md") or ""), height=75)
-                f_ei = st.text_area("5. Estrategia Estudio Independiente (Horas EI — Plataforma, PhET, Entregables):", value=str(src_p.get("estrategia_ei") or ""), height=75)
-                f_eval = st.text_area("6. Instrumentos de Evaluación (Rúbricas y Defensa Guiada por Docente):", value=val_eval_inicial, height=80)
-                f_apa = st.text_area("7. Bibliografía Oficial (Formato APA 7):", value=str(src_p.get("bibliografia_apa7") or ""), height=65)
-
-                if st.form_submit_button("💾 Guardar Planeación Mensual y Generar PDF SEC/SEP", type="primary"):
-                    doc_nom_f = nombre_docente or usuario_actual
-                    conn = _open_rvoe_pg()
-                    if conn:
-                        try:
-                            with conn:
-                                with conn.cursor() as cur:
-                                    cur.execute(
-                                        """
-                                        INSERT INTO rvoe_planeaciones_mensuales (
-                                            materia_id, mes_numero, ciclo_cuatrimestral, progresiones_mes,
-                                            metas_aprendizaje, transversalidad, estrategia_md, estrategia_ei,
-                                            instrumentos_evaluacion, bibliografia_apa7, docente_autor, cedula_docente, updated_at
-                                        )
-                                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
-                                        ON CONFLICT (materia_id, mes_numero, ciclo_cuatrimestral) DO UPDATE SET
-                                            progresiones_mes = EXCLUDED.progresiones_mes,
-                                            metas_aprendizaje = EXCLUDED.metas_aprendizaje,
-                                            transversalidad = EXCLUDED.transversalidad,
-                                            estrategia_md = EXCLUDED.estrategia_md,
-                                            estrategia_ei = EXCLUDED.estrategia_ei,
-                                            instrumentos_evaluacion = EXCLUDED.instrumentos_evaluacion,
-                                            bibliografia_apa7 = EXCLUDED.bibliografia_apa7,
-                                            docente_autor = EXCLUDED.docente_autor,
-                                            cedula_docente = EXCLUDED.cedula_docente,
-                                            updated_at = NOW();
-                                        """,
-                                        (mat_id, mes_num, ciclo_c, f_prog, f_meta, f_tran, f_md, f_ei, f_eval, f_apa, doc_nom_f, cedula_docente),
-                                    )
-                        finally:
-                            conn.close()
-                    st.session_state["draft_plan_mccems"] = None
-                    registrar_auditoria_rvoe(usuario_actual, rol_actual, "PLANEACION_MENSUAL_MCCEMS", f"{clave_uac} Mes {mes_num} ({ciclo_c})")
-                    st.success("✅ Planeación Didáctica Mensual guardada y lista para descarga oficial.")
-
-            if plan_db:
-                plan_db["mes_numero"] = mes_num
-                plan_db["ciclo_cuatrimestral"] = ciclo_c
-                pdf_p = _generar_pdf_planeacion_mensual(plan_db, mat_dict)
-                st.download_button(
-                    f"📥 Descargar Planeación Didáctica Oficial PDF ({clave_uac} — Mes {mes_num})",
-                    data=pdf_p,
-                    file_name=f"PLANEACION_MCCEMS_{clave_uac}_MES{mes_num}.pdf",
-                    mime="application/pdf",
-                    type="primary",
-                )
-
-    with tab_semanal:
-        st.markdown("#### ✨ Generador IA de Lección Semanal (Estudio Independiente — Anclado a Progresión DGB)")
-        cs1, cs2 = st.columns([1, 2.2])
-        sem_num = cs1.selectbox("Semana del Cuatrimestre:", list(range(1, 17)), format_func=lambda s: f"Semana {s} (Mes {(s-1)//4 + 1})", key=f"sem_num_{es_docente}")
-        contexto_al = cs2.text_input(
-            "Progresión DGB / Contexto de Interés del Estudiante:",
-            placeholder="Ej: Aplicación de porcentajes e interés compuesto en finanzas personales / PhET",
-            key=f"ctx_sem_{es_docente}",
-        )
-
-        if st.button("✨ Generar Lección Semanal Adaptativa con IA", type="primary", key=f"btn_gen_sem_{es_docente}"):
-            mes_corresp = (sem_num - 1) // 4 + 1
-            guia_disc = (
-                "Incluye: 1) Situación problema real, 2) Explicación teórica clara, 3) Dos ejemplos resueltos paso a paso, "
-                "4) Sugerencia de práctica en simulador PhET y 5) Guía para el entregable PDF de procedimientos."
-                if tipo_ent == "PDF_PROCEDIMIENTO"
-                else "Incluye: 1) Lectura académica/laboral contextualizada (si es Inglés, redacta en inglés nivel B1/B2 con vocabulario clave), "
-                     "2) Preguntas de comprensión crítica y 3) Consigna para grabación de audio y resumen analítico."
-            )
-            prompt_sem = (
-                f"Eres diseñador instruccional de Career English Institute (Bachillerato en Línea RVOE SEC/SEP — MCCEMS). "
-                f"Crea la Lección de Estudio Independiente para '{clave_uac} - {nom_mat}' ({cuat_m}° Cuatrimestre, Semana {sem_num} de 16, Mes {mes_corresp}). "
-                f"Progresión/Contexto: {contexto_al or f'Progresión oficial de la semana {sem_num}'}. {guia_disc}"
-            )
-            with st.spinner(f"Construyendo lección semanal de {nom_mat} (Semana {sem_num})..."):
-                try:
-                    texto_lec = _llamar_ia_mccems(prompt_sem)
-                    st.session_state[f"lec_sem_gen_{es_docente}"] = {
-                        "sem": sem_num,
-                        "mes": mes_corresp,
-                        "titulo": f"Semana {sem_num}: {contexto_al.strip() or nom_mat}",
-                        "texto": texto_lec,
-                    }
-                except Exception as e_sem:
-                    st.error(f"Error al generar lección semanal: {e_sem}")
-
-        lec_gen = st.session_state.get(f"lec_sem_gen_{es_docente}")
-        if lec_gen:
-            with st.container(border=True):
-                st.markdown(f"##### 📖 {lec_gen['titulo']}")
-                st.markdown(lec_gen["texto"])
-                if es_docente:
-                    sim_opt = st.text_input("Enlace opcional a Simulador PhET / Recurso:", key="sem_sim_url_in")
-                    if st.button("📌 Publicar Lección Semanal en el Campus del Alumno", type="primary", key="btn_pub_sem_lec"):
-                        conn = _open_rvoe_pg()
-                        if conn:
-                            try:
-                                with conn:
-                                    with conn.cursor() as cur:
-                                        cur.execute(
-                                            """
-                                            INSERT INTO rvoe_lecciones (
-                                                materia_id, numero_progresion, mes_numero, semana_numero,
-                                                titulo, contenido_lectura, simulador_url, generada_por
-                                            )
-                                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                                            ON CONFLICT (materia_id, numero_progresion) DO UPDATE SET
-                                                mes_numero = EXCLUDED.mes_numero,
-                                                semana_numero = EXCLUDED.semana_numero,
-                                                titulo = EXCLUDED.titulo,
-                                                contenido_lectura = EXCLUDED.contenido_lectura,
-                                                simulador_url = EXCLUDED.simulador_url,
-                                                generada_por = EXCLUDED.generada_por;
-                                            """,
-                                            (mat_id, lec_gen["sem"], lec_gen["mes"], lec_gen["sem"], lec_gen["titulo"], lec_gen["texto"], sim_opt.strip(), usuario_actual),
-                                        )
-                            finally:
-                                conn.close()
-                        registrar_auditoria_rvoe(usuario_actual, rol_actual, "PUBLICACION_LECCION_SEMANAL", f"{clave_uac} Semana {lec_gen['sem']}")
-                        st.success(f"✅ Lección de **Semana {lec_gen['sem']}** publicada para los alumnos de **{clave_uac}**.")
+    pack_actual = st.session_state.get(f"mc_pack_{mat_id}_{num_prog_sel}")
+    if pack_actual:
+        col_plan, col_mc = st.columns([1.0, 1.15], gap="medium")
+        with col_plan:
+            st.markdown("#### 📋 1. Planeación Semanal Oficial (MCCEMS / SEP)")
+            with st.container(height=500, border=True):
+                st.markdown(pack_actual.get("planeacion_semanal", ""))
+        with col_mc:
+            st.markdown("#### 🎓 2. Master Class — Guía Magistral del Docente")
+            with st.container(height=500, border=True):
+                st.markdown(pack_actual.get("master_class", ""))
