@@ -71,6 +71,97 @@ def render_rvoe_panel_docente(usuario_actual: str, rol_actual: str = "Docente", 
                     conn.close()
                     registrar_auditoria_rvoe(usuario_actual, rol_actual, "REGISTRO_CEDULA_DOCENTE", f"Cédula: {ced_in.strip()}")
                     st.success(f"✅ Cédula Profesional **{ced_in.strip()}** registrada y auditada correctamente.")
+        st.divider()
+        st.markdown("#### 📚 Asignación de Carga Académica por Periodo (Casillas Selectivas)")
+        st.caption("Marca las asignaturas asignadas al docente en cada periodo. Esta selección alimenta directamente su **Planeador Semanal y Master Class**.")
+
+        conn_asig = _open_rvoe_conn()
+        if conn_asig:
+            try:
+                with conn_asig:
+                    with conn_asig.cursor() as cur:
+                        cur.execute(
+                            """
+                            CREATE TABLE IF NOT EXISTS rvoe_docente_asignaciones (
+                                id SERIAL PRIMARY KEY,
+                                usuario_docente TEXT NOT NULL,
+                                materia_id INTEGER NOT NULL,
+                                clave_uac TEXT NOT NULL,
+                                periodo_num INTEGER NOT NULL DEFAULT 1,
+                                activa BOOLEAN DEFAULT TRUE,
+                                asignado_por TEXT DEFAULT 'Sistema',
+                                created_at TIMESTAMPTZ DEFAULT NOW(),
+                                UNIQUE (usuario_docente, materia_id)
+                            );
+                            """
+                        )
+                        cur.execute(
+                            """
+                            SELECT id, clave_uac, nombre_materia, cuatrimestre, campo_disciplinar
+                            FROM rvoe_materias
+                            WHERE activa = TRUE
+                            ORDER BY cuatrimestre ASC, clave_uac ASC;
+                            """
+                        )
+                        todas_mats = cur.fetchall()
+
+                        cur.execute(
+                            """
+                            SELECT materia_id
+                            FROM rvoe_docente_asignaciones
+                            WHERE LOWER(TRIM(usuario_docente)) = LOWER(TRIM(%s)) AND activa = TRUE;
+                            """,
+                            (usuario_actual.strip(),),
+                        )
+                        ids_asignados = {int(r[0]) for r in cur.fetchall()}
+
+                if not todas_mats:
+                    st.info("Control Escolar aún no ha cargado materias en `rvoe_materias`.")
+                else:
+                    periodos_disp = sorted({int(m[3]) for m in todas_mats})
+                    seleccion_nueva_ids = set()
+
+                    for per in periodos_disp:
+                        mats_per = [m for m in todas_mats if int(m[3]) == per]
+                        with st.expander(f"📘 Periodo {per}° — Seleccionar Materias ({sum(1 for m in mats_per if m[0] in ids_asignados)}/{len(mats_per)} asignadas)", expanded=(per == 1)):
+                            cols_chk = st.columns(2)
+                            for idx_m, m_item in enumerate(mats_per):
+                                m_id_i, c_uac_i, n_mat_i, cuat_i, campo_i = m_item
+                                marcado = cols_chk[idx_m % 2].checkbox(
+                                    f"**{c_uac_i}** — {n_mat_i} *({campo_i})*",
+                                    value=(m_id_i in ids_asignados),
+                                    key=f"chk_asig_doc_{usuario_actual}_{m_id_i}",
+                                )
+                                if marcado:
+                                    seleccion_nueva_ids.add((m_id_i, c_uac_i, cuat_i))
+
+                    if st.button("💾 Guardar Carga de Materias Asignadas", type="primary", width="stretch", key=f"btn_save_asig_{usuario_actual}"):
+                        conn_sv = _open_rvoe_conn()
+                        if conn_sv:
+                            try:
+                                with conn_sv:
+                                    with conn_sv.cursor() as cur:
+                                        cur.execute(
+                                            "DELETE FROM rvoe_docente_asignaciones WHERE LOWER(TRIM(usuario_docente)) = LOWER(TRIM(%s));",
+                                            (usuario_actual.strip(),),
+                                        )
+                                        for m_id_s, c_uac_s, cuat_s in seleccion_nueva_ids:
+                                            cur.execute(
+                                                """
+                                                INSERT INTO rvoe_docente_asignaciones (
+                                                    usuario_docente, materia_id, clave_uac, periodo_num, activa, asignado_por
+                                                )
+                                                VALUES (%s, %s, %s, %s, TRUE, %s);
+                                                """,
+                                                (usuario_actual.strip(), m_id_s, c_uac_s, cuat_s, usuario_actual.strip()),
+                                            )
+                            finally:
+                                conn_sv.close()
+                        registrar_auditoria_rvoe(usuario_actual, rol_actual, "ASIGNACION_MATERIAS_DOCENTE", f"{usuario_actual} | {len(seleccion_nueva_ids)} materias asignadas")
+                        st.success(f"✅ Carga académica actualizada: **{len(seleccion_nueva_ids)} asignaturas** vinculadas a tu perfil.")
+                        st.rerun()
+            finally:
+                conn_asig.close()
 
     with tab_rev:
         filtro_est = st.radio("Mostrar evidencias:", ["Pendientes de calificar", "Todas las entregas"], horizontal=True, key="rvoe_doc_filtro_ent")
